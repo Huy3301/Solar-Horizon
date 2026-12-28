@@ -29,6 +29,18 @@ You need an Android phone with a 64-bit processor, Vulkan, and about 400 MB of f
    Android refuses to put one over the other.
 3. Open the file on the phone and allow the installation.
 
+If the phone refuses:
+
+* **Samsung:** newer Galaxy phones block every app that does not come from a store. Switch off *Settings → Security and
+  privacy → [Auto Blocker][blocker]*, install the game, and switch it on again.
+* **Google** wants developers to be registered: in Brazil, Indonesia, Singapore and Thailand since 30 September 2026, in
+  other countries [from 2027][verify]. This one is not. Installing with `adb install` from a computer works all the same,
+  and so does Android's own [advanced flow][flow], after a day of waiting.
+
+[blocker]: https://www.samsung.com/au/support/mobile-devices/protect-your-galaxy-device-with-the-new-auto-blocker-feature/
+[verify]: https://developer.android.com/developer-verification/guides
+[flow]: https://android-developers.googleblog.com/2026/03/android-developer-verification.html
+
 The game needs no internet connection, collects nothing, and asks for one permission: to vibrate.
 
 ## How it goes

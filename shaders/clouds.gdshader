@@ -18,6 +18,7 @@ uniform float hole = 0.0;                             // radius served by the cu
 uniform float fair = 0.62;                            // fair-weather cumulus in the gaps of the map
 uniform vec2 comb = vec2(1.0);                        // draws the billows out into streaks
 uniform vec2 light = vec2(1.0);                       // gain of sun and sky light
+uniform vec3 far = vec3(4e4, 2e5, 1.0);               // from .x to .y metres the map itself takes over (.z = 1) or it all fades
 
 varying vec3 v_dir;       // body direction of the shell point
 varying vec3 v_rd;        // render-space view ray
@@ -91,7 +92,11 @@ void fragment() {
 	if (ring < 0.004) {
 		discard;
 	}
-	float cov = texture(tex_clouds, d).r;
+	// from orbit the billows are smaller than a pixel: there the map is the picture, and it is lit
+	// like the globe that takes over further out
+	float orbit = smoothstep(far.x, far.y, v_misc.x);
+	float map = texture(tex_clouds, d).r;
+	float cov = map;
 	// the map is coarse: scatter fair-weather cumulus through its gaps
 	vec3 cd = d * (sh_radius / 26000.0);
 	vec4 big = texture(noise, cd.xz + cd.y * 0.37);
@@ -123,7 +128,7 @@ void fragment() {
 	float trans = 1.0;
 	// a wide jitter would comb the edges: just enough to hide the slices
 	float jit = 0.35 + 0.3 * fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-	for (int i = 0; i < layers; i++) {
+	for (int i = 0; i < layers && orbit < 0.99; i++) {
 		// each layer sits a little deeper along the view ray; thin at bottom and top
 		float f = (float(i) + jit) / float(layers);
 		vec3 q = normalize(d + tang * (step_k * (float(i) + jit)));
@@ -138,15 +143,16 @@ void fragment() {
 			trans *= 1.0 - al;
 		}
 	}
-	float alpha = wsum;
+	float alpha = mix(wsum, smoothstep(0.05, 0.85, map) * 0.94 * far.z, orbit);
 	if (alpha < 0.003) {
 		discard;
 	}
-	lit /= wsum;
+	lit /= max(wsum, 1e-3);
 	float c = dot(normalize(v_rd), sh_sun_dir);
 	float ph = 0.62 + 0.38 * pow(max(c, 0.0), 6.0) * 2.4;       // silver lining towards the sun
 	float powder = mix(1.0, 0.72, alpha);
 	vec3 col = v_sun * (0.20 + 0.80 * lit) * ph * powder * 0.30 * light.x + v_sky * 0.34 * light.y;
+	col = mix(col, (v_sun * max(dot(d, sdir), 0.0) * 0.95 / A_PI + v_sky * 0.12) * vec3(0.80, 0.82, 0.85), orbit);
 	float fade = clamp(v_misc.x / 700.0, 0.0, 1.0) * near_fade * ring;
 	ALBEDO = col * v_tr + v_ins;
 	ALPHA = alpha * opacity * fade;

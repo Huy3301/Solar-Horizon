@@ -4,10 +4,10 @@ extends MeshInstance3D
 ## wherever the camera is.
 
 const ALT := 1050.0
-## height, thickness, fair-weather cumulus, streaks, light (sun, sky), opacity
+## height, thickness, fair-weather cumulus, streaks, light (sun, sky), opacity, view from far away
 const DECKS := {
-	"earth": {"alt": ALT, "thickness": 220.0, "fair": 0.62, "comb": Vector2(1, 1), "light": Vector2(1, 1), "opacity": 1.0},
-	"titan": {"alt": 1900.0, "thickness": 160.0, "fair": 0.0, "comb": Vector2(0.55, 2.4), "light": Vector2(1.7, 1.5), "opacity": 0.42},
+	"earth": {"alt": ALT, "thickness": 220.0, "fair": 0.62, "comb": Vector2(1, 1), "light": Vector2(1, 1), "opacity": 1.0, "far": Vector3(8e3, 9e4, 1.0)},
+	"titan": {"alt": 1900.0, "thickness": 160.0, "fair": 0.0, "comb": Vector2(0.55, 2.4), "light": Vector2(1.7, 1.5), "opacity": 0.42, "far": Vector3(3e4, 9e4, 0.0)},
 }
 
 var mat: ShaderMaterial

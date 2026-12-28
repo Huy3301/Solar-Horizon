@@ -86,8 +86,13 @@ void fragment() {
 	vec3 col = grade_albedo(a.rgb);
 	float spec = 0.0;
 	if (has_ocean > 0.5) {
+		// the detailed map holds land colours right across the sea and the shoreline in its alpha;
+		// in the small one the sea is painted
+		float water = max(1.0 - a.a, smoothstep(0.012, 0.030, a.b - a.r) * step(a.r, 0.05));
+		col = mix(col, vec3(0.004, 0.021, 0.046), water);
+		sh = mix(sh, clamp(g, 0.0, 1.0), water);
 		vec3 h = normalize(to_sun + v);
-		spec = (1.0 - a.a) * pow(max(dot(ng, h), 0.0), 90.0) * 1.6 * smoothstep(0.0, 0.1, g);
+		spec = water * pow(max(dot(ng, h), 0.0), 90.0) * 1.6 * smoothstep(0.0, 0.1, g);
 	}
 	vec3 lit = col * sh / A_PI + vec3(1.0, 0.86, 0.66) * spec * 0.25;
 	if (has_clouds > 0.5) {

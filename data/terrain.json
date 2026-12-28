@@ -288,44 +288,56 @@
     "gas": true,
     "tiles": ["towers", "billows", "puffs"],
     "amp": [1.0, 0.8, 1.0, 1.2],
-    "tint_hi": [1.10, 1.07, 1.02],
-    "tint_lo": [0.80, 0.60, 0.44],
+    "tint_hi": [0.93, 0.885, 0.81],
+    "tint_lo": [0.8, 0.62, 0.5],
+    "fresh": 0.62,
+    "combed": 0.25,
+    "tall": 900.0,
     "key": 1.5,
     "haze": 0.7,
     "bounce": 0.05,
-    "bounce_color": [0.62, 0.53, 0.42]
+    "bounce_color": [0.68, 0.6, 0.5]
   },
   "saturn": {
     "gas": true,
     "tiles": ["towers", "billows", "puffs"],
     "amp": [0.6, 0.6, 0.8, 1.0],
-    "tint_hi": [1.08, 1.06, 1.02],
-    "tint_lo": [0.86, 0.70, 0.48],
+    "tint_hi": [0.94, 0.89, 0.77],
+    "tint_lo": [0.86, 0.72, 0.52],
+    "fresh": 0.45,
+    "combed": 0.65,
+    "tall": 700.0,
     "key": 1.45,
     "haze": 0.8,
     "bounce": 0.05,
-    "bounce_color": [0.70, 0.58, 0.40]
+    "bounce_color": [0.74, 0.64, 0.47]
   },
   "uranus": {
     "gas": true,
     "tiles": ["towers", "billows", "puffs"],
     "amp": [0.35, 0.35, 0.5, 0.6],
-    "tint_hi": [1.12, 1.08, 1.05],
-    "tint_lo": [0.62, 0.82, 0.88],
+    "tint_hi": [0.84, 0.95, 0.95],
+    "tint_lo": [0.68, 0.86, 0.92],
+    "fresh": 0.35,
+    "combed": 0.55,
+    "tall": 450.0,
     "key": 1.45,
     "haze": 0.8,
     "bounce": 0.05,
-    "bounce_color": [0.42, 0.64, 0.68]
+    "bounce_color": [0.48, 0.7, 0.74]
   },
   "neptune": {
     "gas": true,
     "tiles": ["towers", "billows", "puffs"],
     "amp": [0.7, 0.5, 0.7, 0.9],
-    "tint_hi": [1.5, 1.32, 1.12],
-    "tint_lo": [0.55, 0.62, 0.80],
+    "tint_hi": [0.86, 0.92, 0.97],
+    "tint_lo": [0.6, 0.7, 0.92],
+    "fresh": 0.55,
+    "combed": 0.45,
+    "tall": 700.0,
     "key": 1.7,
     "haze": 0.8,
     "bounce": 0.05,
-    "bounce_color": [0.17, 0.30, 0.58]
+    "bounce_color": [0.26, 0.4, 0.66]
   }
 }

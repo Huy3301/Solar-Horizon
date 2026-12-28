@@ -112,6 +112,9 @@ void vertex() {
 	v_plane = wp.xz;
 	float dist = distance(wp, CAMERA_POSITION_WORLD);
 	v_misc = vec4(h, dem.y, dist, fw);
+#ifdef OWN_LIGHT
+	v_gloss = h - dem.x;     // clouds do not gloss: how far this one stands out of the others
+#endif
 
 	float r = body_radius + hv;
 	float mus = dot(dw, sh_sun_dir);

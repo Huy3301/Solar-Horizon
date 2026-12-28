@@ -557,6 +557,8 @@ func _bind_field() -> void:
 func _paint_clouds(mat: ShaderMaterial, s: Dictionary) -> void:
 	for k: String in ["tint_hi", "tint_lo"]:
 		mat.set_shader_parameter(k, Vector3(s[k][0], s[k][1], s[k][2]))
+	for k: String in ["fresh", "combed", "tall"]:
+		mat.set_shader_parameter(k, s[k])
 	if ref.ring.y > 0.0:
 		mat.set_shader_parameter("ring", Vector4(ref.ring.x / ref.radius, ref.ring.y / ref.radius, 1.0, 0.0))
 		mat.set_shader_parameter("ring_tex", load("res://assets/planets/%s/ring.png" % ref.id))

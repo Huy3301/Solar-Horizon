@@ -2,16 +2,19 @@ shader_type spatial;
 render_mode unshaded, depth_draw_never, shadows_disabled, skip_vertex_transform, cull_disabled;
 // Boot prints: a sunken sole with ridges inside a little wall of pushed-up dust. The ground below is already lit,
 // so only the shadows of that relief are drawn on top of it.
+#include "res://shaders/lib/sunmap.gdshaderinc"
 global uniform vec3 sh_sun_dir;
 uniform float contrast = 1.0;      // hard shadows without air, soft ones in haze
 varying vec3 v_sun;                // in the axes of the print: x right, y up, z back
 varying vec2 v_p;                  // metres
 varying float v_k;
+varying float v_lit;
 
 void vertex() {
 	mat3 m = mat3(MODEL_MATRIX);
 	v_sun = sh_sun_dir * m;
 	v_p = VERTEX.xz;
+	v_lit = sun_left(MODEL_MATRIX[3].xyz);
 	vec3 v = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float d = length(v);
 	v_k = contrast * (1.0 - smoothstep(24.0, 45.0, d));
@@ -37,7 +40,7 @@ void fragment() {
 	vec2 w = max(fwidth(v_p), vec2(0.004));
 	vec2 slope = vec2(relief(v_p + vec2(w.x, 0.0)) - relief(v_p - vec2(w.x, 0.0)),
 		relief(v_p + vec2(0.0, w.y)) - relief(v_p - vec2(0.0, w.y))) / (2.0 * w);
-	float dark = clamp(1.35 * dot(slope, v_sun.xz) / max(v_sun.y, 0.22), 0.0, 0.90) * smoothstep(-0.05, 0.05, v_sun.y);
+	float dark = clamp(1.35 * dot(slope, v_sun.xz) / max(v_sun.y, 0.22), 0.0, 0.90) * smoothstep(-0.05, 0.05, v_sun.y) * v_lit;
 	dark = max(dark, 0.36 * smoothstep(0.004, -0.012, sole(v_p)));
 	ALBEDO = vec3(0.0);
 	ALPHA = dark * v_k;

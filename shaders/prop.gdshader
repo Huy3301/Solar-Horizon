@@ -1,7 +1,9 @@
 shader_type spatial;
-render_mode ambient_light_disabled, cull_back, specular_schlick_ggx, diffuse_lambert;
+render_mode ambient_light_disabled, cull_back;
 // Buildings, probes, relics: vertex colour + occlusion, UV2 = roughness / metallic-or-lamp.
 #include "res://shaders/lib/lit.gdshaderinc"
+#include "res://shaders/lib/sunmap.gdshaderinc"
+#include "res://shaders/lib/sunlit.gdshaderinc"
 #include "res://shaders/lib/scan.gdshaderinc"
 
 global uniform float sh_time;
@@ -23,6 +25,7 @@ void vertex() {
 	atm_aerial(CAMERA_POSITION_WORLD, wp, 4, ins, tr);
 	v_ins = ins;
 	v_tr = tr;
+	v_lit = sun_left(wp);
 }
 
 void fragment() {
@@ -47,6 +50,7 @@ void fragment() {
 	ROUGHNESS = rough;
 	METALLIC = metal;
 	SPECULAR = 0.5;
+	v_spec = SPECULAR;
 	vec3 e = env_light(al, metal, rough, 0.5, ao, nw, vw);
 	float br = 1.0 + pulse * 0.45 * sin(sh_time * 1.7 + UV.y * 1.1 + UV.x * 0.7);
 	e = mix(e, COLOR.rgb * lamp_tint * glow * lamp * br, step(0.0001, glow));

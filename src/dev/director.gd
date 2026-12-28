@@ -90,7 +90,7 @@ func perform(c: Dictionary) -> void:
 			var off := game.site.transform.basis * Vector3(c.get("x", 0.0), 0, c.get("z", 5.0))
 			game.hero.place(game.world.surface_point(p + off), -off)
 			game.cam.aim = (-off.normalized().rotated(up, deg_to_rad(float(c.get("turn", 0.0)))) - up * float(c.get("down", 0.12))).normalized()
-			game.cam.snap()
+			game.cut()
 		"aim":
 			var up2 := game.world.up_at(game.player_position())
 			var n := game.world.north_at(game.player_position())
@@ -98,7 +98,7 @@ func perform(c: Dictionary) -> void:
 			game.cam.aim = (way + up2 * tan(deg_to_rad(float(c.get("pitch", -6))))).normalized()
 			if not c.has("back"):
 				game.hero.face = (game.cam.aim - up2 * game.cam.aim.dot(up2)).normalized()
-			game.cam.snap()
+			game.cut()
 		"hover":                                    # ship at a height, nose at yaw / pitch degrees
 			var u := game.world.up_at(game.ship.position)
 			game.ship.position += u * (float(c["alt"]) - game.world.altitude(game.ship.position))
@@ -110,7 +110,7 @@ func perform(c: Dictionary) -> void:
 			game.ship.phase = Ship.Phase.FLY
 			game.ship.speed = float(c.get("speed", 60.0))
 			game.cam.switch(CameraRig.Mode.SHIP, 0.0)
-			game.cam.snap()
+			game.cut()
 		"until":                                    # fly on until the ground is this near
 			for i in 400:
 				if game.ship.altitude < float(c["alt"]) and game.world.ref.id == c.get("body", game.world.ref.id):
@@ -129,7 +129,7 @@ func perform(c: Dictionary) -> void:
 			game.ship.phase = Ship.Phase.FLY
 			game.ship.speed = float(c.get("speed", 60.0))
 			game.cam.switch(CameraRig.Mode.SHIP, 0.0)
-			game.cam.snap()
+			game.cut()
 			print("cloud %.0f m wide, %.0f m away" % [big["w"], game.ship.position.distance_to(at)])
 		"orbit":
 			game.cam.orbit_target = game.ship.position + game.world.up_at(game.ship.position) * float(c.get("up", 1.2))
@@ -167,7 +167,7 @@ func visit(c: Dictionary) -> void:
 	game.leave_ship()
 	game.locked = 0.0
 	game.cam.switch(CameraRig.Mode.FOOT if game.on_foot else CameraRig.Mode.SHIP, 0.0)
-	game.cam.snap()
+	game.cut()
 
 ## With "film" every step is drawn and kept as film_0001.jpg and so on. Start Godot with --fixed-fps 30 for that.
 func simulate(c: Dictionary) -> void:

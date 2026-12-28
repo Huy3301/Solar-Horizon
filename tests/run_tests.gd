@@ -5,7 +5,7 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "smooth", "ahead", "sound", "trial", "layout"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout"]
 
 var passed := 0
 var failed := 0
@@ -756,6 +756,7 @@ func test_landing() -> void:
 			g.locked = 0.0
 			g.ship.place_flying(g.world.surface_point(Vector3.ZERO) + Vector3.UP * 400.0, Basis.IDENTITY, 80.0, 0.3)
 			g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+			g.step(1.0 / 30.0)
 			g.land_or_launch()
 			eye.forget()
 			eye.faults.clear()
@@ -993,6 +994,94 @@ func test_camera() -> void:
 	g.queue_free()
 	await process_frame
 
+## Every thing stands in its own light. Once the whole landscape went dark whenever the camera was in the shade of a hill.
+func test_light() -> void:
+	var g := Game.new()
+	g.set_process(false)
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	var w := g.world
+	var play := func(t: float) -> void:
+		for i in ceili(t * 30.0):
+			g.controls.clear()
+			g.step(1.0 / 30.0)
+	play.call(1.0)
+	check(w.sunmap.weight == 1.0 and w.sunmap.size.x >= 64, "on the ground there is a map of the shade")
+	var at_noon: float = w.sun_light.light_energy
+	check(w.sun_light.visible and at_noon > 0.5, "at Adelaide Base the sun shines")
+	# the pad on Mars lies at the foot of a cliff: in its shade in the morning, in the sun in the afternoon
+	g._on_reference("mars")
+	var d := Db.site("mars")
+	var mars := w.sol.get_body("mars")
+	for hour: float in [-65.0, 45.0]:
+		w.sol.set_local_time(mars, d["lon"], hour)
+		g._enter("mars", d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.leave_ship()
+		g.locked = 0.0
+		g.cam.switch(CameraRig.Mode.FOOT, 0.0)
+		g.cam.snap()
+		play.call(3.0)
+		var lit := hour > 0.0
+		near(w.sun_visible, 1.0 if lit else 0.0, 0.05, "sunlight at the camera, sun at %d degrees" % hour)
+		near(g.hero._lit, 1.0 if lit else 0.0, 0.05, "sunlight on the astronaut, sun at %d degrees" % hour)
+		check(w.sun_light.visible and w.sun_light.light_energy > 1.0, "the sun shines on the landscape, sun at %d degrees, the camera in the %s" % [hour, "sun" if lit else "shade"])
+	# in between the edge of the shade runs across the place
+	w.sol.set_local_time(mars, d["lon"], -42.0)
+	g._enter("mars", d["lon"], d["lat"])
+	play.call(0.2)
+	var pad := g.site.point("pad")
+	var east := w.up_at(pad).cross(w.north_at(pad)) * -1.0
+	if east.dot(w.sun_dir) < 0.0:                       # the sun is in the east in the morning
+		east = -east
+	var dark := w.surface_point(pad + east * 100.0)
+	var bright := w.surface_point(pad - east * 100.0)
+	check(w.hill_light(dark) < 0.05 and w.hill_light(bright) > 0.95, "east of the pad there is shade, west of it sun")
+	g.ship.position = dark + w.up_at(dark) * 2.0
+	g.hero.place(bright, east)
+	g.cam.snap()
+	for i in 40:
+		g._sunshine(1.0 / 30.0)
+	check(g.ship._lit < 0.05 and g.hero._lit > 0.95, "the ship is in the shade (%.2f) while the astronaut is in the sun (%.2f)" % [g.ship._lit, g.hero._lit])
+	# the map follows the camera, but not without need
+	var cam := g.cam.position
+	w.update_view(cam, 0.0)
+	var n := w.sunmap.drawn
+	w.update_view(cam, 1.0 / 60.0)
+	w.update_view(cam, 1.0 / 60.0)
+	check(w.sunmap.drawn == n, "a camera at rest does not have the map drawn again and again")
+	w.update_view(cam + east * 3.0, 1.0 / 60.0)
+	check(w.sunmap.drawn == n + 1, "three steps on it is drawn anew")
+	w.rebase(cam + east * 3.0)
+	w.update_view(Vector3.ZERO, 1.0 / 60.0)
+	check(w.sunmap.drawn == n + 2, "and when the middle of the world has moved")
+	w.update_view(w.up_at(cam) * 4000.0, 1.0 / 60.0)
+	check(w.sunmap.weight == 0.0 and w.sunmap.drawn == n + 2, "high up nobody needs it")
+	# at night the lamp is out, and behind the edge of the night it still lights the day side in view
+	var earth := w.sol.get_body("earth")
+	g._on_reference("earth")
+	for hour: float in [180.0, 91.5]:
+		w.sol.set_local_time(earth, 0.0, hour)
+		g._enter("earth", 0.0, 0.0)
+		w.update_view(Vector3(0, 60.0, 0), 0.0)
+		check(w.sun_light.visible == (hour < 100.0), "%d degrees after noon the lamp is %s" % [hour, "on" if hour < 100.0 else "off"])
+	g.queue_free()
+	await process_frame
+	# what the sun shines on has to ask whether something stands in between
+	var lit_ones := 0
+	for f in DirAccess.get_files_at("res://shaders"):
+		if not f.ends_with(".gdshader"):
+			continue
+		var code := FileAccess.get_file_as_string("res://shaders/" + f)
+		var mode := RegEx.create_from_string("render_mode([^;]*);").search(code)
+		if code.begins_with("shader_type spatial") and not (mode and mode.get_string(1).contains("unshaded")):
+			lit_ones += 1
+			check(code.contains("v_lit = ") or code.contains("lib/terrain.gdshaderinc"), f + " knows the shade of hills")
+	check(lit_ones >= 7, "%d shaders are lit by the sun" % lit_ones)
+
 ## What the eye follows must never leap, and nothing may stutter or blink: a whole outing at 60 frames a second.
 func test_smooth() -> void:
 	var g := Game.new()
@@ -1082,6 +1171,21 @@ func test_smooth() -> void:
 	g.drive()
 	watch.call("drive to the Moon", 90.0, 0, nothing, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
 	watch.call("arrived", 3.0, 0, nothing, never)
+	# the pad on Mars in the morning: the edge of the shade of a cliff runs across the place
+	var mars := g.world.sol.get_body("mars")
+	var d := Db.site("mars")
+	g._on_reference("mars")
+	g.world.sol.set_local_time(mars, d["lon"], -42.0)
+	g._enter("mars", d["lon"], d["lat"])
+	pad = g.site.point("pad")
+	north = g.world.north_at(pad)
+	g.ship.place_flying(pad + g.world.up_at(pad) * 260.0 - north * 500.0, Basis.looking_at(north, g.world.up_at(pad)), 90.0, 0.4)
+	elsewhere.call()
+	g.land_or_launch()
+	watch.call("landing on Mars in the morning", 20.0, 0, nothing, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+	check(g.ship.phase == Ship.Phase.LANDED, "the ship stands on Mars")
+	g.leave_ship()
+	watch.call("walking out of the shade", 12.0, 0, func() -> void: c.steer = Vector2(0.0, 1.0), never)
 	h.queue_free()
 	g.queue_free()
 	await process_frame

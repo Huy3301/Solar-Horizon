@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, depth_draw_never, blend_mix, cull_disabled, fog_disabled, shadows_disabled;
 // Billboard dust: noise-eroded, lit by sky and sun like everything else.
 #include "res://shaders/lib/lit.gdshaderinc"
+#include "res://shaders/lib/sunmap.gdshaderinc"
 uniform vec3 color = vec3(0.33, 0.22, 0.13);
 uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 varying float v_seed;
@@ -17,7 +18,7 @@ void vertex() {
 	float r = length(wp);
 	float mus = dot(wp / r, sh_sun_dir);
 	vec3 sun = sh_atm_top > 0.0 ? atm_sun_t(r, mus) * sh_sun_e : sh_sun_e * smoothstep(-0.01, 0.01, mus);
-	v_light = (sun * 0.42 + sh_amb_sky * 0.8 + sh_amb_ground * sh_ground_k * 0.5) / A_PI;
+	v_light = (sun * sun_left(MODEL_MATRIX[3].xyz) * 0.42 + sh_amb_sky * 0.8 + sh_amb_ground * sh_ground_k * 0.5) / A_PI;
 }
 
 void fragment() {

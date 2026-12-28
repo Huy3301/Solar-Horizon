@@ -59,6 +59,7 @@ var aside := false                     ## the camera is so close that the body i
 var _model: Node3D
 var _body: Array[MeshInstance3D] = []
 var _mat: ShaderMaterial
+var _lit := 1.0
 var _flames: Array[MeshInstance3D] = []
 var _fmat: ShaderMaterial
 var _jet := 0.0
@@ -456,3 +457,9 @@ func _animate(dt: float, up: Vector3, _mag: float) -> void:
 
 func set_accent(c: Color) -> void:
 	_mat.set_shader_parameter("accent", c)
+
+## What hills and clouds leave of the sun here, 0..1.
+func sunlit(k: float) -> void:
+	if absf(k - _lit) > 0.002:
+		_lit = k
+		_mat.set_shader_parameter("lit", k)

@@ -113,6 +113,14 @@ sh_lut_e={
 "type": "sampler2D",
 "value": ""
 }
+sh_sunmap={
+"type": "sampler2D",
+"value": ""
+}
+sh_sunmap_at={
+"type": "vec4",
+"value": Vector4(0, 0, 250, 0)
+}
 sh_inertial={
 "type": "mat4",
 "value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)

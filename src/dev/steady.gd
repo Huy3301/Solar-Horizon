@@ -1,10 +1,12 @@
 extends RefCounted
-## Watches the game being played for what no single picture shows: a camera that leaps, a burner that
-## stutters, buttons and marks that blink. Call look() after every step of the game.
+## Watches the game being played for what no single picture shows: a camera that leaps, sunlight that
+## flares up or goes out at once, a burner that stutters, buttons and marks that blink. Call look() after
+## every step of the game.
 ## However fast the camera moves, it is fine as long as it moves on: a leap is one step much bigger than
 ## the one before and the one after.
 
 const LEAP := [36.0, 90.0, 60.0]       ## metres, degrees, degrees of zoom a second that a step may stand out by
+const FLARE := 3.0                     ## the same for sunlight, of which there is 1 to 2 by day
 const BLINK := 0.12                    ## being there, or gone, for less than this is a blink; two in a row are a fault
 
 var game: Game
@@ -14,6 +16,8 @@ var looked := Vector2.ZERO             ## how far the player turned the view thi
 var most := [0.0, 0.0, 0.0]            ## the biggest step since reset(): metres, degrees, degrees of zoom
 var burns := 0                         ## how often boost or jetpack went on or off since then
 var _was := [Transform3D.IDENTITY, Vector3.ZERO, Vector3.ZERO, 0.0]     # camera, player, ship and zoom before
+var _sun := [0.0, 0.0, 0.0]            # the sunlight before: the lamp, and what reaches ship and astronaut
+var _dims: Array = []                  # its last three steps
 var _known := false
 var _steps: Array = []                 # the last two steps of the camera
 var _where := ""
@@ -40,12 +44,15 @@ func reset() -> void:
 func forget() -> void:
 	_known = false
 	_steps.clear()
+	_dims.clear()
 	_there.clear()
 	_gone.clear()
 
 func look(dt: float, where := "") -> void:
 	_t += dt
 	var now := [game.cam.transform, game.hero.position, game.ship.position, game.cam.fov]
+	var lamp := game.world.sun_light
+	var sun := [lamp.light_energy * float(lamp.visible), game.ship._lit, game.hero._lit]
 	var c := game.controls
 	if c.boost != _pressed[0] or c.jump != _pressed[1]:
 		_pressed = [c.boost, c.jump, _t]
@@ -69,6 +76,13 @@ func look(dt: float, where := "") -> void:
 				if _steps[1][k] > maxf(_steps[0][k], _steps[2][k]) * 1.5 + LEAP[k] * dt:
 					faults.append("%s: the camera leaps %.2f m, %.1f degrees, zoom %.1f (%s, before %.2f m, after %.2f m)" % [_where, _steps[1][0], _steps[1][1], _steps[1][2], "on foot" if game.on_foot else Ship.Phase.keys()[game.ship.phase], _steps[0][0], _steps[2][0]])
 					break
+		_dims.append([absf(sun[0] - _sun[0]), absf(sun[1] - _sun[1]), absf(sun[2] - _sun[2])])
+		if _dims.size() > 3:
+			_dims.pop_front()
+		if _dims.size() == 3:
+			for k in 3:
+				if _dims[1][k] > maxf(_dims[0][k], _dims[2][k]) * 1.5 + FLARE * dt:
+					faults.append("%s: the sunlight on %s leaps by %.2f to %.2f" % [_where, ["the land", "the ship", "the astronaut"][k], _dims[1][k], _sun[k]])
 		_blinks(where)
 	else:
 		_known = true
@@ -76,6 +90,7 @@ func look(dt: float, where := "") -> void:
 		_gone.clear()
 		_blinks(where)
 	_was = now
+	_sun = sun
 	_where = where
 	var burning := game.ship.boost or game.hero.jetting
 	burns += int(burning != _burning)

@@ -74,7 +74,16 @@ their own dust and haze values. (`shaders/lib/atmo.gdshaderinc`, `tools/pipeline
 `data/atmospheres.json`)
 
 **Exposure works like an eye.** It opens in the dark, and closes a little when the player looks into a low sun, because
-otherwise the best part of a sunset burns out to white. (`World.update_view`)
+otherwise the best part of a sunset burns out to white. On Mars it does so at any hour, because dust makes a wide
+glow around the sun there. (`World.update_view`)
+
+**The shade of a mountain.** Shadow maps are for the ship and what stands around it. The shade of a crater wall is
+kilometres long. So every vertex of the ground walks over the height function towards the sun, in 3 to 8 widening
+steps, and looks whether the land rises above the ray. Thousands of rocks and plants cannot each do that. For them the
+graphics chip draws the same thing as a small picture, about a hundred pixels wide: what hills and clouds leave of the
+sun around the camera, fine in the middle and coarse towards the rim. Each looks up in it once, where it stands. Ship
+and astronaut have their own light, worked out by the processor. (`shaders/lib/relief.gdshaderinc`,
+`src/world/sun_map.gd`)
 
 **Clouds.** Volumetric clouds are out of reach for a phone that should not get hot. Instead each cumulus is grown on a
 computer, lit from six sides and saved as a sprite. The game mixes the six light maps by the direction of the sun, so

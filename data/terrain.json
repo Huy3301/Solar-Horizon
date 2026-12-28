@@ -53,6 +53,7 @@
     "lunar": 0.25,
     "key": 2.9,
     "haze": 0.6,
+    "aureole": 1.0,
     "sat": 0.7,
     "bounce": 0.05,
     "bounce_color": [0.32, 0.17, 0.095],

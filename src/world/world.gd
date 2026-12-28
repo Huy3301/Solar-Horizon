@@ -17,6 +17,36 @@ const SLIP_START := 0.18                   ## altitude (radii) where the frame s
 const SLIP_END := 0.9
 const GLARE := 0.35                        ## exposure left when looking straight into a low sun
 
+const DIM := 6.0                           ## a second: how fast light follows when something moves into its way
+
+## How much sunlight reaches something that moves: looked up eight times a second and eased in between.
+class Spot:
+	var light := 1.0
+	var _goal := 1.0
+	var _wait := 0.0
+	var _fresh := true
+
+	func tick(w: World, p: Vector3, dt: float) -> float:
+		var at_once := _fresh or dt <= 0.0
+		_fresh = false
+		_wait -= dt
+		if _wait <= 0.0 or at_once:
+			_wait = 0.12
+			_goal = w.hill_light(p)
+		light = _goal if at_once else lerpf(light, _goal, 1.0 - exp(-dt * DIM))
+		return light
+
+	## It is somewhere else now.
+	func cut() -> void:
+		_fresh = true
+
+	## It is where another one is.
+	func join(o: Spot) -> void:
+		light = o.light
+		_goal = o._goal
+		_wait = 0.0
+		_fresh = false
+
 var sol := SolarSystem.new()
 var ref: SolarSystem.Body
 var frame := PackedFloat64Array([1, 0, 0, 0, 1, 0, 0, 0, 1])   ## render axes in body coordinates
@@ -27,7 +57,7 @@ var terrain_visible := false
 var camera_alt := 0.0
 var camera_ground := 0.0                   ## height of the ground under the camera
 var sun_dir := Vector3.UP
-var sun_visible := 1.0                     ## 0..1, hidden by terrain or a planet
+var sun_visible := 1.0                     ## at the camera, 0..1: hidden by terrain or a planet
 var sun_color := Vector3.ONE               ## at the camera, after the air
 var sky_light := Vector3.ZERO
 var exposure := 1.0
@@ -39,6 +69,7 @@ var sky: Celestial
 var dome: MeshInstance3D
 var clouds: CloudLayer
 var cumulus: CloudField
+var sunmap: SunMap
 var sun_light: DirectionalLight3D
 var env: Environment
 var quality: Dictionary = {}
@@ -48,8 +79,11 @@ var _loading := ""
 var _loader: Thread
 var _ground_off := Vector2.ZERO
 var _airs: Dictionary = {}
-var _shade := 1.0
-var _shade_clock := 0.0
+var _eye := Spot.new()                     # what the hills leave of the sun at the camera
+var _open := 1.0                           # what night and other worlds leave of it there
+var _strength := 1.0                       # of the sun, at this distance from it
+var _tint := Vector3.ONE                   # its colour, after the air
+var _cut := true
 
 func _ready() -> void:
 	sky = Celestial.new()
@@ -70,7 +104,11 @@ func _ready() -> void:
 	add_child(clouds)
 	cumulus = CloudField.new()
 	add_child(cumulus)
-	rebased.connect(func(_xf: Transform3D) -> void: cumulus.rebase())
+	sunmap = SunMap.new()
+	add_child(sunmap)
+	rebased.connect(func(_xf: Transform3D) -> void:
+		cumulus.rebase()
+		sunmap.rebase())
 	sun_light = DirectionalLight3D.new()
 	sun_light.name = "SunLight"
 	sun_light.shadow_enabled = true
@@ -223,8 +261,14 @@ func sun_strength(b: SolarSystem.Body) -> float:
 
 # ---------------------------------------------------------------- frames
 
+## The next picture shows another place: light and exposure do not pass over into it, they are there at once.
+func cut() -> void:
+	_cut = true
+	_eye.cut()
+
 ## Puts the player on a world. p becomes the new render origin.
 func enter(id: String, lon: float, lat: float, alt: float) -> void:
+	cut()
 	ref = sol.get_body(id)
 	frame = D3.tangent_frame(SolarSystem.dir_from_lonlat(ref, lon, lat))
 	origin_alt = alt
@@ -465,6 +509,7 @@ func _bind_field() -> void:
 		add_child(clip)
 		clip.setup(int(quality.get("terrain_quads", 96)))
 	clip.set_body(mat, ref.radius, field.bounds())
+	sunmap.setup(field, int(quality.get("terrain_shadow_steps", 6)))
 	sky.set_detail(ref.id, true)
 
 func rebuild_terrain() -> void:
@@ -477,6 +522,7 @@ func rebuild_terrain() -> void:
 func refresh_flats() -> void:
 	if field and terrain_mat:
 		field.apply_flats(terrain_mat)
+		field.apply_flats(sunmap.mat)
 
 # ---------------------------------------------------------------- per frame
 
@@ -496,8 +542,17 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 		_load_async(ref)
 	terrain_visible = field != null and camera_alt < ref.radius * TERRAIN_RANGE
 	# ---- light at the camera
-	var e0 := sun_strength(ref)
-	_update_sun_visibility(cam, mu, dt)
+	if _cut:
+		_cut = false
+		dt = 0.0
+	var soon := 1.0 - exp(-dt * DIM) if dt > 0.0 else 1.0
+	_strength = lerpf(_strength, sun_strength(ref), soon)
+	var e0 := _strength
+	var dip := acos(minf(ref.radius / (ref.radius + maxf(camera_alt, 0.0)), 1.0))      # of the horizon
+	var night := smoothstep(-0.006, 0.006, mu + sin(dip))
+	var eclipse := _eclipse()
+	_open = lerpf(_open, night * eclipse, soon)
+	sun_visible = _open * _eye.tick(self, cam, dt)
 	if air:
 		sun_color = air.sun_transmittance(camera_alt, mu)
 		sky_light = air.sky_irradiance(camera_alt, mu)
@@ -505,15 +560,17 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 		sun_color = Vector3.ONE
 		sky_light = Vector3.ZERO
 	# eye adaptation: brighten towards night, never fully
-	var level := maxf(sun_color.x * 0.3 + sun_color.y * 0.6 + sun_color.z * 0.1, 0.0) * smoothstep(-0.05, 0.35, mu) * lerpf(0.5, 1.0, _shade)
+	var level := maxf(sun_color.x * 0.3 + sun_color.y * 0.6 + sun_color.z * 0.1, 0.0) * smoothstep(-0.05, 0.35, mu) * lerpf(0.5, 1.0, sun_visible)
 	level += (sky_light.x + sky_light.y + sky_light.z) * 1.3
 	if air == null or camera_alt > air.top:
 		level = maxf(level, 0.85)
 	var key := lerpf(float(field.style.get("key", 1.0)) if field else 1.3, 1.3, smoothstep(0.02, 0.6, camera_alt / ref.radius))
 	var target := clampf(key / pow(maxf(level, 0.004) + 0.02, 0.42), 0.6, 9.0)
-	# looking into a low sun the eye closes a little, and the colours around it come out
+	# looking into a low sun the eye closes a little, and the colours around it come out; where dust makes the sky around
+	# the sun glow, it does so however high the sun stands
 	if air and camera_alt < air.top:
-		target *= lerpf(1.0, GLARE, pow(maxf(look.dot(sun_dir), 0.0), 6.0) * smoothstep(-0.12, -0.02, mu) * smoothstep(0.40, 0.10, mu))
+		var glow := maxf(smoothstep(0.40, 0.10, mu), float(field.style.get("aureole", 0.0)) if field else 0.0)
+		target *= lerpf(1.0, GLARE, pow(maxf(look.dot(sun_dir), 0.0), 6.0) * smoothstep(-0.12, -0.02, mu) * glow)
 	exposure = lerpf(exposure, target, 1.0 - exp(-dt * 1.6)) if dt > 0.0 else target
 	var ex := exposure * exposure_bias
 	RenderingServer.global_shader_parameter_set("sh_sun_dir", sun_dir)
@@ -525,16 +582,19 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	RenderingServer.global_shader_parameter_set("sh_inertial", Projection(Transform3D(b, Vector3.ZERO)))
 	var amb := sky_light * e0 * ex
 	var gc := ground_color()
-	var gnd := (sun_color * maxf(mu, 0.0) * _shade + sky_light) * gc * e0 * ex
+	var gnd := (sun_color * maxf(mu, 0.0) * sun_visible + sky_light) * gc * e0 * ex
 	RenderingServer.global_shader_parameter_set("sh_amb_sky", amb + Vector3.ONE * 0.012 * ex)
 	RenderingServer.global_shader_parameter_set("sh_amb_ground", gnd)
 	RenderingServer.global_shader_parameter_set("sh_ground_k", 1.0 - smoothstep(0.02, 1.2, camera_alt / ref.radius))
-	var sc := sun_color
-	var m := maxf(sc.x, maxf(sc.y, maxf(sc.z, 1e-4)))
-	sun_light.light_color = Color(sc.x / m, sc.y / m, sc.z / m).linear_to_srgb()
+	_tint = _tint.lerp(sun_color, soon)
+	var m := maxf(_tint.x, maxf(_tint.y, maxf(_tint.z, 1e-4)))
+	sun_light.light_color = Color(_tint.x / m, _tint.y / m, _tint.z / m).linear_to_srgb()
 	# the exposure is set for the ground; on dark worlds a white hull must not burn out with it
-	sun_light.light_energy = minf(m * e0 * ex / PI, 2.05) * _shade * cumulus.shade
-	sun_light.visible = sun_light.light_energy > 0.002
+	# hills and clouds are not in it: every thing finds out for itself whether it stands in their shade
+	sun_light.light_energy = minf(m * e0 * ex / PI, 2.05) * _open
+	# The ground takes its sunlight through this lamp, too. So it burns as long as any ground in view has some, not only
+	# while the camera has, which may be in the shade itself or behind the edge of the night.
+	sun_light.visible = sun_light.light_energy > 0.002 or asin(clampf(mu, -1.0, 1.0)) > -dip - 0.06
 	sun_light.shadow_blur = 1.25 if air else 1.0
 	var ref_up := Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.RIGHT
 	sun_light.basis = Basis.looking_at(-sun_dir, ref_up)
@@ -548,6 +608,7 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 			terrain_mat.set_shader_parameter("eye_plane", eye)
 			terrain_mat.set_shader_parameter("eye_height", over)
 			terrain_mat.set_shader_parameter("ground_xf", Vector4(1, 0, _ground_off.x, _ground_off.y))
+			terrain_mat.set_shader_parameter("sun_share", eclipse)
 			if ref.id == "earth":
 				terrain_mat.set_shader_parameter("tex_shadow", cumulus.shadow_tex)
 				terrain_mat.set_shader_parameter("shadow_at", Vector4(cumulus.shadow_at.x, cumulus.shadow_at.z, 1.0 / CloudField.MAP_SIZE, cumulus.weight))
@@ -556,6 +617,7 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 			clip.hide_all()
 	cumulus.update(self, cam, dt)
 	clouds.update(self, cam)
+	sunmap.update(self, cam, dt)
 	# ---- sky
 	dome.visible = air != null and camera_alt < ref.radius * 30.0
 	var dm := dome.material_override as ShaderMaterial
@@ -574,7 +636,7 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	var sun_ang := sol.get_body("sun").radius / D3.length(ref.pos)
 	sky.sun_mat.set_shader_parameter("ang_radius", maxf(sun_ang, 0.0016) * 1.5)
 	sky.sun_mat.set_shader_parameter("color", sun_color * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))) if air else Vector3.ONE * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))))
-	sky.sun_mat.set_shader_parameter("glare", _shade)
+	sky.sun_mat.set_shader_parameter("glare", sun_visible)
 	sky.update(self, cam, ex)
 
 const LOOKS := 24                          ## points around the camera where the ground is measured
@@ -615,35 +677,33 @@ func dust_color() -> Vector3:
 	var c := ground_color()
 	return Vector3(pow(c.x, 0.7), pow(c.y, 0.7), pow(c.z, 0.7)) * 0.9
 
-func _update_sun_visibility(cam: Vector3, mu: float, dt: float) -> void:
-	_shade_clock -= dt
-	if _shade_clock > 0.0 and dt > 0.0:
-		sun_visible = _shade
-		return
-	_shade_clock = 0.12
-	var target := 1.0
-	# the reference world itself
-	var r := ref.radius + maxf(camera_alt, 0.0)
-	var muh := -sqrt(maxf(0.0, 1.0 - (ref.radius / r) * (ref.radius / r)))
-	target *= smoothstep(-0.006, 0.006, mu - muh)
-	# hills towards the sun
-	if target > 0.0 and field and camera_alt < 3000.0 and mu < 0.8:
-		var t := 25.0
-		for i in 9:
-			var p := cam + sun_dir * t
-			var clear := altitude(p) - surface_height(p)
-			target = minf(target, clampf(0.5 + clear / (t * 0.03 + 0.5), 0.0, 1.0))
-			if target <= 0.0:
-				break
-			t *= 1.9
-	# other worlds (eclipses)
+## What hills and mountains leave of the sunlight at a place: 0..1. Walks from there towards the sun in widening steps and
+## looks whether the land rises above the ray, just like relief_light() in shaders/lib/relief.gdshaderinc.
+func hill_light(p: Vector3) -> float:
+	var mu := sun_dir.dot(up_at(p))
+	if field == null or mu > 0.90 or mu < -0.12 or altitude(p) > 3000.0:
+		return 1.0
+	var lit := 1.0
+	var t := 12.0
+	var steps := int(quality.get("terrain_shadow_steps", 6))
+	var grow := pow(9000.0 / t, 1.0 / steps)
+	for i in steps:
+		var q := p + sun_dir * t
+		lit = minf(lit, 0.5 + (altitude(q) - ground_height(q)) / (t * 0.045))
+		if lit <= 0.0:
+			break
+		t *= grow
+	return lerpf(clampf(lit, 0.0, 1.0), 1.0, smoothstep(0.80, 0.90, mu))
+
+## Less than 1 when another world stands before the sun.
+func _eclipse() -> float:
+	var left := 1.0
 	for id: String in sky.globes:
 		var g: Celestial.Globe = sky.globes[id]
 		if g.body != ref and g.ang > 0.004:
-			var sep := g.dir.angle_to(sun_dir)
-			target *= smoothstep(asin(minf(g.ang, 1.0)) - 0.004, asin(minf(g.ang, 1.0)) + 0.004, sep)
-	_shade = lerpf(_shade, target, 0.5) if dt > 0.0 else target
-	sun_visible = _shade
+			var edge := asin(minf(g.ang, 1.0))
+			left *= smoothstep(edge - 0.004, edge + 0.004, g.dir.angle_to(sun_dir))
+	return left
 
 static func _dome_mesh(cols: int, rows: int) -> ArrayMesh:
 	var v := PackedVector3Array()

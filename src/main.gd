@@ -144,7 +144,7 @@ func _swapping(dt: float) -> void:
 				game.new_game()
 				game.begin(false)
 			game.cam.switch(game.cam.mode, 0.0)
-			game.cam.snap()
+			game.cut()
 			game.scatter.fill_now(game.player_position())
 		"title":
 			hud.tablet.visible = false

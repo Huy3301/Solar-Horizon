@@ -48,6 +48,8 @@ var _save_in := -1.0
 var _autosave := 60.0
 var _regrow_in := 0.0
 var _last_ship := Vector3.ZERO
+var _ship_sun := World.Spot.new()
+var _hero_sun := World.Spot.new()
 var _prev_low := false
 var _pulse := 0.0
 var _fade_done := Callable()
@@ -243,6 +245,7 @@ func menu_scene() -> void:
 	cam.orbit_speed = 0.045
 	cam.set_orbit(2.5)
 	cam.switch(CameraRig.Mode.ORBIT, 0.0)
+	cut()
 
 func begin(resume: bool) -> void:
 	playing = true
@@ -291,6 +294,7 @@ func step(dt: float) -> void:
 	cam.solids = _solids()
 	cam.update(dt, controls.look)
 	world.update_view(cam.position, dt, -cam.basis.z)
+	_sunshine(dt)
 	scatter.update(cam.position, dt)
 	_atmospherics(dt)
 	if playing:
@@ -307,6 +311,23 @@ func step(dt: float) -> void:
 		_saving(dt)
 	_fading(dt)
 	controls.end_frame()
+
+## Ship and astronaut each stand in their own light.
+func _sunshine(dt: float) -> void:
+	var clouds := world.cumulus.shade
+	ship.sunlit(_ship_sun.tick(world, ship.position, dt) * clouds)
+	if on_foot:
+		_hero_sun.tick(world, hero.chest(), dt)
+	else:
+		_hero_sun.join(_ship_sun)
+	hero.sunlit(_hero_sun.light * clouds)
+
+## The next picture shows another place: neither camera nor light pass over into it.
+func cut() -> void:
+	cam.snap()
+	world.cut()
+	_ship_sun.cut()
+	_hero_sun.cut()
 
 var _still := Controls.new()
 func _idle() -> Controls:
@@ -328,7 +349,7 @@ func _foot(dt: float) -> void:
 	var up := world.up_at(hero.position)
 	var near_ship := hero.position.distance_to(ship.position) < 14.0
 	hero.breathing = world.ref.id == "earth" or near_ship
-	hero.lamp_on = world.sun_dir.dot(up) < 0.0 or (world.sun_visible < 0.25 and world.air == null)
+	hero.lamp_on = world.sun_dir.dot(up) < 0.0 or (world.air == null and _hero_sun.light < (0.4 if hero.lamp_on else 0.25))
 	hero.scanning = scanner.busy
 	_mine(dt)
 	hero.simulate(dt, controls, cam.aim)
@@ -840,7 +861,7 @@ func _on_fainted() -> void:
 		hero.place(ship.position + side * 5.4 - ship.basis.z * 4.6, side)
 		cam.aim = hero.face
 		cam.switch(CameraRig.Mode.FOOT, 0.0)
-		cam.snap()
+		cut()
 		if site and site.relay and site.relay.state == Relay.State.RUNNING:
 			site.relay.time_left = 0.0
 		dead = false
@@ -860,7 +881,7 @@ func _lose_ship() -> void:
 			var up := world.up_at(ship.position)
 			ship.place_flying(ship.position + up * 600.0, Basis.looking_at(ship.basis.y.cross(up).normalized() if absf(ship.basis.y.dot(up)) < 0.9 else ship.basis.x, up), 40.0, 0.3)
 		cam.switch(CameraRig.Mode.SHIP, 0.0)
-		cam.snap()
+		cut()
 		dead = false
 		toast.emit("info", "Hull lost", "Rebuilt from backup at the landing pad"))
 
@@ -881,7 +902,7 @@ func return_from_gate() -> void:
 		ship.place_flying(g * Gate.CENTER + out * 70.0, Basis.looking_at(out, world.up_at(ship.position)), 60.0, 0.35)
 	locked = 0.8
 	cam.switch(CameraRig.Mode.SHIP, 0.0)
-	cam.snap()
+	cut()
 	fade.emit(0.0, 2.5, Color.WHITE)
 	save_soon()
 

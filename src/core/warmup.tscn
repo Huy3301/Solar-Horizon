@@ -25,6 +25,7 @@
 [ext_resource type="Shader" path="res://shaders/sky_dome.gdshader" id="sky_dome"]
 [ext_resource type="Shader" path="res://shaders/stars.gdshader" id="stars"]
 [ext_resource type="Shader" path="res://shaders/sun.gdshader" id="sun"]
+[ext_resource type="Shader" path="res://shaders/sun_map.gdshader" id="sun_map"]
 [ext_resource type="Shader" path="res://shaders/terrain_earth.gdshader" id="terrain_earth"]
 [ext_resource type="Shader" path="res://shaders/terrain_rock.gdshader" id="terrain_rock"]
 [ext_resource type="Shader" path="res://shaders/warp.gdshader" id="warp"]
@@ -124,6 +125,9 @@ shader = ExtResource("menu_bg")
 
 [sub_resource type="ShaderMaterial" id="m_planet_icon"]
 shader = ExtResource("planet_icon")
+
+[sub_resource type="ShaderMaterial" id="m_sun_map"]
+shader = ExtResource("sun_map")
 
 [sub_resource type="ShaderMaterial" id="m_vignette"]
 shader = ExtResource("vignette")
@@ -265,4 +269,10 @@ offset_bottom = 16.0
 material = SubResource("m_vignette")
 offset_left = 48.0
 offset_right = 64.0
+offset_bottom = 16.0
+
+[node name="sun_map" type="ColorRect" parent="Screen"]
+material = SubResource("m_sun_map")
+offset_left = 64.0
+offset_right = 80.0
 offset_bottom = 16.0

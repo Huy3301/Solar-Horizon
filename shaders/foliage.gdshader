@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode ambient_light_disabled, cull_disabled, specular_disabled;
 // Leaf cards. Light wraps around and shines through, wind comes in slow gusts.
 #include "res://shaders/lib/lit.gdshaderinc"
+#include "res://shaders/lib/sunmap.gdshaderinc"
 global uniform float sh_time;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float reach = 50.0;
@@ -10,6 +11,7 @@ varying vec3 v_ins;
 varying vec3 v_tr;
 varying float v_tone;
 varying float v_h;
+varying float v_lit;
 uniform vec3 tone = vec3(1.0);
 uniform vec3 root = vec3(1.0);
 uniform float saturation = 1.0;
@@ -28,6 +30,7 @@ void vertex() {
 	v_ins = ins;
 	v_tr = tr;
 	v_h = COLOR.a / 0.6;
+	v_lit = sun_left(o);
 	v_tone = COLOR.r * mix(0.8, 1.15, INSTANCE_CUSTOM.y);
 }
 
@@ -51,5 +54,6 @@ void light() {
 	float l = dot(NORMAL, LIGHT);
 	float front = clamp((l + 0.35) / 1.35, 0.0, 1.0);
 	float through = clamp(-dot(VIEW, LIGHT), 0.0, 1.0);
-	DIFFUSE_LIGHT += (front + pow(through, 4.0) * 0.55) * ATTENUATION * LIGHT_COLOR / A_PI;
+	float a = LIGHT_IS_DIRECTIONAL ? ATTENUATION * v_lit : ATTENUATION;
+	DIFFUSE_LIGHT += (front + pow(through, 4.0) * 0.55) * a * LIGHT_COLOR / A_PI;
 }

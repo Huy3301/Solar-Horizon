@@ -307,7 +307,7 @@ func _look_for_mark() -> void:
 		return
 	var goal := game.story.marker()
 	game.cam.aim = (goal - game.hero.position).normalized()
-	game.cam.snap()
+	game.cut()
 	await seconds(0.8)
 	await frame(3)
 	var im := get_viewport().get_texture().get_image()
@@ -448,7 +448,7 @@ func _tour() -> void:
 			var p: Vector3 = game.site.gate.global_position if game.site.gate else game.site.point(look)
 			game.cam.aim = (p - game.hero.position).normalized()
 		game.cam.switch(CameraRig.Mode.FOOT, 0.0)
-		game.cam.snap()
+		game.cut()
 		await seconds(1.5)
 		var gap := game.world.altitude(game.hero.position) - game.world.ground_height(game.hero.position)
 		check("%s is there to stand on" % id, game.world.ref.id == id and game.site != null and absf(gap) < 2.5, "%.2f m, %.1f s" % [gap, (Time.get_ticks_msec() - t0) / 1000.0])

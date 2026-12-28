@@ -1,7 +1,9 @@
 shader_type spatial;
-render_mode ambient_light_disabled, cull_back, diffuse_lambert, specular_schlick_ggx;
+render_mode ambient_light_disabled, cull_back;
 // Scanned rocks, recoloured to belong to the world they lie on.
 #include "res://shaders/lib/lit.gdshaderinc"
+#include "res://shaders/lib/sunmap.gdshaderinc"
+#include "res://shaders/lib/sunlit.gdshaderinc"
 #include "res://shaders/lib/scan.gdshaderinc"
 uniform sampler2D tex_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_n : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -24,6 +26,7 @@ void vertex() {
 	v_ins = ins;
 	v_tr = tr;
 	v_tone = mix(0.72, 1.2, INSTANCE_CUSTOM.y);
+	v_lit = sun_left(o);
 }
 
 void fragment() {
@@ -40,5 +43,6 @@ void fragment() {
 	ALBEDO = al * v_tr;
 	ROUGHNESS = rough;
 	SPECULAR = mix(0.5, 0.15, rough);
+	v_spec = SPECULAR;
 	EMISSION = env_light(al, 0.0, rough, 0.3, c.a, nw, vw) * v_tr + v_ins + scan_ring((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz) * 0.7;
 }

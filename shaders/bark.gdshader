@@ -1,6 +1,9 @@
 shader_type spatial;
-render_mode ambient_light_disabled, cull_back, diffuse_lambert, specular_disabled;
+render_mode ambient_light_disabled, cull_back;
 #include "res://shaders/lib/lit.gdshaderinc"
+#include "res://shaders/lib/sunmap.gdshaderinc"
+#define MATT
+#include "res://shaders/lib/sunlit.gdshaderinc"
 uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float reach = 50.0;
 varying vec3 v_ins;
@@ -14,6 +17,7 @@ void vertex() {
 	atm_aerial(CAMERA_POSITION_WORLD, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, 4, ins, tr);
 	v_ins = ins;
 	v_tr = tr;
+	v_lit = sun_left(MODEL_MATRIX[3].xyz);
 }
 void fragment() {
 	float a = atan(v_p.x, v_p.z);

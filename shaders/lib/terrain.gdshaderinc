@@ -5,6 +5,7 @@
 // itself, so the mesh never has to be rebuilt or streamed from the CPU.
 
 #include "res://shaders/lib/height.gdshaderinc"
+#include "res://shaders/lib/relief.gdshaderinc"
 #include "res://shaders/lib/atmo.gdshaderinc"
 #include "res://shaders/lib/scan.gdshaderinc"
 
@@ -43,6 +44,7 @@ uniform float bounce = 0.02;                        // light scattered back by t
 uniform vec3 glow_light = vec3(0.0);                // starlight and planet-shine
 uniform int haze_steps = 6;
 uniform int shadow_steps = 6;
+uniform float sun_share = 1.0;                      // less when another world stands before the sun
 
 varying vec3 v_dir;
 varying vec3 v_inscatter;
@@ -102,23 +104,7 @@ void vertex() {
 		v_sun = smoothstep(-0.01, 0.01, mus) * sh_sun_e;
 		v_sky = glow_light;
 	}
-	// long shadows of mountains: walk the elevation model towards the sun
-	if (shadow_steps > 0 && mus > -0.12 && mus < 0.75) {
-		float lit = 1.0;
-		float t = max(s * 2.5, 12.0);
-		float grow = pow(9000.0 / t, 1.0 / float(shadow_steps));
-		vec3 p0 = d * (body_radius + h) ;
-		vec3 sdir = anchor * sh_sun_dir;
-		for (int i = 0; i < shadow_steps; i++) {
-			vec3 p = p0 + sdir * t;
-			float pr = length(p);
-			vec2 dm;
-			float ph = terrain_height(p / pr, log2(max(s, t * 0.06)), dm);
-			lit = min(lit, 0.5 + (pr - body_radius - ph) / (t * 0.045));
-			t *= grow;
-		}
-		v_sun *= clamp(lit, 0.0, 1.0);
-	}
+	v_sun *= sun_share * relief_light(d, hv, s, anchor * sh_sun_dir, shadow_steps);      // long shadows of mountains
 	v_sky += sh_sun_e * (bounce * smoothstep(-0.05, 0.25, mus));
 	vec3 ins, trn;
 	atm_aerial(CAMERA_POSITION_WORLD, wp, haze_steps, ins, trn);

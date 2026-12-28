@@ -72,6 +72,7 @@ var lift := 0.0                        ## height of the pad under the gear
 var body_node: Node3D                  ## visual, banks and shakes
 var _gears: Array[Node3D] = []
 var _mat: ShaderMaterial
+var _lit := 1.0
 var _glow: ShaderMaterial
 var _flames: Array[ShaderMaterial] = []
 var _lifts: Array[ShaderMaterial] = []
@@ -741,3 +742,9 @@ func _visuals(dt: float) -> void:
 func set_accent(c: Color) -> void:
 	accent = c
 	_mat.set_shader_parameter("accent", c)
+
+## What hills and clouds leave of the sun here, 0..1.
+func sunlit(k: float) -> void:
+	if absf(k - _lit) > 0.002:
+		_lit = k
+		_mat.set_shader_parameter("lit", k)

@@ -1,7 +1,8 @@
 shader_type spatial;
-render_mode ambient_light_disabled, cull_back, specular_schlick_ggx, diffuse_lambert;
+render_mode ambient_light_disabled, cull_back;
 // Ship and astronaut: baked PBR maps, tinted glass, lamps, optional heat glow and hologram fade.
 #include "res://shaders/lib/lit.gdshaderinc"
+#include "res://shaders/lib/sunlit.gdshaderinc"
 
 global uniform float sh_time;
 uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -14,11 +15,13 @@ uniform float heat = 0.0;              // re-entry glow on windward faces
 uniform vec3 heat_dir = vec3(0.0, 0.0, -1.0);
 uniform float fill = 0.0;              // light from the camera, so the dark side still reads
 uniform float flash = 0.0;             // hit / shield flash
+uniform float lit = 1.0;               // what hills and clouds leave of the sun here
 
 varying vec3 v_wn;
 
 void vertex() {
 	v_wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	v_lit = lit;
 }
 
 void fragment() {
@@ -37,6 +40,7 @@ void fragment() {
 	ROUGHNESS = rough;
 	METALLIC = orm.b;
 	SPECULAR = spec;
+	v_spec = spec;
 	vec3 e = env_light(al, orm.b, rough, spec, orm.r, nw, vw);
 	e += lamp_color * COLOR.g * lamp * 2.4;
 	if (heat > 0.001) {

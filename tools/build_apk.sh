@@ -37,7 +37,7 @@ fi
 # What a phone would refuse, or what would make it stutter.
 echo "== check"
 python3 - "$APK" <<'PY'
-import struct, sys, zipfile
+import collections, glob, re, struct, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 names = z.namelist()
 raw = open(sys.argv[1], 'rb')
@@ -58,8 +58,12 @@ for n in libs:
 if not libs:
     bad.append('no native library')
 baked = [n for n in names if '/shader_cache/' in n]
-if len(baked) < 20:
-    bad.append('the shaders are not baked in (is there a Vulkan device?), so new effects would stutter')
+kinds = collections.Counter(re.search(r'shader_type\s+(\w+)', open(f).read())[1] for f in glob.glob('shaders/*.gdshader'))
+for kind, folder in (('spatial', 'SceneForwardMobileShaderRD'), ('canvas_item', 'CanvasShaderRD')):
+    # one subfolder for each way to compile them; the best filled one has to hold every shader of the game
+    most = max(collections.Counter(n.rsplit('/', 1)[0] for n in baked if '/%s/' % folder in n).values(), default=0)
+    if most < kinds[kind]:
+        bad.append('only %d of %d %s shaders are baked in (is there a Vulkan device? are all of them in src/core/warmup.tscn?)' % (most, kinds[kind], kind))
 for want in ('assets/data/story.json', 'assets/assets/atmo/earth.atm', 'assets/assets/planets/earth/height.json', 'assets/assets/ui/fonts/OFL-Barlow.txt', 'assets/assets/ui/icons/LICENSE.txt'):
     if want not in names:
         bad.append('missing ' + want)

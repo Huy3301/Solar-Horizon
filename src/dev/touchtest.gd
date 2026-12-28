@@ -36,7 +36,6 @@ func _ready() -> void:
 	# Software renderers need seconds for one frame of the world, so it is drawn for screenshots
 	# only. Frames are drawn by hand and never presented, because the emulator's screen can block.
 	RenderingServer.render_loop_enabled = false
-	get_viewport().disable_3d = true
 	if OS.has_feature("mobile"):
 		Engine.max_fps = 30
 	_run.call_deferred()
@@ -47,12 +46,22 @@ func _process(_delta: float) -> void:
 func say(s: String) -> void:
 	print("TOUCH %6.1f  %s" % [(Time.get_ticks_msec() - _t0) / 1000.0, s])
 
+## Pipelines the graphics driver had to build since the last call: canvas, mesh, surface, draw. Any of them can be felt.
+var _pipes := [0, 0, 0, 0]
+func pipes() -> String:
+	var t := ""
+	for i in 4:
+		var n := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS + i)
+		t += " %d" % (n - int(_pipes[i]))
+		_pipes[i] = n
+	return "[pipelines%s]" % t
+
 func check(what: String, ok: bool, more := "") -> void:
 	if ok:
 		passed += 1
 	else:
 		fails += 1
-	say("%s  %s %s" % ["ok  " if ok else "FAIL", what, more])
+	say("%s  %s %s  %s" % ["ok  " if ok else "FAIL", what, more, pipes()])
 
 # ---------------------------------------------------------------- fingers
 
@@ -137,7 +146,7 @@ func shot(n: String, world := true) -> void:
 	var im := get_viewport().get_texture().get_image()
 	if im:
 		im.save_png(out.path_join("touch_%s.png" % n))
-	say("shot " + n)
+	say("shot %s  %s" % [n, pipes()])
 	get_viewport().disable_3d = true
 
 # ---------------------------------------------------------------- the test
@@ -151,6 +160,8 @@ func _run() -> void:
 	await until(func() -> bool: return main.get("hud") != null, 60.0)
 	game = main.get("game")
 	hud = main.get("hud")
+	await until(func() -> bool: return int(main.get("_boot")) >= int(main.get("STEPS")), 30.0)
+	get_viewport().disable_3d = true
 	await until(func() -> bool: return not (main.get("_cover") as Control).visible, 30.0)
 	check("title is showing", hud.title.visible)
 	await shot("title")

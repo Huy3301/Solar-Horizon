@@ -6,6 +6,7 @@ var hud: Hud
 var _cover: ColorRect
 var _bar: ColorRect
 var _boot := 0
+const STEPS := 9.0
 var _swap := ""
 var _swap_t := 0.0
 
@@ -39,7 +40,7 @@ func _build_cover() -> void:
 	_cover.add_child(_bar)
 
 func _process(delta: float) -> void:
-	if _boot < 6:
+	if _boot < STEPS:
 		_start_up()
 		return
 	var dt := minf(delta, 0.05)
@@ -61,7 +62,7 @@ func _process(delta: float) -> void:
 ## Spread over a few frames so the loading bar can move.
 func _start_up() -> void:
 	_boot += 1
-	_bar.size.x = 260.0 * _boot / 6.0
+	_bar.size.x = 260.0 * _boot / STEPS
 	match _boot:
 		2:
 			var s := Sfx.new()
@@ -80,6 +81,9 @@ func _start_up() -> void:
 			hud.show_title()
 			game.scatter.fill_now(game.cam.position)
 			Sfx.music("title")
+			var w: Node3D = (load("res://src/core/warmup.tscn") as PackedScene).instantiate()
+			w.set("world", game.world)
+			add_child(w)
 
 func _to_title_scene() -> void:
 	game.new_game()

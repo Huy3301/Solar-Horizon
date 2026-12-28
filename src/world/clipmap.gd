@@ -47,6 +47,10 @@ func _exit_tree() -> void:
 		RenderingServer.free_rid(r)
 	_inst.clear()
 
+## Any one of the meshes; they all have the same format.
+func sample() -> Mesh:
+	return _meshes[0][0]
+
 func _edge(q: int, d: int) -> int:
 	# block border in grid units; the inner borders shift by the parity of the finer level
 	return q * n / 4 + (d if q == 1 or q == 3 else 0)

@@ -52,6 +52,9 @@ The script does not trust the export. It fails if scripts have errors, if the sh
 (that needs a Vulkan driver, and without them the game stutters at every new sight), if a library is not ready for
 phones with 16 KB memory pages, if test or developer files slipped in, or if the signature is not valid.
 
+A new shader also has to be listed in `src/core/warmup.tscn`: that is where the export looks for them, and what the game
+shows the graphics driver behind the loading screen. A test complains if one is missing.
+
 No graphics card? Mesa's software driver is enough: `sudo apt install mesa-vulkan-drivers xvfb`
 
 ## Signing

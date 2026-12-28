@@ -52,6 +52,13 @@ func test_resources() -> void:
 		for f in DirAccess.get_files_at(d):
 			if f.ends_with(".gd") or f.ends_with(".gdshader") or f.ends_with(".tscn"):
 				check(load(d + "/" + f) != null, "%s/%s loads" % [d, f])
+	var warm := FileAccess.get_file_as_string("res://src/core/warmup.tscn")
+	for f in DirAccess.get_files_at("res://shaders"):
+		if f.ends_with(".gdshader"):
+			check(warm.contains('path="res://shaders/%s"' % f) and warm.contains('shader = ExtResource("%s")' % f.get_basename()), f + " is in src/core/warmup.tscn, or it would stutter when first seen")
+	# They are compiled on a computer. Where a phone has a setting of its own, it would not recognise them and compile them again.
+	for s in ["reflections/sky_reflections/texture_array_reflections", "shading/overrides/force_lambert_over_burley"]:
+		check(ProjectSettings.get_setting("rendering/" + s) == ProjectSettings.get_setting("rendering/%s.mobile" % s), s + " is the same on computers and phones")
 	for f in DirAccess.get_files_at("res://data"):
 		if f.ends_with(".json"):
 			check(JSON.parse_string(FileAccess.get_file_as_string("res://data/" + f)) != null, f + " is valid JSON")
@@ -354,6 +361,8 @@ func test_sites() -> void:
 		for high: float in [9.0, 60.0]:
 			_drop(g, high, body)
 		_walk(g, body)
+		await process_frame                    # what the last world left behind is gone now
+		_painted(g, body)
 		if body == "earth":
 			_scan(g, g.ship.position + g.ship.basis.x * 7.0, "horizon")
 			g.scatter.fill_now(g.hero.position)
@@ -396,6 +405,25 @@ func _walk(g: Game, body: String) -> void:
 		g.world.rebase(g.hero.position)
 		var after: float = g.prints._at[0].origin.distance_to(g.hero.position)
 		check(first > 3.0 and absf(first - after) < 0.05, "%s: and they stay there (%.2f m away, then %.2f m)" % [body, first, after])
+
+## Models are imported without a material, so whatever the game forgets to paint would be plain white.
+func _painted(g: Game, body: String) -> void:
+	g.scatter.fill_now(g.hero.position)
+	var bare: Array[String] = []
+	var n := 0
+	for i: GeometryInstance3D in g.find_children("*", "GeometryInstance3D", true, false):
+		var m: Mesh = null
+		if i is MeshInstance3D:
+			m = (i as MeshInstance3D).mesh
+		elif i is MultiMeshInstance3D and (i as MultiMeshInstance3D).multimesh:
+			m = (i as MultiMeshInstance3D).multimesh.mesh
+		elif i is GPUParticles3D:
+			m = (i as GPUParticles3D).draw_pass_1
+		for s in (m.get_surface_count() if m else 0):
+			n += 1
+			if i.material_override == null and m.surface_get_material(s) == null:
+				bare.append(str(g.get_path_to(i)))
+	check(n > 30 and bare.is_empty(), "%s: all %d surfaces are painted %s" % [body, n, bare])
 
 func _scan(g: Game, from: Vector3, want: String) -> void:
 	g.hero.place(g.world.surface_point(from), Vector3.FORWARD)

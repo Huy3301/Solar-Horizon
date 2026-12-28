@@ -24,9 +24,10 @@ func _font() -> Font:
 func _draw() -> void:
 	var w := wide()
 	var x := (size.x - w) * 0.5 if centred else 0.0
-	draw_string(_font(), Vector2(x, px * 0.98), "SOLAR HORIZON", HORIZONTAL_ALIGNMENT_LEFT, -1, px, Look.INK)
+	var top := (size.y - px * 1.75) * 0.5 if centred else 0.0
+	draw_string(_font(), Vector2(x, top + px * 0.98), "SOLAR HORIZON", HORIZONTAL_ALIGNMENT_LEFT, -1, px, Look.INK)
 	# the limb of a world: so big that it is almost straight
-	var y := px * 1.42
+	var y := top + px * 1.42
 	var bow := px * 0.16
 	var line := PackedVector2Array()
 	var cols := PackedColorArray()

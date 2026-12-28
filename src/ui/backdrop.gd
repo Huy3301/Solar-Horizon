@@ -3,7 +3,7 @@ extends ColorRect
 ## What lay on the screen when a menu opened, soft and dark, as if seen through frosted glass. It is taken once: as long
 ## as the menu is open the world behind it is not drawn at all, and the phone stays cool.
 
-const WIDE := 320                      ## pixels: soft pictures need no more
+const WIDE := 192                      ## pixels: soft pictures need no more
 
 var _view: SubViewport
 var _blur: ShaderMaterial
@@ -12,7 +12,7 @@ var _mat: ShaderMaterial
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_view = SubViewport.new()
-	_view.size = Vector2i(WIDE, 144)
+	_view.size = Vector2i(WIDE, 86)
 	_view.disable_3d = true
 	_view.gui_disable_input = true
 	_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -34,7 +34,7 @@ func _ready() -> void:
 func take() -> void:
 	var from := get_viewport()
 	var s := from.get_visible_rect().size
-	_view.size = Vector2i(WIDE, clampi(roundi(WIDE * s.y / maxf(s.x, 1.0)), 90, WIDE))
+	_view.size = Vector2i(WIDE, clampi(roundi(WIDE * s.y / maxf(s.x, 1.0)), 64, WIDE))
 	_blur.set_shader_parameter("screen", from.get_texture())
 	_blur.set_shader_parameter("aspect", s.x / maxf(s.y, 1.0))
 	_view.render_target_update_mode = SubViewport.UPDATE_ONCE

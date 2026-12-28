@@ -350,7 +350,7 @@ func tick(dt: float) -> void:
 	var play := game.playing and not title.visible and not tablet.visible and _ending == null
 	touch.active = play
 	_show = move_toward(_show, 1.0 if play else 0.0, dt * 4.0)
-	_live.visible = not tablet.visible or tablet.closing      # gone at once: the menu takes a picture of what is behind it
+	_live.visible = (not tablet.visible or tablet.closing) and not title.visible      # gone at once: the menu takes a picture of what is behind it
 	touch.opacity = _show
 	marks.opacity = _show
 	marks.covered = [_card, _comms, _medal]

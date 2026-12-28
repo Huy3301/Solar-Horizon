@@ -13,6 +13,7 @@ uniform float gain = 1.0;
 const float M = 1.35;                  // room around the globe for its glow
 
 void fragment() {
+	float shown = COLOR.a;
 	vec2 p = (UV * 2.0 - 1.0) * M;
 	float r = length(p);
 	float aa = fwidth(r) * 1.2;
@@ -40,4 +41,5 @@ void fragment() {
 		float ha = halo * dot(rim, vec3(0.3333)) * 0.55 * (1.0 - dim);
 		COLOR = vec4(mix(pow(max(rim, 0.001), vec3(0.45)), o, a), max(a, ha * (1.0 - smoothstep(1.15, M, r))));
 	}
+	COLOR.a *= shown;
 }

@@ -28,6 +28,7 @@ func _section() -> VBoxContainer:
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(p)
 	var v := Look.column(6)
+	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	p.add_child(Look.scroller(v))
 	return v
 

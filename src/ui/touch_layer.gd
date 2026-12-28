@@ -79,7 +79,7 @@ func _layout() -> void:
 	# the biggest one lies where the thumb rests; on the wing the lever has that place
 	put.call("jump", 56.0, 72.0)
 	put.call("use", 164.0, 62.0)
-	put.call("scan", 46.0 if not fly else 226.0, 182.0 if not fly else 160.0)
+	put.call("scan", 46.0 if not fly else 224.0, 182.0 if not fly else 174.0)
 	put.call("call", 134.0, 164.0)
 	put.call("boost", 128.0, 72.0)
 	if fly:
@@ -109,7 +109,7 @@ func thumb_rects() -> Array[Rect2]:
 	for id: String in ["go", "drive", "shop"]:
 		var p := pad(id)
 		if p.shown:
-			out.append(Rect2(p.c.x - p.wide * 0.5 - 12.0, p.c.y - p.r * k - 12.0, size.x, size.y))
+			out.append(Rect2(p.c.x - p.wide * 0.5 - 34.0, p.c.y - p.r * k - 30.0, size.x, size.y))
 	return out
 
 # ---------------------------------------------------------------- what is on offer

@@ -40,5 +40,5 @@ void fragment() {
 	float z = 0.35 / max(r, 0.02) + t * 2.2;
 	float ray = pow(0.5 + 0.5 * sin(a * 24.0 + sin(z * 1.7) * 2.0), 6.0) * (0.5 + 0.5 * sin(z * 9.0));
 	c = mix(c, vec3(0.35, 0.7, 1.0) * ray * 1.4 + vec3(1.0) * smoothstep(0.55, 0.0, r), k);
-	COLOR = vec4(pow(clamp(c / (1.0 + c * 0.25), 0.0, 1.0), vec3(0.88)), 1.0);
+	COLOR.rgb = pow(clamp(c / (1.0 + c * 0.25), 0.0, 1.0), vec3(0.88));
 }

@@ -100,6 +100,16 @@ func perform(c: Dictionary) -> void:
 			game.hero.place(game.world.surface_point(p + off), -off)
 			game.cam.aim = (-off.normalized().rotated(up, deg_to_rad(float(c.get("turn", 0.0)))) - up * float(c.get("down", 0.12))).normalized()
 			game.cut()
+		"ore":                                      # in front of a deposit
+			var o: Vector3 = game.site.deposits[int(c.get("i", 0))].global_position
+			var side := (game.hero.position - o).slide(game.world.up_at(o)).normalized()
+			game.hero.place(game.world.surface_point(o + side * 2.6), -side)
+			game.cam.aim = (-side - game.world.up_at(o) * 0.18).normalized()
+			game.cut()
+		"set":                                      # an option, only for this run
+			Settings.set_value(c["k"], c["v"])
+		"sig":                                      # any of the game's own signals
+			game.callv("emit_signal", [c["name"]] + c.get("args", []))
 		"aim":
 			var up2 := game.world.up_at(game.player_position())
 			var n := game.world.north_at(game.player_position())

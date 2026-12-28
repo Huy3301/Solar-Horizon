@@ -116,7 +116,7 @@ func _compass() -> void:
 		else:
 			draw_circle(Vector2(x, y + 7.0), 1.5, Color(Look.INK, a * 0.55), true, -1.0, true)
 	for m in _marks:
-		if m.kind not in ["goal", "ship", "ring", "offer"]:
+		if m.kind not in ["goal", "ship", "ring", "offer", "body"] or (m.kind == "body" and _busy()):
 			continue
 		var d := m.pos - p
 		var b := rad_to_deg(atan2(d.dot(e), d.dot(n)))
@@ -187,7 +187,7 @@ func _spot(m: Game.Mark) -> Spot:
 	s.p = cam.unproject_position(m.pos + game.world.up_at(m.pos) * 1.1 if small else m.pos)
 	s.off = cam.is_position_behind(m.pos) or not _inner().has_point(s.p)
 	if s.off:
-		if small or offer:
+		if small or offer or (_named(m) and game.ship.phase != Ship.Phase.FLY):      # a far world only matters in the air
 			return null
 		var l := cam.to_local(m.pos)
 		s.d = Vector2(l.x, maxf(l.z, 0.0) - l.y).normalized()        # what lies behind is found along the lower edge

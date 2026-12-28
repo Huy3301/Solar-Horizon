@@ -87,7 +87,7 @@ func open(page: String, title := false) -> void:
 	visible = true
 	modulate.a = 0.0
 	_a = 0.0
-	_wait = 2
+	_wait = 3
 	_rail.visible = not title
 	show_page(page)
 	Sfx.quiet(true)

@@ -32,7 +32,7 @@ func _build_cover() -> void:
 	l.add_child(_cover)
 	_bar = Wordmark.new(34, true)
 	_bar.progress = 0.0
-	_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_cover.add_child(_bar)
 
 ## Without Vulkan Godot turns to OpenGL, and that cannot draw the ground of these worlds. Better to say so than to show a mess.

@@ -5,7 +5,7 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
 
 var passed := 0
 var failed := 0
@@ -1380,6 +1380,95 @@ func test_layout() -> void:
 	h.queue_free()
 	g.queue_free()
 	await process_frame
+
+## Goal, ship and the lights of a relay, wherever the player looks: at the edge of the screen each can be read.
+func test_marks() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	for px: Vector2i in [Vector2i(3120, 1440), Vector2i(2560, 1600)]:
+		root.size = px
+		root.content_scale_size = Vector2i(1280, 576)
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+		var shape := "%d:%d" % [px.x, px.y]
+		g.new_game()
+		g.begin(false)
+		g.story.jump_to("eagle")
+		var d := Db.site("moon")
+		g._on_reference("moon")
+		g._enter("moon", d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		var goal := g.story.marker()
+		var way := goal - g.ship.position
+		for spot: Array in [["both in line", goal + way.normalized() * 25.0], ["goal behind the ship", g.ship.position - way.normalized() * 30.0], ["in between", goal - way * 0.4], ["beside", goal + way.cross(g.world.up_at(goal)).normalized() * 40.0]]:
+			g.hero.place(g.world.surface_point(spot[1]), way.normalized())
+			await _look_round(g, h, "%s %s" % [shape, spot[0]], 10)
+		var stone := g.site.point("relay")
+		g.story.jump_to("moon_res")
+		g.hero.place(g.world.surface_point(stone + g.world.north_at(stone) * 2.6), g.world.north_at(stone))
+		_fly(g, 2.0, func() -> bool: return g.prompt() == "TOUCH")
+		g.interact()
+		await _look_round(g, h, shape + " relay", 20)
+	h.queue_free()
+	g.queue_free()
+	await process_frame
+
+func _look_round(g: Game, h: Hud, where: String, calm: int) -> void:
+	await _settle(g, h)
+	var ahead := g.cam.aim
+	var up := g.world.up_at(g.hero.position)
+	var clash := 0
+	var astray := 0
+	var missing := 0
+	var leaps := 0
+	var was := {}
+	for turn in 720:
+		g.cam.aim = ahead.rotated(up, TAU * turn / 720.0)
+		g.cam.snap()
+		g.cam.update(0.0, Vector2.ZERO)
+		h.marks._t = 0.0
+		h.marks.tick(0.0)
+		var all := h.marks._spots
+		var now := {}
+		for i in all.size():
+			var s := all[i]
+			var x := g.cam.to_local(s.mark.pos).normalized().x
+			astray += int(s.off and absf(x) > 0.05 and s.d.x * x <= 0.0)
+			now[s.mark.key] = s.p
+			for k in i:
+				if (s.off or all[k].off) and minf(s.a, all[k].a) > 0.5:
+					for a in _words(h, s):
+						for b in _words(h, all[k]):
+							if a.intersects(b):
+								clash += 1
+		missing += int(not now.has("goal"))
+		for id: String in now:
+			if was.has(id) and now[id].distance_to(was[id]) > 60.0:
+				leaps += 1
+		was = now
+	check(clash == 0, "%s: marks at the edge do not cover each other (%d overlaps in one turn)" % [where, clash])
+	check(astray == 0, "%s: they point the right way (%d of 720 do not)" % [where, astray])
+	check(missing == 0, "%s: the goal is always marked (%d of 720 without)" % [where, missing])
+	check(leaps <= calm, "%s: they do not hop to and fro (%d leaps in one turn)" % [where, leaps])
+
+## The room icon and words of a mark take.
+func _words(h: Hud, s: MarkerLayer.Spot) -> Array[Rect2]:
+	if s.off and h.marks._named(s.mark):
+		var half := h.marks._pill_half(s.mark)
+		return [Rect2(s.p - half, half * 2.0)]
+	var out: Array[Rect2] = [Rect2(s.p - Vector2(14, 14), Vector2(28, 28))]
+	var over := s.off and s.p.y > h.marks.size.y * 0.6
+	var said: Array = {"goal": [9.0, 17, -23, 34], "ring": [9.0, 17, -23, 34], "ship": [40.0, 14, -19, 30], "node": [0.0, 15, -25, 34]}.get(s.mark.kind, [])
+	if said and s.mark.dist > said[0]:
+		var w := Look.font("semi").get_string_size(Db.distance_text(s.mark.dist), HORIZONTAL_ALIGNMENT_LEFT, -1, said[1]).x
+		out.append(Rect2(s.p.x - w * 0.5, s.p.y + (said[2] if over else said[3]) - said[1] * 0.75, w, said[1] * 0.75))
+	return out
 
 func _settle(g: Game, h: Hud) -> void:
 	for i in 24:

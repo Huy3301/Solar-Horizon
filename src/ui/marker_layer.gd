@@ -11,6 +11,15 @@ class Note:
 	var color := Color.WHITE
 	var t := 0.0
 
+## A mark and its place on the screen.
+class Spot:
+	var mark: Game.Mark
+	var p := Vector2.ZERO
+	var off := false                   ## the thing is out of sight, and the mark at the edge
+	var d := Vector2.ZERO              ## the way to it from there
+	var a := 1.0
+	var room := Vector2(38, 37)        ## what it covers with its words, from the middle of it
+
 var game: Game
 var margins := Vector4(22, 16, 22, 16)
 var opacity := 1.0
@@ -20,6 +29,10 @@ var _t := 0.0
 var _notes: Array[Note] = []
 var _marks: Array[Game.Mark] = []
 var _goal_at := Vector2.INF          # where the objective is drawn; lesser marks give way to it
+var _spots: Array[Spot] = []          # of this picture
+var _side := {}                       # which way round marks at the edge have moved aside
+var _was := {}                        # the marks of the last picture
+var _shift := {}                      # how far those that have leapt still are from their new place
 var _plate := StyleBoxFlat.new()
 var drawn: Array[String] = []         ## kinds of marks in the last picture, and those at the edge with a >
 
@@ -46,6 +59,8 @@ func tick(dt: float) -> void:
 		n.t += dt
 	_notes = _notes.filter(func(n: Note) -> bool: return n.t < 1.6)
 	_marks = game.markers() if game.playing else ([] as Array[Game.Mark])
+	_spots = spots() if opacity > 0.01 else ([] as Array[Spot])
+	_glide(dt)
 	queue_redraw()
 
 func _fade(c: Color, a: float) -> Color:
@@ -64,13 +79,9 @@ func _draw() -> void:
 	_compass()
 	if not game.on_foot:
 		_reticle()
-	_goal_at = Vector2.INF
 	drawn.clear()
-	for m in _marks:
-		if m.kind == "goal" and not game.cam.is_position_behind(m.pos):
-			_goal_at = game.cam.unproject_position(m.pos)
-	for i in range(_marks.size() - 1, -1, -1):
-		_mark(_marks[i])
+	for i in range(_spots.size() - 1, -1, -1):
+		_mark(_spots[i])
 	if game.on_foot and game.scanner.busy and game.scanner.target and game.site:
 		_scan_box(game.site.transform * game.scanner.target.pos, game.scanner.target.radius)
 	for n in _notes:
@@ -142,53 +153,147 @@ func strength(m: Game.Mark, p: Vector2) -> float:
 		return 1.0
 	return clampf(remap(p.distance_to(_goal_at), 24.0, 48.0, 0.0, 1.0), 0.0, 1.0)
 
-func _mark(m: Game.Mark) -> void:
+## A mark for something out of sight that says its name.
+func _named(m: Game.Mark) -> bool:
+	return m.kind == "offer" or (m.kind == "body" and game.ship.phase != Ship.Phase.DRIVE)
+
+## Where everything goes, the most important first: the later ones make room.
+func spots() -> Array[Spot]:
+	var out: Array[Spot] = []
+	_goal_at = Vector2.INF
+	for m in _marks:
+		var s := _spot(m)
+		if s == null:
+			continue
+		if s.off:
+			_make_room(s, out)
+		if m.kind == "goal":
+			_goal_at = s.p
+		out.append(s)
+	return out
+
+func _spot(m: Game.Mark) -> Spot:
 	var cam := game.cam
-	var behind := cam.is_position_behind(m.pos)
 	var small := m.kind in ["item", "thing"]
-	var p := cam.unproject_position(m.pos + game.world.up_at(m.pos) * 1.1 if small else m.pos)
-	var c := size * 0.5
+	var s := Spot.new()
+	s.mark = m
+	s.a = opacity
+	s.p = cam.unproject_position(m.pos + game.world.up_at(m.pos) * 1.1 if small else m.pos)
+	s.off = cam.is_position_behind(m.pos) or not _inner().has_point(s.p)
+	if s.off:
+		if small:
+			return null
+		var l := cam.to_local(m.pos)
+		s.d = Vector2(l.x, maxf(l.z, 0.0) - l.y).normalized()        # what lies behind is found along the lower edge
+		if s.d == Vector2.ZERO:
+			s.d = Vector2.DOWN
+		if _named(m):
+			s.room = _pill_half(m) + Vector2(18, 10)
+		s.p = _edge(s.d, s)
+	elif small:
+		s.p.y -= 24.0
+		if _clear(s.p) != s.p:
+			return null
+	else:
+		s.p = _clear(s.p)
+		s.a *= strength(m, s.p)
+		if s.a < 0.02:
+			return null
+	return s
+
+## The part of the screen where marks can stand on the thing itself.
+func _inner() -> Rect2:
 	var low := 56.0 if game.on_foot else 104.0
-	var inner := Rect2(Vector2(margins.x + 40.0, margins.y + 74.0), size - Vector2(margins.x + margins.z + 80.0, margins.y + margins.w + 74.0 + low))
-	var off := behind or not inner.has_point(p)
-	if off and small:
+	return Rect2(Vector2(margins.x + 40.0, margins.y + 74.0), size - Vector2(margins.x + margins.z + 80.0, margins.y + margins.w + 74.0 + low))
+
+## The place at the edge in this direction, clear of panels and thumbs.
+func _edge(d: Vector2, s: Spot) -> Vector2:
+	var inner := _inner()
+	var h := inner.size * 0.5
+	var k := 1.0 / maxf(sqrt(pow(d.x / h.x, 2.0) + pow(d.y / h.y, 2.0)), 1e-4)
+	var p := _clear(inner.get_center() + d * k)
+	for r in thumbs:
+		if r.has_point(p):
+			var right := r.position.x > size.x * 0.5
+			var in_x := p.x - r.position.x if right else r.end.x - p.x
+			if p.y - r.position.y < in_x:
+				p.y = r.position.y
+			else:
+				p.x = r.position.x if right else r.end.x
+	if _named(s.mark):
+		p.x = clampf(p.x, margins.x + s.room.x, size.x - margins.z - s.room.x)
+	return p
+
+## Two things out of sight can lie the same way. Then the lesser mark moves along the edge until both can be read. It stays
+## on its side of the other one unless the way to the opposite side is much shorter, or it would hop to and fro.
+func _make_room(s: Spot, others: Array[Spot]) -> void:
+	var key := s.mark.key
+	if not _in_the_way(s.p, s, others):
+		_side.erase(key)
 		return
-	var a := opacity
-	if small:
-		p.y -= 24.0
-		if _clear(p) != p:
-			return
-	elif not off:
-		p = _clear(p)
-		a *= strength(m, p)
-		if a < 0.02:
-			return
+	var to := [_slip(s, others, 1.0), _slip(s, others, -1.0)]
+	var far := [s.p.distance_to(to[0]), s.p.distance_to(to[1])]
+	var side: int = _side.get(key, 0 if far[0] <= far[1] else 1)
+	if far[side] > far[1 - side] * 2.0 + 40.0:
+		side = 1 - side
+	_side[key] = side
+	if is_finite(far[side]):
+		s.p = to[side]
+
+## The first free place that way round; INF if there is none within a quarter of the edge.
+func _slip(s: Spot, others: Array[Spot], way: float) -> Vector2:
+	const STEP := 0.06
+	for i in range(1, 28):
+		if _in_the_way(_edge(s.d.rotated(way * i * STEP), s), s, others):
+			continue
+		var near := (i - 1) * STEP                 # still too close here, and far enough there
+		var far := i * STEP
+		for k in 5:
+			var mid := (near + far) * 0.5
+			if _in_the_way(_edge(s.d.rotated(way * mid), s), s, others):
+				near = mid
+			else:
+				far = mid
+		return _edge(s.d.rotated(way * far), s)
+	return Vector2.INF
+
+func _in_the_way(p: Vector2, s: Spot, others: Array[Spot]) -> bool:
+	for o in others:
+		if o.mark.key != "" and absf(p.x - o.p.x) < s.room.x + o.room.x and absf(p.y - o.p.y) < s.room.y + o.room.y:
+			return true
+	return false
+
+## A mark that leaps, say to the other side of the thumb, slides there, so that the eye can follow.
+func _glide(dt: float) -> void:
+	var now := {}
+	var shift := {}
+	for s in _spots:
+		if s.mark.key == "":
+			continue
+		var by: Vector2 = _shift.get(s.mark.key, Vector2.ZERO)
+		var old: Spot = _was.get(s.mark.key)
+		if old and (s.off != old.off or (s.off and s.p.distance_to(old.p) > 40.0)):
+			by += old.p - s.p
+		by *= exp(-dt * 14.0)
+		if by.length() > 1.0:
+			shift[s.mark.key] = by
+		now[s.mark.key] = s
+	_was = now
+	_shift = shift
+
+func _mark(s: Spot) -> void:
+	var m := s.mark
+	var p: Vector2 = s.p + _shift.get(m.key, Vector2.ZERO)
+	var a := s.a
+	var off := s.off
 	if off:
-		var d := p - c
-		if behind:
-			d = -d
-			if d.length() < 1.0:
-				d = Vector2(0, 1)
-			d.y = absf(d.y)            # behind: always point along the bottom
-		d = d.normalized()
-		var h := inner.size * 0.5
-		var ic := inner.get_center()
-		var k := 1.0 / maxf(sqrt(pow(d.x / h.x, 2.0) + pow(d.y / h.y, 2.0)), 1e-4)
-		p = _clear(ic + d * k)
-		for r3 in thumbs:
-			if r3.has_point(p):
-				var in_x := p.x - r3.position.x if r3.position.x > c.x else r3.end.x - p.x
-				if p.y - r3.position.y < in_x:
-					p.y = r3.position.y
-				else:
-					p.x = r3.position.x if r3.position.x > c.x else r3.end.x
-		if m.kind == "offer" or (m.kind == "body" and game.ship.phase != Ship.Phase.DRIVE):
-			_pill(m, p, d, a)
+		if _named(m):
+			_pill(m, p, s.d, a)
 			drawn.append(m.kind + ">")
 			return
-		var tip := p + d * 17.0
-		var s := d.orthogonal()
-		draw_colored_polygon(PackedVector2Array([tip, p + d * 6.0 + s * 8.0, p + d * 6.0 - s * 8.0]), _fade(m.color, a))
+		var tip := p + s.d * 17.0
+		var o := s.d.orthogonal()
+		draw_colored_polygon(PackedVector2Array([tip, p + s.d * 6.0 + o * 8.0, p + s.d * 6.0 - o * 8.0]), _fade(m.color, a))
 	drawn.append(m.kind + (">" if off else ""))
 	var over := off and p.y > size.y * 0.6         # near the lower edge the words go above the mark
 	match m.kind:
@@ -239,13 +344,16 @@ func _mark(m: Game.Mark) -> void:
 				_text(p + Vector2(0, ty), m.text, 18, _fade(Look.INK, a))
 				_text(p + Vector2(0, ty + 17.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a), "medium")
 
+func _pill_half(m: Game.Mark) -> Vector2:
+	var w := Look.font("semi").get_string_size(m.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	var w2 := Look.font("medium").get_string_size(Db.distance_text(m.dist, m.kind == "body"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	return Vector2((w + w2 + 9.0) * 0.5 + 15.0, 16.0)
+
 ## Something out of sight: name, distance and direction in one line, readable in front of the ship, too.
 func _pill(m: Game.Mark, p: Vector2, d: Vector2, a: float) -> void:
 	var far := Db.distance_text(m.dist, m.kind == "body")
-	var w := Look.font("semi").get_string_size(m.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	var w2 := Look.font("medium").get_string_size(far, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	var half := Vector2((w + w2 + 9.0) * 0.5 + 15.0, 16.0)
-	p.x = clampf(p.x, margins.x + half.x + 18.0, size.x - margins.z - half.x - 18.0)
+	var half := _pill_half(m)
 	_plate.bg_color = _fade(Color(0.03, 0.05, 0.08, 0.72), a)
 	_plate.border_color = _fade(m.color, a * 0.8)
 	draw_style_box(_plate, Rect2(p - half, half * 2.0))

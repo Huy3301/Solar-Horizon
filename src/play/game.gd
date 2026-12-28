@@ -967,7 +967,7 @@ class Mark:
 	var dist := 0.0
 	var kind := ""                     ## goal, ship, item, thing, node, body, ring, offer
 	var color := Color.WHITE
-	var space := false
+	var key := ""                      ## the same in every picture; without one it never stands at the edge
 
 func markers() -> Array[Mark]:
 	var out: Array[Mark] = []
@@ -989,6 +989,7 @@ func markers() -> Array[Mark]:
 	if site and site.relay and site.relay.state == Relay.State.RUNNING:
 		for n in site.relay.nodes:
 			out.append(_mark(n.global_position, "node", "", Color(0.4, 0.9, 1.0), me))
+			out[-1].key = "node%d" % n.get_instance_id()
 	else:                                  # against the clock, ore can wait
 		var wanted: String = story.current().get("tag", "") if goal != Vector3.INF else ""
 		for t: Site.Thing in scanner.revealed:
@@ -1038,6 +1039,7 @@ func _mark(p: Vector3, kind: String, text: String, c: Color, me: Vector3) -> Mar
 	m.text = text
 	m.color = c
 	m.dist = p.distance_to(me)
+	m.key = "" if kind in ["item", "thing"] else kind
 	return m
 
 func body_mark(id: String) -> Mark:
@@ -1046,9 +1048,9 @@ func body_mark(id: String) -> Mark:
 	var d := D3.length(o)
 	var m := Mark.new()
 	m.kind = "body"
+	m.key = "body " + id
 	m.text = b.name.to_upper()
 	m.color = Color(1.0, 0.55, 0.16)
 	m.dist = maxf(d - b.radius, 0.0)
-	m.space = true
 	m.pos = cam.position + Vector3(o[0] / d, o[1] / d, o[2] / d) * 5000.0
 	return m

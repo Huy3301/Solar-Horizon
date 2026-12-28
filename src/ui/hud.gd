@@ -4,6 +4,7 @@ extends CanvasLayer
 ## other way round.
 
 signal quit_to_title
+signal toasted(kind: String, head: String, text: String)
 
 var game: Game
 var touch: TouchLayer
@@ -173,6 +174,7 @@ func _on_said(who: String, text: String) -> void:
 	_comms.modulate.a = 0.0
 
 func toast(kind: String, head: String, text: String) -> void:
+	toasted.emit(kind, head, text)
 	if kind == "codex" and tablet.visible:
 		return
 	while _toasts.get_child_count() > 2:

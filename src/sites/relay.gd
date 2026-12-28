@@ -12,6 +12,7 @@ signal taken
 enum State { ASLEEP, RUNNING, OPEN, DONE }
 
 const CATCH := 1.75
+const PULL := 4.4                      ## closer than this, a light comes to meet you
 
 var body_id := ""
 var state := State.ASLEEP
@@ -26,6 +27,7 @@ var shard: Node3D
 
 var _mat: ShaderMaterial
 var _base: Array[Vector3] = []
+var _drawn: Array[Vector3] = []        ## how far each has been pulled from its place
 var _lamp := 0.35
 var _light: OmniLight3D
 var _t := 0.0
@@ -94,7 +96,8 @@ func begin() -> void:
 		add_child(ob)
 		nodes.append(ob)
 		_base.append(p)
-	time_total = 14.0 + count * 11.0
+		_drawn.append(Vector3.ZERO)
+	time_total = 20.0 + count * 13.0
 	time_left = time_total
 	started.emit()
 
@@ -103,6 +106,7 @@ func _clear_nodes() -> void:
 		n.queue_free()
 	nodes.clear()
 	_base.clear()
+	_drawn.clear()
 
 func animate(dt: float) -> void:
 	_t += dt
@@ -113,7 +117,7 @@ func animate(dt: float) -> void:
 			for i in nodes.size():
 				var b := _base[i]
 				var w := _moving * 2.2
-				nodes[i].position = b + Vector3(sin(_t * 0.7 + i) * w, sin(_t * 1.6 + i * 2.0) * 0.25, cos(_t * 0.6 + i * 1.7) * w)
+				nodes[i].position = b + _drawn[i] + Vector3(sin(_t * 0.7 + i) * w, sin(_t * 1.6 + i * 2.0) * 0.25, cos(_t * 0.6 + i * 1.7) * w)
 				nodes[i].scale = nodes[i].scale.lerp(Vector3.ONE, 1.0 - exp(-dt * 5.0))
 		State.OPEN:
 			goal = 1.6
@@ -131,12 +135,19 @@ func tick(p: Vector3, dt: float) -> void:
 	if state == State.RUNNING:
 		time_left -= dt
 		for i in range(nodes.size() - 1, -1, -1):
-			if nodes[i].position.distance_to(p) < CATCH:
+			var to := p - nodes[i].position
+			var d := to.length()
+			if d < PULL:
+				_drawn[i] += to / maxf(d, 0.1) * minf(dt * (2.0 + 7.0 * (1.0 - d / PULL)), d)
+			else:
+				_drawn[i] = _drawn[i].move_toward(Vector3.ZERO, dt * 1.5)
+			if d < CATCH:
 				_burst.position = nodes[i].position
 				_burst.restart()
 				nodes[i].queue_free()
 				nodes.remove_at(i)
 				_base.remove_at(i)
+				_drawn.remove_at(i)
 				caught += 1
 				time_left += 3.0
 				node_caught.emit(nodes.size())

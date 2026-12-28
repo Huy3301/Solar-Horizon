@@ -186,7 +186,8 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 	else:
 		_air += dt
 		var ctrl := (9.0 if jetting else 3.2)
-		vh = vh.move_toward(wish * AIR_SPEED, ctrl * dt * maxf(mag, 0.15 if world.air and world.ref.id == "titan" else 0.02))
+		# the suit steadies itself when the thumb lets go
+		vh = vh.move_toward(wish * AIR_SPEED, ctrl * dt * maxf(mag, 0.6 if jetting else 0.22))
 	# ---- jump, then jet
 	var pressed := c.jump and not _was_jump
 	_was_jump = c.jump

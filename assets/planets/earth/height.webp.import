@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://tkw21ln7mgx8"
+path="res://.godot/imported/height.webp-64df28fe193bc36f8e907e4338628046.image"
+
+[deps]
+
+source_file="res://assets/planets/earth/height.webp"
+dest_files=["res://.godot/imported/height.webp-64df28fe193bc36f8e907e4338628046.image"]
+
+[params]
+

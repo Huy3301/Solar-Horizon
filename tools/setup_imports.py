@@ -32,7 +32,7 @@ def write(path, importer, params, **over):
 for f in sorted(glob.glob('assets/planets/*/*')):
     b = os.path.basename(f)
     if f.endswith('.import'): continue
-    if b == 'height.png':
+    if b == 'height.webp':
         write(f, 'image', {})
     elif b == 'ring.png':
         write(f, 'texture', TEX2D, compress__mode=0)
@@ -40,6 +40,8 @@ for f in sorted(glob.glob('assets/planets/*/*')):
         write(f, 'cubemap_texture', CUBE, compress__high_quality='true' if b.startswith('normal') else 'false')
 for f in sorted(glob.glob('assets/sky/*.jpg')):
     write(f, 'cubemap_texture', CUBE, compress__high_quality='true')
+for f in sorted(glob.glob('assets/tiles/*_h.webp')):
+    write(f, 'image', {})
 for f in sorted(glob.glob('assets/tiles/*.png')):
     write(f, 'texture', TEX2D, compress__high_quality='true')
 for f in sorted(glob.glob('assets/ground/*.webp')):
@@ -47,7 +49,8 @@ for f in sorted(glob.glob('assets/ground/*.webp')):
 for f in sorted(glob.glob('assets/noise/*.png')):
     write(f, 'texture', TEX2D, compress__high_quality='true')
 for f in sorted(glob.glob('assets/models/*.png')):
-    write(f, 'texture', TEX2D, compress__high_quality='true', compress__normal_map=1 if f.endswith('_normal.png') else 2)
+    # two bytes a pixel only where it shows: normals, and the suit you look at all the time
+    write(f, 'texture', TEX2D, compress__high_quality='true' if f.endswith('_normal.png') or 'astronaut' in f else 'false', compress__normal_map=1 if f.endswith('_normal.png') else 2)
 for f in sorted(glob.glob('assets/scatter/*.png')):
     write(f, 'texture', TEX2D, compress__high_quality='true', compress__normal_map=2)
 ICON = {'compress/mode': 0, 'compress/high_quality': 'false', 'compress/lossy_quality': 0.7, 'compress/hdr_compression': 1, 'compress/normal_map': 2,

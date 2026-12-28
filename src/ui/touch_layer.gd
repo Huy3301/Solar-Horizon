@@ -53,7 +53,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for d: Array in [["jump", "arrow-big-up-lines", "JUMP", 52.0, true], ["use", "focus-2", "MINE", 44.0, true], ["scan", "radar-2", "SCAN", 38.0, false],
 			["call", "rocket", "CALL SHIP", 32.0, false], ["boost", "flame", "BOOST", 50.0, true], ["land", "plane-arrival", "LAND", 42.0, false],
-			["go", "", "", 31.0, false], ["drive", "", "", 31.0, false], ["map", "map-2", "", 27.0, false], ["menu", "player-pause", "", 27.0, false]]:
+			["go", "", "", 31.0, false], ["drive", "", "", 31.0, false], ["shop", "tools", "OPEN WORKSHOP", 31.0, false], ["map", "map-2", "", 27.0, false], ["menu", "player-pause", "", 27.0, false]]:
 		var p := Pad.new()
 		p.id = d[0]
 		p.icon = d[1]
@@ -72,14 +72,19 @@ func _layout() -> void:
 	var rx := s.x - margins.z
 	var by := s.y - margins.w
 	var put := func(id: String, x: float, y: float) -> void: pads[id].c = Vector2(rx - x * k, by - y * k)
+	var fly := game.playing and not game.on_foot
 	put.call("jump", 62.0, 64.0)
 	put.call("use", 176.0, 50.0)
-	put.call("scan", 54.0, 178.0)
+	if fly:
+		put.call("scan", 238.0, 148.0)
+	else:
+		put.call("scan", 54.0, 178.0)
 	put.call("call", 146.0, 160.0)
-	put.call("boost", 144.0, 58.0)
-	put.call("land", 142.0, 172.0)
-	put.call("go", 330.0, 40.0)
-	put.call("drive", 330.0, 40.0)
+	put.call("boost", 140.0, 60.0)
+	put.call("land", 140.0, 172.0)
+	for id: String in ["go", "drive", "shop"]:
+		put.call(id, 0.0, 38.0 if id != "shop" else 110.0)
+		pads[id].c.x = rx - (224.0 if not fly or id != "go" else 206.0) * k - pads[id].wide * 0.5
 	pads["menu"].c = Vector2(rx - 24.0 * k, margins.y + 28.0 * k)
 	pads["map"].c = Vector2(rx - 88.0 * k, margins.y + 28.0 * k)
 
@@ -153,7 +158,10 @@ func _choose() -> void:
 		drive.icon = "player-stop" if sh.phase == Ship.Phase.DRIVE else "rocket"
 		drive.text = "STOP" if sh.phase == Ship.Phase.DRIVE else "DRIVE TO " + (Db.codex(game.course).get("name", "") as String).to_upper().trim_prefix("THE ")
 		drive.hot = sh.phase != Ship.Phase.DRIVE
-	for p: Pad in [go, drive]:
+	var shop := pad("shop")
+	shop.shown = kind == "craft" and game.state.can_afford(Db.upgrade(st["upgrade"])["tiers"][int(st["tier"])]["cost"])
+	shop.hot = true
+	for p: Pad in [go, drive, shop]:
 		if p.shown:
 			p.wide = maxf(_text_w(p.text, 20) + (74.0 if p.icon != "" else 44.0), 150.0) * _scale
 
@@ -193,11 +201,11 @@ func press(i: int, p: Vector2) -> bool:
 	if best:
 		best.finger = i
 		Settings.buzz(12, 0.4)
-		if best.id in ["menu", "map"]:
+		if best.id in ["menu", "map", "shop"]:
 			Sfx.play("tick")
 			best.finger = -1
 			if menu_pressed.is_valid():
-				menu_pressed.call(best.id)
+				menu_pressed.call("workshop" if best.id == "shop" else best.id)
 		elif best.id == "call":
 			game.call_ship()
 		elif best.id == "drive":

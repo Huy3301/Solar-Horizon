@@ -34,7 +34,7 @@ var dem_texture: ImageTexture
 var tile_textures: Array[ImageTexture] = []
 
 static func exists(body_id: String) -> bool:
-	return ResourceLoader.exists("res://assets/planets/%s/height.png" % body_id)
+	return ResourceLoader.exists("res://assets/planets/%s/height.webp" % body_id)
 
 static func load_body(b: SolarSystem.Body, with_textures := true) -> HeightField:
 	var f := HeightField.new()
@@ -49,7 +49,7 @@ static func load_body(b: SolarSystem.Body, with_textures := true) -> HeightField
 	f.size = int(meta["size"])
 	f.gutter = int(meta["gutter"])
 	f.sheet_w = f.size * 3
-	var img: Image = load("res://assets/planets/%s/height.png" % b.id)
+	var img: Image = load("res://assets/planets/%s/height.webp" % b.id)
 	if img.get_format() != Image.FORMAT_RGB8:
 		img.convert(Image.FORMAT_RGB8)
 	f.data = img.get_data()
@@ -63,13 +63,13 @@ static func load_body(b: SolarSystem.Body, with_textures := true) -> HeightField
 	return f
 
 func _load_tile(i: int, tile_name: String, with_textures: bool) -> void:
-	var file := FileAccess.open("res://assets/tiles/%s.hgt" % tile_name, FileAccess.READ)
-	var n := file.get_32()
-	var raw_len := file.get_32()
+	# red and green are the low and high byte of a half float
+	var packed: Image = (load("res://assets/tiles/%s_h.webp" % tile_name) as Image).duplicate()
+	packed.convert(Image.FORMAT_RG8)
+	var n := packed.get_width()
 	tile_n[i] = n
-	tile_size[i] = file.get_float()
-	var raw := file.get_buffer(file.get_length() - file.get_position()).decompress(raw_len, FileAccess.COMPRESSION_DEFLATE)
-	var img := Image.create_from_data(n, n, false, Image.FORMAT_RH, raw)
+	tile_size[i] = JSON.parse_string(FileAccess.get_file_as_string("res://data/tiles.json"))[tile_name]
+	var img := Image.create_from_data(n, n, false, Image.FORMAT_RH, packed.get_data())
 	if with_textures:
 		var m := img.duplicate() as Image
 		m.generate_mipmaps()

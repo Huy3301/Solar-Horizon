@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bywelkipt5f0m"
-path.bptc="res://.godot/imported/ship_orm.png-6b85bb2481ee5a25dfeb55ae539aded8.bptc.ctex"
-path.astc="res://.godot/imported/ship_orm.png-6b85bb2481ee5a25dfeb55ae539aded8.astc.ctex"
+uid="uid://c0n6dswhrwbp2"
+path.s3tc="res://.godot/imported/ship_orm.png-6b85bb2481ee5a25dfeb55ae539aded8.s3tc.ctex"
+path.etc2="res://.godot/imported/ship_orm.png-6b85bb2481ee5a25dfeb55ae539aded8.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://assets/models/ship_orm.png"
-dest_files=["res://.godot/imported/ship_orm.png-6b85bb2481ee5a25dfeb55ae539aded8.bptc.ctex", "res://.godot/imported/ship_orm.png-6b85bb2481ee5a25dfeb55ae539aded8.astc.ctex"]
+dest_files=["res://.godot/imported/ship_orm.png-6b85bb2481ee5a25dfeb55ae539aded8.s3tc.ctex", "res://.godot/imported/ship_orm.png-6b85bb2481ee5a25dfeb55ae539aded8.etc2.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

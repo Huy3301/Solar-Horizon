@@ -278,6 +278,7 @@ func _foot(s: Vector2) -> void:
 	check("SCAN pulses", game.scanner._cool > 0.0)
 	await seconds(0.8)
 	await shot("scan")
+	await _look_for_mark()
 	# ---- map and pause
 	await tap_pad("map")
 	check("MAP opens", hud.tablet.visible)
@@ -295,6 +296,24 @@ func _foot(s: Vector2) -> void:
 			await shot("tab_" + t.to_lower(), false)
 	hud.back()
 	await seconds(0.6)
+
+## The orange mark has to be on the goal in the picture itself.
+func _look_for_mark() -> void:
+	var goal := game.story.marker()
+	game.cam.aim = (goal - game.hero.position).normalized()
+	game.cam.snap()
+	await seconds(0.8)
+	await frame(3)
+	var im := get_viewport().get_texture().get_image()
+	var at := _px(game.cam.unproject_position(goal))
+	var k := im.get_height() / hud.root.size.y
+	var n := 0
+	for y in range(int(74.0 * k), int(im.get_height() - 104.0 * k)):
+		for x in range(int(at.x - 13.0 * k), int(at.x + 13.0 * k)):
+			var c := im.get_pixel(x, y)
+			if absf(c.r - 1.0) < 0.06 and absf(c.g - 0.55) < 0.06 and absf(c.b - 0.16) < 0.06:
+				n += 1
+	check("the goal is marked in the picture", n > 60.0 * k * k, "%d orange pixels, %s" % [n, game.story.current()["id"]])
 
 func _ship(s: Vector2) -> void:
 	var stick := Vector2(150, s.y - 130)

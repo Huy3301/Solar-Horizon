@@ -88,7 +88,7 @@ func _drive(cx: float, y: float) -> void:
 	var id := game.ship.auto_target if game.ship.auto_target != "" else game.course
 	if id == "":
 		return
-	var m := game.body_mark(id)
+	var m := game.course_mark(id)
 	_text(Vector2(cx, y - 34.0), (Db.codex(id)["name"] as String).to_upper(), 24, _fade(Look.INK, opacity), "bold")
 	_text(Vector2(cx, y - 12.0), "%s     %s" % [Db.distance_text(m.dist, true), _pace(game.ship.speed)], 17, _fade(Look.CYAN, opacity))
 

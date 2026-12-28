@@ -37,7 +37,7 @@ Something in the outer solar system is sending a five-note signal. It echoes fro
 
 At every world the round is the same: **fly there, land, look around on foot, scan what you find, mine what you need,
 build a better ship, and move on.** The story has 43 steps in seven chapters and takes you from Earth to Pluto. An
-orange marker always shows where to go next.
+orange marker always shows where to go next, and if you wander off to other worlds, DRIVE leads you back to it.
 
 * **Seven landing sites to walk around in:** Adelaide Base, Tranquility Base, Jezero Crater, Loki Patera, Conamara
   Chaos, the Shangri-La shore and Sputnik Planitia. You can land anywhere else on those worlds, too.

@@ -84,6 +84,15 @@ static func use_folder(name: String) -> void:
 	folder = "user://%s/" % name
 	DirAccess.make_dir_recursive_absolute(folder)
 
+## Throws such a folder away again.
+static func leave_folder() -> void:
+	if folder == "user://":
+		return
+	for f in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(folder + f))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(folder))
+	folder = "user://"
+
 static func exists() -> bool:
 	return FileAccess.file_exists(path()) or FileAccess.file_exists(last())
 

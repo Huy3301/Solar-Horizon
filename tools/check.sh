@@ -17,6 +17,7 @@ if [ "$WHAT" = job ]; then              # used below: job <name> <what to run>
 	echo "exit code $?" >> "$LOG/$name.log"
 	exit 0
 fi
+command -v "$GODOT" >/dev/null || { echo "Godot is not there: $GODOT. Name the 4.7.2 editor in GODOT."; exit 1; }
 mkdir -p "$LOG"
 
 if [ "$WHAT" != play ]; then

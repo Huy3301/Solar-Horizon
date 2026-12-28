@@ -28,6 +28,7 @@ func _main() -> void:
 		var t0 := Time.get_ticks_msec()
 		await call("test_" + g)
 		print("%-10s %4d ok%s   %.1f s" % [g, passed - n, "" if failed == before else ", %d FAILED" % (failed - before), (Time.get_ticks_msec() - t0) / 1000.0])
+	GameState.leave_folder()
 	print("TESTS %s: %d passed, %d failed" % ["FAILED" if failed else "OK", passed, failed])
 	quit(1 if failed else 0)
 
@@ -588,6 +589,29 @@ func test_astray() -> void:
 	g.drive()
 	_fly(g, 90.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
 	check(g.site != null and g.near_site(6000.0) and g.course == "", "to the landing site")
+	# lands on the far side: DRIVE leads around the Moon to the pad, and the mark stands on the horizon till then
+	g._enter("moon", moon["lon"] + 170.0, -moon["lat"])
+	g._ensure_site()
+	g.ship.place_flying(g.world.surface_point(Vector3.ZERO) + Vector3.UP * 300.0, Basis.IDENTITY, 60.0, 0.3)
+	_fly(g, 1.0, func() -> bool: return false)
+	g.land_or_launch()
+	_fly(g, 20.0, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+	check(g.ship.phase == Ship.Phase.LANDED and g.site != null and not g.near_site(60000.0), "lands on the far side of the Moon")
+	check(g.course == "moon" and g.way_back() == "moon", "and is shown the way back")
+	var goal := g.markers()[0]
+	var dip := (goal.pos - g.ship.position).angle_to(g.world.up_at(g.ship.position))
+	check(goal.kind == "goal" and absf(dip - PI * 0.5) < 0.1 and goal.dist > 90000.0, "the mark is on the horizon: %.0f degrees from the zenith, %.0f km" % [rad_to_deg(dip), goal.dist / 1000.0])
+	g.land_or_launch()
+	_fly(g, 10.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	_fly(g, 5.0, func() -> bool: return g.can_drive())
+	g.drive()
+	var low := [INF]
+	var took := _fly(g, 120.0, func() -> bool:
+		low[0] = minf(low[0], g.ship.ground)
+		return g.ship.phase != Ship.Phase.DRIVE)
+	check(g.near_site(Game.NEAR) and low[0] > 15.0, "the drive goes around to the pad: %.0f s, never lower than %.0f m" % [took, low[0]])
+	_fly(g, 1.0, func() -> bool: return false)
+	check(g.course == "", "and is done")
 	# spends everything on other things: the Moon grows new titanium, sooner if the next drive waits for it
 	g.new_game()
 	g.begin(false)
@@ -700,6 +724,13 @@ func test_layout() -> void:
 			g.state.codex[id] = true
 		await _settle(g, h)
 		_inspect(h, view, shape + " on foot")
+		# the orange mark is on the goal when that is in view, and at the edge of the screen when it is not
+		g.story.jump_to("dish")
+		for turn: float in [0.0, PI]:
+			g.cam.aim = (g.story.marker() - g.hero.position).normalized().rotated(Vector3.UP, turn)
+			g.cam.snap()
+			await _settle(g, h)
+			check(("goal" if turn == 0.0 else "goal>") in h.marks.drawn, "%s: the goal is marked, looking %s (%s)" % [shape, "at it" if turn == 0.0 else "away", h.marks.drawn])
 		h.open("mission")
 		for tab: String in ["mission", "map", "workshop", "codex", "settings"]:
 			h.page(tab)

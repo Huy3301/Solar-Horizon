@@ -20,6 +20,7 @@ var _t := 0.0
 var _notes: Array[Note] = []
 var _marks: Array[Game.Mark] = []
 var _goal_at := Vector2.INF          # where the objective is drawn; lesser marks give way to it
+var drawn: Array[String] = []         ## kinds of marks in the last picture, and those at the edge with a >
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -61,6 +62,7 @@ func _draw() -> void:
 	if not game.on_foot:
 		_reticle()
 	_goal_at = Vector2.INF
+	drawn.clear()
 	for m in _marks:
 		if m.kind == "goal" and not game.cam.is_position_behind(m.pos):
 			_goal_at = game.cam.unproject_position(m.pos)
@@ -131,6 +133,12 @@ func _clear(p: Vector2) -> Vector2:
 				p.y = r.end.y
 	return p
 
+## How clearly a mark at p is drawn. All others give way to the goal.
+func strength(m: Game.Mark, p: Vector2) -> float:
+	if m.kind == "goal":
+		return 1.0
+	return clampf(remap(p.distance_to(_goal_at), 24.0, 48.0, 0.0, 1.0), 0.0, 1.0)
+
 func _mark(m: Game.Mark) -> void:
 	var cam := game.cam
 	var behind := cam.is_position_behind(m.pos)
@@ -149,7 +157,7 @@ func _mark(m: Game.Mark) -> void:
 			return
 	elif not off:
 		p = _clear(p)
-		a *= clampf(remap(p.distance_to(_goal_at), 24.0, 48.0, 0.0, 1.0), 0.0, 1.0)
+		a *= strength(m, p)
 		if a < 0.02:
 			return
 	if off:
@@ -174,6 +182,7 @@ func _mark(m: Game.Mark) -> void:
 		var tip := p + d * 17.0
 		var s := d.orthogonal()
 		draw_colored_polygon(PackedVector2Array([tip, p + d * 6.0 + s * 8.0, p + d * 6.0 - s * 8.0]), _fade(m.color, a))
+	drawn.append(m.kind + (">" if off else ""))
 	var over := off and p.y > size.y * 0.6         # near the lower edge the words go above the mark
 	match m.kind:
 		"goal", "ring":

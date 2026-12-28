@@ -15,6 +15,8 @@ signal medal(place: int, seconds: float, best: bool)
 const REBASE := 1500.0
 const BOARD_RANGE := 10.5
 const MINE_RANGE := 9.0
+const NEAR := 4000.0                   ## from the pad: here the ship needs no drive to find it
+const FAR := 15000.0                   ## and from here on it is out of sight
 const ACCENTS: Array[Color] = [Color(1, 1, 1), Color(0.10, 0.50, 0.95), Color(0.80, 0.07, 0.09), Color(0.05, 0.62, 0.42), Color(0.95, 0.70, 0.05), Color(0.42, 0.22, 0.85), Color(0.09, 0.09, 0.10)]
 
 var state := GameState.new()
@@ -128,6 +130,7 @@ func _forget() -> void:
 	dead = false
 	locked = 0.0
 	course = ""
+	arrived_at = ""                    # step() notices where we are
 	_fade_t = -1.0
 	_save_in = -1.0
 	_prev_low = false
@@ -155,7 +158,6 @@ func new_game() -> void:
 	hero.place(site.transform * site.on_ground(s[0], s[1]), site.transform.basis * Vector3(sin(deg_to_rad(s[2])), 0, -cos(deg_to_rad(s[2]))))
 	cam.aim = hero.face.rotated(world.up_at(hero.position), 0.35)
 	_set_foot(true)
-	arrived_at = "earth"
 	state.learn("earth")
 
 func load_game(s: GameState) -> void:
@@ -187,7 +189,6 @@ func load_game(s: GameState) -> void:
 	if s.on_foot and s.foot.has("bp") and world.field:
 		hero.place(world.from_body(PackedFloat64Array(s.foot["bp"])), -ship.basis.z)
 		cam.aim = hero.face
-	arrived_at = s.body
 	_set_foot(s.on_foot and world.field != null)
 	if s.step > Db.step_index("gate_key") and site and site.gate:
 		site.gate.set_open()
@@ -295,6 +296,8 @@ func step(dt: float) -> void:
 	if playing:
 		scanner.tick(dt)
 		story.tick(dt)
+		if course == world.ref.id and near_site(NEAR):
+			course = ""
 		if course == "":
 			course = way_back()
 		if run:
@@ -566,10 +569,11 @@ func set_course(id: String) -> bool:
 	objective_changed.emit()
 	return true
 
-## The world the story goes on in, for a player who has strayed from it, if only high above it.
+## The world the story goes on in, for a player who has strayed from it. That can be this one, seen from
+## far above or from its other side.
 func way_back() -> String:
 	var id := story.place()
-	return "" if id == "" or (id == world.ref.id and site) or not state.can_reach(id) else id
+	return "" if id == "" or (id == world.ref.id and near_site(FAR)) or not state.can_reach(id) else id
 
 func can_drive() -> bool:
 	if on_foot or course == "" or not (ship.phase == Ship.Phase.FLY or ship.phase == Ship.Phase.DRIVE):
@@ -577,7 +581,7 @@ func can_drive() -> bool:
 	if ship.phase == Ship.Phase.DRIVE:
 		return true
 	if course == world.ref.id:
-		return site == null or ship.position.distance_to(site.point("pad")) > 4000.0
+		return not near_site(NEAR)
 	return ship.ground > 25.0
 
 func drive() -> void:
@@ -943,6 +947,7 @@ func markers() -> Array[Mark]:
 	var goal := story.marker()
 	if goal != Vector3.INF:
 		out.append(_mark(goal, "goal", "", Color(1.0, 0.55, 0.16), me))
+		_lift_over_horizon(out[-1], me)
 	if on_foot:
 		if ship.position.distance_to(me) > 14.0:
 			out.append(_mark(ship.position + world.up_at(ship.position) * 3.2, "ship", "HORIZON", Color(0.85, 0.93, 1.0), me))
@@ -959,9 +964,31 @@ func markers() -> Array[Mark]:
 	if site and site.relay and site.relay.state == Relay.State.RUNNING:
 		for n in site.relay.nodes:
 			out.append(_mark(n.global_position, "node", "", Color(0.4, 0.9, 1.0), me))
-	if not on_foot and course != "":
-		out.append(body_mark(course))
+	if not on_foot and course != "" and not (course == world.ref.id and goal != Vector3.INF):
+		out.append(course_mark(course))
 	return out
+
+## Something on the other side of a world: its mark stands on the horizon, where the way there begins.
+func _lift_over_horizon(m: Mark, me: Vector3) -> void:
+	if world.field == null or world.altitude((m.pos + me) * 0.5) > -60.0:
+		return
+	var up := world.up_at(me)
+	var way := m.pos - me
+	way = (way - up * way.dot(up)).normalized()
+	var r := world.ref.radius
+	var h := maxf(world.altitude(me) - world.ground_height(me), 0.0)
+	m.dist = maxf(m.dist, r * up.angle_to(world.up_at(m.pos)))
+	m.pos = me + (way - up * tan(acos(r / (r + h)))) * 5000.0
+
+## Where the drive leads: a world, or the pad once this is the right one.
+func course_mark(id: String) -> Mark:
+	var m := body_mark(id)
+	if id == world.ref.id and site:
+		m.pos = site.point("pad")
+		m.dist = m.pos.distance_to(cam.position)
+		m.text = (site.data["name"] as String).to_upper()
+		_lift_over_horizon(m, cam.position)
+	return m
 
 func _mark(p: Vector3, kind: String, text: String, c: Color, me: Vector3) -> Mark:
 	var m := Mark.new()

@@ -22,7 +22,7 @@ GODOT=/path/to/godot tools/check.sh
 This runs without a screen. It imports the project and stops at any script or import error. Then it runs these side by
 side:
 
-* **Test suite** (`tests/run_tests.gd`): about 950 checks. Data files fit together. Planets stand where they stood on
+* **Test suite** (`tests/run_tests.gd`): about 1000 checks. Data files fit together. Planets stand where they stood on
   known dates, such as the eclipse of 2017. The ground you see is the one you stand on. Every world can be reached. A
   save file that was cut off is survived. No button is too small and no text is cut off on a long phone, an old phone
   and a tablet.

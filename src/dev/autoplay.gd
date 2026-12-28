@@ -25,6 +25,7 @@ var failed := false
 var side := 1.0
 var rng := RandomNumberGenerator.new()
 var ideas: Array = []                  ## what the restless player does before going on: [what, where]
+var _spot := 0.0
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -55,6 +56,7 @@ func _ready() -> void:
 	for r: String in report:
 		print(r)
 	print("RESULT ", "FAILED" if failed else "OK")
+	GameState.leave_folder()
 	get_tree().quit(1 if failed else 0)
 
 ## Puts the save in the state it would have at that step.
@@ -205,7 +207,7 @@ func have_ideas() -> void:
 		if id != "sun" and game.state.can_reach(id):
 			worlds.append(id)
 	for i in rng.randi_range(1, 2):
-		var what: String = ["quit", "halfway", "faint", "wreck", "spend", "fly", "visit", "visit"][rng.randi_range(0, 7)]
+		var what: String = ["quit", "halfway", "faint", "wreck", "spend", "fly", "visit", "elsewhere"][rng.randi_range(0, 7)]
 		ideas.append([what, worlds[rng.randi_range(0, worlds.size() - 1)]])
 
 ## True while the bot is busy with something other than the story.
@@ -237,6 +239,8 @@ func astray() -> bool:
 			elif game.world.ref.id != to or game.ship.phase == Ship.Phase.DRIVE:
 				travel(to)
 				over = false
+		"elsewhere":
+			over = land_anywhere()
 		"fly", "visit":
 			var there := game.world.ref.id == to and game.arrived_at == to and game.ship.phase != Ship.Phase.DRIVE
 			if not there:
@@ -248,6 +252,33 @@ func astray() -> bool:
 		print("      (strayed: %s %s)" % [what, to if what in ["fly", "visit", "halfway"] else ""])
 		ideas.pop_front()
 	return true
+
+## Somewhere on this world, as if flown there: come down if there is dry ground, step out, look around.
+func land_anywhere() -> bool:
+	if not HeightField.exists(game.world.ref.id):
+		return true
+	if _spot == 0.0:
+		var b := game.world.ref
+		var lon := rng.randf_range(-180.0, 180.0)
+		var lat := rng.randf_range(-70.0, 70.0)
+		_spot = t
+		game.scanner.clear()
+		game._enter(b.id, lon, lat)
+		game._set_foot(false)
+		game.ship.lift = 0.0
+		game.ship.place_flying(game.world.surface_point(Vector3.ZERO) + Vector3.UP * 400.0, Basis.IDENTITY, 80.0, 0.3)
+		print("      (is at %.0f, %.0f on %s)" % [lon, lat, b.id])
+	if t - _spot > 40.0 or (game.on_foot and t - _spot > 25.0):
+		_spot = 0.0
+		return true
+	if game.on_foot:
+		walk_to(game.hero.position + game.world.north_at(game.hero.position) * 30.0, 0.0)
+	elif game.ship.phase == Ship.Phase.LANDED:
+		on_foot()
+	elif game.can_land() and _cool <= 0.0:
+		game.controls.tap("land")
+		_cool = 4.0
+	return false
 
 func quit_and_continue() -> void:
 	game.save_now()

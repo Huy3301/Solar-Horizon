@@ -132,7 +132,6 @@ shader = ExtResource("vignette")
 script = ExtResource("s")
 
 [node name="World" type="Node3D" parent="."]
-visible = false
 
 [node name="bark" type="MeshInstance3D" parent="World"]
 material_override = SubResource("m_bark")

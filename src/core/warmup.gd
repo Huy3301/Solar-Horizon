@@ -1,16 +1,24 @@
+class_name Warmup
 extends Node3D
-## Shows the graphics driver everything the game can draw, while the loading screen still covers it.
+## Shows the graphics driver everything the game can draw, while the loading screen or the settings still cover it.
 ## Building a shader for the first time can take a phone longer than a frame, and that would be felt in play.
 ##
 ## The scene lists every shader once. That is also where the shader baker finds them at export: it looks into scenes,
 ## and all other materials of this game are made in code. A test complains if a shader is missing here.
 
-const FRAMES := 3
+const FRAMES := 2
 
 static var _keep: Array[Shader] = []       # a shader nobody holds is thrown away together with everything built from it
 
 var world: World
 var _left := FRAMES
+var _seen := {}
+
+## At the start, and again whenever Quality says that everything needs a new version.
+static func start(w: World) -> void:
+	var s: Warmup = (load("res://src/core/warmup.tscn") as PackedScene).instantiate()
+	s.world = w
+	w.get_parent().add_child(s)
 
 func _ready() -> void:
 	if _keep.is_empty():
@@ -18,9 +26,16 @@ func _ready() -> void:
 			_keep.append((n.material_override as ShaderMaterial).shader)
 		for n: ColorRect in $Screen.get_children():
 			_keep.append((n.material as ShaderMaterial).shader)
-	# Each kind of mesh needs its own version of a shader. The flat ones are in the scene, these are the others.
+	# Each kind of mesh needs its own version of a shader. The flat ones are in the scene. These are the others:
+	# whatever is out there already, what grows elsewhere, and what only comes later in the story.
+	var out_there := world.get_parent().find_children("*", "GeometryInstance3D", true, false)
 	for s: String in ["terrain_rock", "terrain_earth"]:
-		_mesh(world.clip.sample(), s)
+		_sample(world.clip.sample(), _material(s))
+	for i: GeometryInstance3D in out_there:
+		if i is MeshInstance3D:
+			_sample((i as MeshInstance3D).mesh, i.material_override)
+	for k: String in Scatter.library():
+		_sample(Scatter.library()[k], _material("rock") if k.begins_with("rock") else null)
 	var dust := Vector3(0.3, 0.3, 0.3)
 	var relay := Relay.new()
 	$World.add_child(relay)
@@ -32,6 +47,37 @@ func _ready() -> void:
 	var pen := Control.new()
 	pen.draw.connect(_shapes.bind(pen))
 	$Screen.add_child(pen)
+	_place()
+
+func _process(_dt: float) -> void:
+	_left -= 1
+	if _left < 0:
+		queue_free()
+	else:
+		_place()
+
+## Right in front of the camera, so that all of it is really drawn, but smaller than a pixel.
+func _place() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		$World.global_transform = cam.global_transform * Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, 0, -2))
+
+func _material(shader: String) -> Material:
+	return ($World.get_node(shader) as MeshInstance3D).material_override
+
+## One of each combination is enough.
+func _sample(mesh: Mesh, paint: Material) -> void:
+	var key := ""
+	for s in mesh.get_surface_count():
+		var m := (paint if paint else mesh.surface_get_material(s)) as ShaderMaterial
+		key += "%s %x, " % [m.shader.resource_path if m else "", (mesh as ArrayMesh).surface_get_format(s) if mesh is ArrayMesh else 0]
+	if _seen.has(key):
+		return
+	_seen[key] = true
+	var i := MeshInstance3D.new()
+	i.mesh = mesh
+	i.material_override = paint
+	$World.add_child(i)
 
 ## Buttons and markers are drawn with these: filled shapes, smooth lines, plain lines.
 func _shapes(on: Control) -> void:
@@ -44,14 +90,3 @@ func _shapes(on: Control) -> void:
 	on.draw_line(a, b, Color.WHITE, 2.0, true)
 	on.draw_line(a, c, Color.WHITE, 2.0)
 	on.draw_colored_polygon([a, b, c], Color.WHITE)
-
-func _mesh(mesh: Mesh, shader: String) -> void:
-	var m := MeshInstance3D.new()
-	m.mesh = mesh
-	m.material_override = ($World.get_node(shader) as MeshInstance3D).material_override
-	$World.add_child(m)
-
-func _process(_dt: float) -> void:
-	_left -= 1
-	if _left < 0:
-		queue_free()

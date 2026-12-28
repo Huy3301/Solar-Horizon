@@ -81,9 +81,7 @@ func _start_up() -> void:
 			hud.show_title()
 			game.scatter.fill_now(game.cam.position)
 			Sfx.music("title")
-			var w: Node3D = (load("res://src/core/warmup.tscn") as PackedScene).instantiate()
-			w.set("world", game.world)
-			add_child(w)
+			Warmup.start(game.world)
 
 func _to_title_scene() -> void:
 	game.new_game()

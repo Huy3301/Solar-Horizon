@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://e5xosr8j2qan"
-path.s3tc="res://.godot/imported/stony_c.webp-6e13d5a90a349063b7738fa8279c5005.s3tc.ctex"
-path.etc2="res://.godot/imported/stony_c.webp-6e13d5a90a349063b7738fa8279c5005.etc2.ctex"
+path.bptc="res://.godot/imported/stony_c.webp-6e13d5a90a349063b7738fa8279c5005.bptc.ctex"
+path.astc="res://.godot/imported/stony_c.webp-6e13d5a90a349063b7738fa8279c5005.astc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://assets/ground/stony_c.webp"
-dest_files=["res://.godot/imported/stony_c.webp-6e13d5a90a349063b7738fa8279c5005.s3tc.ctex", "res://.godot/imported/stony_c.webp-6e13d5a90a349063b7738fa8279c5005.etc2.ctex"]
+dest_files=["res://.godot/imported/stony_c.webp-6e13d5a90a349063b7738fa8279c5005.bptc.ctex", "res://.godot/imported/stony_c.webp-6e13d5a90a349063b7738fa8279c5005.astc.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=false
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

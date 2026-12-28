@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dpe7l7tb6mrdp"
-path.s3tc="res://.godot/imported/gravel_c.webp-c5b176b4c95b76213c744c24703030b0.s3tc.ctex"
-path.etc2="res://.godot/imported/gravel_c.webp-c5b176b4c95b76213c744c24703030b0.etc2.ctex"
+path.bptc="res://.godot/imported/gravel_c.webp-c5b176b4c95b76213c744c24703030b0.bptc.ctex"
+path.astc="res://.godot/imported/gravel_c.webp-c5b176b4c95b76213c744c24703030b0.astc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://assets/ground/gravel_c.webp"
-dest_files=["res://.godot/imported/gravel_c.webp-c5b176b4c95b76213c744c24703030b0.s3tc.ctex", "res://.godot/imported/gravel_c.webp-c5b176b4c95b76213c744c24703030b0.etc2.ctex"]
+dest_files=["res://.godot/imported/gravel_c.webp-c5b176b4c95b76213c744c24703030b0.bptc.ctex", "res://.godot/imported/gravel_c.webp-c5b176b4c95b76213c744c24703030b0.astc.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=false
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

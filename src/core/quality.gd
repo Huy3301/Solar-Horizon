@@ -8,7 +8,7 @@ class_name Quality
 
 const LEVELS := ["low", "medium", "high", "ultra"]
 const SET := {
-	"low":    {"scale": 0.60, "msaa": 0, "shadow": 1024, "soft": 1, "quads": 64, "haze": 4, "tshadow": 3, "scatter": 0.35, "clouds": 1, "lod": 1.4},
+	"low":    {"scale": 0.60, "msaa": 1, "shadow": 1024, "soft": 1, "quads": 64, "haze": 4, "tshadow": 3, "scatter": 0.35, "clouds": 1, "lod": 1.4},
 	"medium": {"scale": 0.72, "msaa": 1, "shadow": 2048, "soft": 2, "quads": 80, "haze": 5, "tshadow": 5, "scatter": 0.65, "clouds": 2, "lod": 1.0},
 	"high":   {"scale": 0.85, "msaa": 1, "shadow": 4096, "soft": 2, "quads": 96, "haze": 6, "tshadow": 6, "scatter": 1.0, "clouds": 3, "lod": 1.0},
 	"ultra":  {"scale": 1.00, "msaa": 2, "shadow": 4096, "soft": 3, "quads": 128, "haze": 8, "tshadow": 8, "scatter": 1.35, "clouds": 4, "lod": 0.8}}
@@ -22,6 +22,7 @@ static var _therm := 0.0
 static var _pm: Object
 static var _pm_tried := false
 static var headroom := 0.0
+static var _built := ""                ## what the shaders on the graphics chip were built for
 
 static func opt(k: String) -> Variant:
 	return SET[level][k]
@@ -61,23 +62,32 @@ static func _world_opts(w: World) -> void:
 	w.quality["terrain_shadow_steps"] = opt("tshadow")
 	w.quality["cloud_layers"] = opt("clouds")
 
-## After a change in the settings screen.
-static func apply_all(w: World, v: Viewport) -> void:
+## After a change in the settings screen, or, with in_play, when the governor steps down.
+static func apply_all(w: World, v: Viewport, in_play := false) -> void:
 	var was := level
 	refresh()
-	apply_view(v)
+	var fresh := apply_view(v, in_play)
 	if level != was:
 		_world_opts(w)
 		w.rebuild_terrain()
+	if fresh:
+		Warmup.start(w)
 
-static func apply_view(v: Viewport) -> void:
+## True when every shader has to be built anew. Smoothing of edges and shadows does that, and it stops a phone for a
+## moment, so in play they stay as they are until the next start.
+static func apply_view(v: Viewport, in_play := false) -> bool:
 	v.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	v.scaling_3d_scale = scale
 	v.mesh_lod_threshold = opt("lod")
-	v.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][opt("msaa")]
 	RenderingServer.directional_shadow_atlas_set_size(opt("shadow"), true)
-	RenderingServer.directional_soft_shadow_filter_set_quality(opt("soft"))
 	Engine.max_fps = Settings.fps
+	var want := "%d %d" % [opt("msaa"), opt("soft")]
+	if in_play or want == _built:
+		return false
+	_built = want
+	v.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][opt("msaa")]
+	RenderingServer.directional_soft_shadow_filter_set_quality(opt("soft"))
+	return true
 
 ## Call every frame with the real, unclamped frame time.
 static func govern(v: Viewport, dt: float, w: World) -> void:
@@ -89,7 +99,7 @@ static func govern(v: Viewport, dt: float, w: World) -> void:
 		_slow = 0.0
 		Settings.tuned = LEVELS[LEVELS.find(level) - 1]
 		Settings.save()
-		apply_all(w, v)
+		apply_all(w, v, true)
 
 static func _hot() -> bool:
 	return headroom > 0.92

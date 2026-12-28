@@ -4,6 +4,7 @@ extends HBoxContainer
 
 var game: Game
 var tablet: Tablet
+var _due := 0.0                        ## seconds until a new graphics level is applied: stepping past the others is free
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 16)
@@ -100,12 +101,27 @@ func _flag(v: VBoxContainer, text: String, key: String) -> void:
 		_apply(key))
 	h.add_child(b)
 
+func _process(dt: float) -> void:
+	if _due > 0.0:
+		_due -= dt
+		if _due <= 0.0 or tablet.closing:
+			_graphics()
+
+func _exit_tree() -> void:
+	if _due > 0.0:
+		_graphics()
+
+func _graphics() -> void:
+	_due = 0.0
+	Quality.apply_all(game.world, get_viewport())
+	game.scatter.set_body(game.world.ref.id, game.site) if game.site else game.scatter.clear()
+
 func _apply(key: String) -> void:
 	match key:
-		"quality", "fps":
+		"quality":
+			_due = 0.6
+		"fps":
 			Quality.apply_all(game.world, get_viewport())
-			if key == "quality":
-				game.scatter.set_body(game.world.ref.id, game.site) if game.site else game.scatter.clear()
 		"music", "sfx":
 			Sfx.volumes()
 		"haptics":

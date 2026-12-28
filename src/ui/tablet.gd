@@ -16,7 +16,7 @@ var _tabs: Dictionary = {}
 var _page: Control
 var _bg: ColorRect
 var _a := 0.0
-var _closing := false
+var closing := false
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -81,16 +81,16 @@ func _style_tabs() -> void:
 
 func open(page: String, title := false) -> void:
 	from_title = title
-	_closing = false
+	closing = false
 	visible = true
 	_build_bar()
 	show_page(page)
 	Sfx.quiet(true)
 
 func close() -> void:
-	if _closing or not visible:
+	if closing or not visible:
 		return
-	_closing = true
+	closing = true
 	Settings.save()
 	Sfx.quiet(false)
 
@@ -112,11 +112,11 @@ func show_page(id: String) -> void:
 	_style_tabs()
 
 func tick(dt: float) -> void:
-	_a = move_toward(_a, 0.0 if _closing else 1.0, dt * 6.0)
+	_a = move_toward(_a, 0.0 if closing else 1.0, dt * 6.0)
 	modulate.a = smoothstep(0.0, 1.0, _a)
-	if _closing and _a <= 0.0:
+	if closing and _a <= 0.0:
 		visible = false
-		_closing = false
+		closing = false
 		for c in _body.get_children():
 			c.queue_free()
 		_page = null

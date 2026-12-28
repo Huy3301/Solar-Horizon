@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dmtfdy0pxkhl0"
-path.s3tc="res://.godot/imported/laterite_c.webp-0200dd5a24030bb71e71b448c8acdda9.s3tc.ctex"
-path.etc2="res://.godot/imported/laterite_c.webp-0200dd5a24030bb71e71b448c8acdda9.etc2.ctex"
+path.bptc="res://.godot/imported/laterite_c.webp-0200dd5a24030bb71e71b448c8acdda9.bptc.ctex"
+path.astc="res://.godot/imported/laterite_c.webp-0200dd5a24030bb71e71b448c8acdda9.astc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://assets/ground/laterite_c.webp"
-dest_files=["res://.godot/imported/laterite_c.webp-0200dd5a24030bb71e71b448c8acdda9.s3tc.ctex", "res://.godot/imported/laterite_c.webp-0200dd5a24030bb71e71b448c8acdda9.etc2.ctex"]
+dest_files=["res://.godot/imported/laterite_c.webp-0200dd5a24030bb71e71b448c8acdda9.bptc.ctex", "res://.godot/imported/laterite_c.webp-0200dd5a24030bb71e71b448c8acdda9.astc.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=false
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

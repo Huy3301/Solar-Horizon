@@ -47,7 +47,8 @@ for f in sorted(glob.glob('assets/tiles/*_h.webp')):
 for f in sorted(glob.glob('assets/tiles/*.png')):
     write(f, 'texture', TEX2D, compress__high_quality='true')
 for f in sorted(glob.glob('assets/ground/*.webp')):
-    write(f, 'texture', TEX2D, compress__high_quality='true' if f.endswith('_n.webp') else 'false')
+    # with four channels the better format is not a byte bigger
+    write(f, 'texture', TEX2D, compress__high_quality='true')
 for f in sorted(glob.glob('assets/noise/*.png')):
     write(f, 'texture', TEX2D, compress__high_quality='true')
 for f in sorted(glob.glob('assets/models/*.png')):

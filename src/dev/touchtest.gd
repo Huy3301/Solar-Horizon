@@ -4,6 +4,8 @@ extends Node
 ## Args after "--": out=<folder for screenshots>, noshots, part=1 (on foot, menus), part=2 (ship, saving)
 ## part=3 (to the Moon and out onto it) or part=5 (a look at every landing site). Without a part it plays all of these.
 ## part=4 only listens: it reports real fingers and Back swipes, for example from "adb shell input swipe".
+## part=6 steps through the graphics levels in the settings and takes a picture of each.
+## level=low, medium, high or ultra sets the graphics.
 ## On a phone the words come from user://touch_args.txt.
 
 var main: Node
@@ -27,6 +29,9 @@ func _ready() -> void:
 			out = a.substr(4)
 		if a.begins_with("part="):
 			part = int(a.substr(5))
+		if a.begins_with("level="):
+			Settings.load_all()
+			Settings.quality = a.substr(6)
 		if a == "noshots":
 			shots = false
 	if out == "":
@@ -185,7 +190,29 @@ func _run() -> void:
 		await _tour()
 	if part == 4:
 		await _listen()
+	if part == 6:
+		await _levels()
 	finish()
+
+func _levels() -> void:
+	const ORDER := ["auto", "low", "medium", "high", "ultra"]
+	for i in ORDER.size():
+		await tap_pad("menu")
+		await tap_button(hud.tablet, "SETTINGS")
+		await seconds(0.4)
+		var row: Node = null
+		for l: Label in hud.tablet.find_children("*", "Label", true, false):
+			if l.text == "Graphics":
+				row = l.get_parent()
+		var want: String = ORDER[(ORDER.find(Settings.quality) + 1) % ORDER.size()]
+		get_viewport().disable_3d = false            # what is built now does not have to be built in play
+		await tap((row.get_child(3) as Control).get_global_rect().get_center())
+		await seconds(0.8)
+		get_viewport().disable_3d = true
+		check("graphics are set to " + want, Settings.quality == want and Quality.level == (want if want != "auto" else Quality.detect()), "(%s)" % Quality.level)
+		hud.back()
+		await seconds(0.6)
+		await shot("level_" + want)
 
 func _listen() -> void:
 	await seconds(1.0)

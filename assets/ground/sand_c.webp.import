@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cfokpyt0lxv7p"
-path.s3tc="res://.godot/imported/sand_c.webp-51f0f10c79d895e9224b42da9b371ee9.s3tc.ctex"
-path.etc2="res://.godot/imported/sand_c.webp-51f0f10c79d895e9224b42da9b371ee9.etc2.ctex"
+path.bptc="res://.godot/imported/sand_c.webp-51f0f10c79d895e9224b42da9b371ee9.bptc.ctex"
+path.astc="res://.godot/imported/sand_c.webp-51f0f10c79d895e9224b42da9b371ee9.astc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://assets/ground/sand_c.webp"
-dest_files=["res://.godot/imported/sand_c.webp-51f0f10c79d895e9224b42da9b371ee9.s3tc.ctex", "res://.godot/imported/sand_c.webp-51f0f10c79d895e9224b42da9b371ee9.etc2.ctex"]
+dest_files=["res://.godot/imported/sand_c.webp-51f0f10c79d895e9224b42da9b371ee9.bptc.ctex", "res://.godot/imported/sand_c.webp-51f0f10c79d895e9224b42da9b371ee9.astc.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=false
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

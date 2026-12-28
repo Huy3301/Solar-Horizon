@@ -4,7 +4,7 @@ extends SceneTree
 ## The long check, a bot that plays the whole story, is src/dev/autoplay.tscn.
 
 const J2000 := 2451545.0
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "layout"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "trial", "layout"]
 
 var passed := 0
 var failed := 0
@@ -789,6 +789,79 @@ func test_landing() -> void:
 	g.queue_free()
 	await process_frame
 
+## A driver that chokes on a graphics level must not lock the player out.
+func test_trial() -> void:
+	var was := {}
+	for k in ["quality", "tuned", "trying", "tries", "no_plain"]:
+		was[k] = Settings.get_value(k)
+	var plain := Quality.plain_shadows
+	var start := func(q: String, tuned: String) -> void:
+		Settings.trying = ""
+		Settings.tries = 0
+		Quality.note = ""
+		Settings.no_plain = false
+		Settings.quality = q
+		Settings.tuned = tuned
+		Quality.plain_shadows = false
+		Quality.begin()
+	start.call("auto", "")
+	check(Quality.level == "high" and Settings.trying == "high", "what is tried is written down")
+	var c := ConfigFile.new()
+	c.load(GameState.folder + "settings.cfg")
+	check(c.get_value("s", "trying", "") == "high", "on the disk, before anything is drawn")
+	for i in 11:
+		Quality.survive(0.4)
+	check(Settings.trying == "high", "a few pictures are not enough")
+	for i in 40:
+		Quality.survive(0.4)
+	c.load(GameState.folder + "settings.cfg")
+	check(Settings.trying == "" and c.get_value("s", "trying", "?") == "", "12 seconds are")
+	start.call("auto", "")
+	Quality.begin()
+	check(Quality.level == "high" and Quality.note == "", "one start that dies changes nothing")
+	Quality.survived()
+	Quality.begin()
+	Quality.begin()
+	check(Quality.level == "high" and Quality.note == "", "nor does one more after a good one")
+	Quality.begin()
+	check(Quality.level == "medium" and Settings.quality == "auto" and Quality.note.contains("Medium"), "two in a row do: " + Quality.note)
+	Quality.begin()
+	Quality.begin()
+	check(Quality.level == "low", "two more: low")
+	Quality.begin()
+	Quality.begin()
+	check(Quality.level == "low", "there is nothing below that")
+	start.call("ultra", "medium")
+	Quality.survived()
+	Quality.refresh()
+	Quality._try("ultra", 1)               # just chosen in the settings
+	Quality.begin()
+	check(Quality.level == "medium" and Quality.note != "", "a level that dies right after it was chosen is taken back at once")
+	Settings.trying = ""
+	Settings.tries = 0
+	Settings.quality = "high"
+	Settings.tuned = ""
+	Quality.plain_shadows = true
+	Quality.begin()
+	check(Settings.trying == "high plain", "the second way to read shadows is on trial as well")
+	Quality.plain_shadows = true
+	Quality.begin()
+	check(Quality.plain_shadows, "it stays after one bad start")
+	Quality.plain_shadows = true
+	Quality.begin()
+	check(not Quality.plain_shadows and Quality.level == "medium", "and goes after two")
+	Quality.plain_shadows = true
+	Quality.survived()
+	Quality.begin()
+	check(not Quality.plain_shadows, "for good")
+	Quality.survived()
+	for k: String in was:
+		Settings.set_value(k, was[k])
+	Quality.plain_shadows = plain
+	Quality.note = ""
+	Quality.refresh()
+	Settings.save()
+
 ## The light hunt on all five worlds: lose it, touch the stone again, win it, take the shard.
 func test_relay() -> void:
 	var g := Game.new()
@@ -903,9 +976,13 @@ func test_layout() -> void:
 		var shape := "%d:%d" % [px.x, px.y]
 		g.new_game()
 		g.menu_scene()
+		Quality.note = "The game stopped too early last time, so its graphics are on Medium now. SETTINGS can change that."
 		h.show_title()
 		await _settle(g, h)
 		_inspect(h, view, shape + " title")
+		var free := h.title._note.get_global_rect()
+		check(Rect2(Vector2.ZERO, view).encloses(free) and not free.intersects(h.title._menu.get_global_rect()), shape + " the note stands beside the menu")
+		Quality.note = ""
 		h.title._show_credits()
 		await _settle(g, h)
 		_inspect(h, view, shape + " credits")

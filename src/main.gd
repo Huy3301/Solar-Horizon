@@ -15,7 +15,7 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	get_tree().auto_accept_quit = true
 	_build_cover()
-	Quality.refresh()
+	Quality.begin()
 	Quality.apply_view(get_viewport())
 
 func _build_cover() -> void:
@@ -44,6 +44,7 @@ func _process(delta: float) -> void:
 		_start_up()
 		return
 	var dt := minf(delta, 0.05)
+	Quality.survive(delta)
 	Quality.govern(get_viewport(), delta, game.world)
 	hud.refresh_layout()
 	Phone.claim_edges(game.playing and not hud.tablet.visible and not hud.title.visible)
@@ -135,10 +136,14 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			if hud and not hud.back():
+				Quality.survived()
 				get_tree().quit()
+		NOTIFICATION_WM_CLOSE_REQUEST:
+			Quality.survived()
 		NOTIFICATION_APPLICATION_PAUSED:
 			if game and game.playing:
 				game.save_now()
+			Quality.survived()
 			AudioServer.set_bus_mute(0, true)
 		NOTIFICATION_APPLICATION_RESUMED:
 			AudioServer.set_bus_mute(0, false)

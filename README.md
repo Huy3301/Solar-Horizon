@@ -84,6 +84,7 @@ Two things worth knowing:
 
 The game picks a level for your phone on the first start and then watches frame time and temperature. If either gets
 too high it lowers the resolution first and the level second. You can choose for yourself under SETTINGS → Graphics.
+Should a level crash your phone's graphics driver, the game notices at the next start and goes one down.
 
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|

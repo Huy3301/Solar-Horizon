@@ -23,6 +23,9 @@ static var _pm: Object
 static var _pm_tried := false
 static var headroom := 0.0
 static var _built := ""                ## what the shaders on the graphics chip were built for
+static var note := ""                  ## what the title screen has to say about a step back
+static var _trial := 0.0
+const TRIAL := 12.0                    ## seconds of pictures after which a level counts as survived
 static var plain_shadows := mixes_up_samplers(RenderingServer.get_video_adapter_name())
 
 static func opt(k: String) -> Variant:
@@ -55,6 +58,49 @@ static func mixes_up_samplers(gpu: String) -> bool:
 	var m := RegEx.create_from_string("(?i)adreno\\D*(\\d+)").search(gpu)
 	return m != null and m.get_string(1).to_int() >= 800
 
+## A driver can choke on a level, and the level is remembered: the game would then die at every start, and nobody could
+## get to the settings. So what is being tried is written down before anything is drawn, and crossed out when it went
+## well. If two starts in a row die, or one right after a new choice in the settings, the game steps back by itself.
+static func begin() -> void:
+	if Settings.trying != "":
+		Settings.tries += 1
+		if Settings.tries >= 2:
+			_step_back()
+	if Settings.no_plain:
+		plain_shadows = false
+	refresh()
+	_try(level + (" plain" if plain_shadows else ""), Settings.tries)
+
+static func _try(what: String, strikes: int) -> void:
+	Settings.trying = what
+	Settings.tries = strikes
+	Settings.save()
+	_trial = TRIAL
+
+## Every frame. A very long one does not say more than a short one.
+static func survive(dt: float) -> void:
+	if _trial > 0.0:
+		_trial -= minf(dt, 0.5)
+		if _trial <= 0.0:
+			survived()
+
+## Also when the player leaves in the usual way: whoever can do that has seen something.
+static func survived() -> void:
+	_trial = 0.0
+	if Settings.trying != "" or Settings.tries != 0:
+		Settings.trying = ""
+		Settings.tries = 0
+		Settings.save()
+
+static func _step_back() -> void:
+	var was := LEVELS.find(Settings.trying.get_slice(" ", 0))
+	if Settings.trying.ends_with(" plain"):        # hardly any phone reads shadows that way, so this is a suspect, too
+		Settings.no_plain = true
+	Settings.tuned = LEVELS[maxi(mini(was - 1, LEVELS.find(detect())), 0)]
+	Settings.quality = "auto"
+	Settings.tries = 0
+	note = "The game stopped too early last time, so its graphics are on %s now. SETTINGS can change that." % Settings.tuned.capitalize()
+
 static func refresh() -> void:
 	level = Settings.quality if Settings.quality in LEVELS else detect()
 	scale = SET[level]["scale"]
@@ -73,6 +119,10 @@ static func _world_opts(w: World) -> void:
 static func apply_all(w: World, v: Viewport, in_play := false) -> void:
 	var was := level
 	refresh()
+	if level != was and not in_play:
+		note = ""
+		Settings.no_plain = false
+		_try(level, 1)
 	var fresh := apply_view(v, in_play)
 	if level != was:
 		_world_opts(w)

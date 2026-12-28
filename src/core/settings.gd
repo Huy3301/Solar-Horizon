@@ -15,9 +15,13 @@ static var shake := true
 static var ui_scale := 1.0
 static var auto_level := true
 static var tuned := ""                 ## the level "auto" settled on, once this phone has been measured
+# The three below belong to Quality.begin(): what it is trying, how often that went wrong, and what it gave up.
+static var trying := ""
+static var tries := 0
+static var no_plain := false
 static var _loaded := false
 
-const KEYS := ["quality", "fps", "music", "sfx", "voice_blips", "look", "invert_fly", "invert_look", "haptics", "shake", "ui_scale", "auto_level", "tuned"]
+const KEYS := ["quality", "fps", "music", "sfx", "voice_blips", "look", "invert_fly", "invert_look", "haptics", "shake", "ui_scale", "auto_level", "tuned", "trying", "tries", "no_plain"]
 
 static func get_value(k: String) -> Variant:
 	match k:
@@ -34,6 +38,9 @@ static func get_value(k: String) -> Variant:
 		"ui_scale": return ui_scale
 		"auto_level": return auto_level
 		"tuned": return tuned
+		"trying": return trying
+		"tries": return tries
+		"no_plain": return no_plain
 	return null
 
 static func set_value(k: String, v: Variant) -> void:
@@ -51,6 +58,9 @@ static func set_value(k: String, v: Variant) -> void:
 		"ui_scale": ui_scale = float(v)
 		"auto_level": auto_level = bool(v)
 		"tuned": tuned = str(v)
+		"trying": trying = str(v)
+		"tries": tries = int(v)
+		"no_plain": no_plain = bool(v)
 
 static func load_all() -> void:
 	if _loaded:

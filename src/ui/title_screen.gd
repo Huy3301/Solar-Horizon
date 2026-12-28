@@ -12,6 +12,7 @@ var _menu: VBoxContainer
 var _shade: TextureRect
 var _credits: Control
 var _ask: Control
+var _note: Control                     ## the graphics stepped back
 var _a := 0.0
 var _going := false
 
@@ -45,6 +46,11 @@ func _ready() -> void:
 	_box.add_theme_constant_override("separation", -42)
 	_menu = Look.column(10)
 	add_child(_menu)
+	_note = Look.panel(Look.PANEL, 14, Vector2(18, 12))
+	var words := Look.paragraph("", 17)
+	words.custom_minimum_size.x = 330
+	_note.add_child(words)
+	add_child(_note)
 
 func open() -> void:
 	visible = true
@@ -182,6 +188,10 @@ func tick(dt: float) -> void:
 	_box.position = Vector2(x, margins.y + 6.0 * k)
 	_menu.position = Vector2(x, margins.y + 214.0 * k)
 	_menu.size = Vector2(320, 10)
+	_note.visible = Quality.note != "" and not _credits
+	(_note.get_child(0) as Label).text = Quality.note
+	_note.size = Vector2.ZERO
+	_note.position = size - Vector2(margins.z, margins.w) - _note.size - Vector2(14, 14)
 	if _credits:
 		_credits.position = Vector2(margins.x + 20.0, margins.y + 8.0)
 		_credits.size = Vector2(minf(size.x - margins.x - margins.z - 40.0, 860.0), size.y - margins.y - margins.w - 16.0)

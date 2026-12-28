@@ -167,7 +167,7 @@ func _choose() -> void:
 		drive.shown = game.can_drive()
 		if drive.shown:
 			drive.icon = "player-stop" if sh.phase == Ship.Phase.DRIVE else "rocket"
-			var to: String = "PAD" if game.course == game.arrived_at else (Db.codex(game.course).get("name", "") as String).to_upper().trim_prefix("THE ")
+			var to: String = "PAD" if game.to_pad(game.course) else game.course_name(game.course).to_upper().trim_prefix("THE ")
 			drive.text = "STOP" if sh.phase == Ship.Phase.DRIVE else "DRIVE TO " + to
 		drive.hot = sh.phase != Ship.Phase.DRIVE
 	var shop := pad("shop")

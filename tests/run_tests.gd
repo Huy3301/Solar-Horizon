@@ -18,7 +18,7 @@ func _main() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("only="):
 			only = a.substr(5)
-	GameState.use_folder("tests")
+	GameState.use_folder(("tests_" + only).trim_suffix("_"))
 	for g: String in GROUPS:
 		if only != "" and g != only:
 			continue
@@ -598,6 +598,7 @@ func test_astray() -> void:
 	_fly(g, 20.0, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
 	check(g.ship.phase == Ship.Phase.LANDED and g.site != null and not g.near_site(60000.0), "lands on the far side of the Moon")
 	check(g.course == "moon" and g.way_back() == "moon", "and is shown the way back")
+	check(g.course_name("moon") == "Tranquility Base" and g.course_name("mars") == "Mars", "to the pad, not to the Moon it is on")
 	var goal := g.markers()[0]
 	var dip := (goal.pos - g.ship.position).angle_to(g.world.up_at(g.ship.position))
 	check(goal.kind == "goal" and absf(dip - PI * 0.5) < 0.1 and goal.dist > 90000.0, "the mark is on the horizon: %.0f degrees from the zenith, %.0f km" % [rad_to_deg(dip), goal.dist / 1000.0])

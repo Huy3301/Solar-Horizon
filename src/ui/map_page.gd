@@ -161,8 +161,9 @@ func _fill() -> void:
 		b.pressed.connect(func() -> void: tablet.show_page("workshop"))
 		v.add_child(b)
 	elif id == here and not Db.site(id).is_empty():
-		var b := Look.button("COURSE TO " + (Db.site(id)["name"] as String).to_upper() if not game.near_site(3000.0) else "YOU ARE HERE", "map-pin")
-		b.disabled = game.near_site(3000.0)
+		var there := game.near_site(Game.NEAR)
+		var b := Look.button("YOU ARE HERE" if there else "COURSE TO " + (Db.site(id)["name"] as String).to_upper(), "map-pin")
+		b.disabled = there
 		b.pressed.connect(_go)
 		v.add_child(b)
 	elif id == here:
@@ -182,6 +183,6 @@ func _go() -> void:
 	if game.set_course(picked):
 		tablet.close()
 		if game.on_foot or game.ship.phase == Ship.Phase.LANDED:
-			tablet.hud.toast("info", "Course set: " + Db.codex(picked)["name"], "Take off, then tap DRIVE")
+			tablet.hud.toast("info", "Course set: " + game.course_name(picked), "Take off, then tap DRIVE")
 		else:
-			tablet.hud.toast("info", "Course set: " + Db.codex(picked)["name"], "Tap DRIVE to go")
+			tablet.hud.toast("info", "Course set: " + game.course_name(picked), "Tap DRIVE to go")

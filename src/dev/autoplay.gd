@@ -2,6 +2,7 @@ extends Node
 ## Plays the whole story like a player would: stick, look, buttons and menus, nothing else.
 ##   godot --headless --path . res://src/dev/autoplay.tscn -- from=<step> to=<step> [limit=<seconds per step>] [restless=<number>]
 ## Prints how long each step took, and exits with 1 if it gets stuck.
+## With film=<folder>, and without --headless, it takes a picture whenever the player does something new.
 ## A restless player strays at every step: flies to other worlds, quits and continues, faints, loses the
 ## ship, spends what the story needs on something else. The number picks what happens when.
 
@@ -26,6 +27,10 @@ var side := 1.0
 var rng := RandomNumberGenerator.new()
 var ideas: Array = []                  ## what the restless player does before going on: [what, where]
 var _spot := 0.0
+var film := ""
+var _scene := ""                       ## what is going on, and since when
+var _since := 0.0
+var _filmed := {}
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -35,6 +40,10 @@ func _ready() -> void:
 	rng.seed = int(args.get("restless", "0"))
 	GameState.use_folder("bot_%s_%s" % [args.get("from", "wake"), args.get("restless", "")])
 	GameState.erase()
+	film = args.get("film", "")
+	if film != "":
+		DirAccess.make_dir_recursive_absolute(film)
+		RenderingServer.render_loop_enabled = false
 	add_child(Sfx.new())
 	game = Game.new()
 	game.set_process(false)
@@ -115,6 +124,8 @@ func play(to: String) -> void:
 		step_t += DT
 		_cool -= DT
 		hop -= DT
+		if film != "":
+			await _watch()
 		if step_t > limit:
 			print("STUCK at ", id, " pos ", where())
 			failed = true
@@ -127,6 +138,31 @@ func play(to: String) -> void:
 			await get_tree().process_frame
 		elif n % 30 == 0:
 			await get_tree().process_frame
+
+## A picture of every new situation, once it has lasted a moment.
+func _watch() -> void:
+	var g := game
+	var now := "foot" if g.on_foot else (Ship.Phase.keys()[g.ship.phase] as String).to_lower()
+	if hud.tablet.visible:
+		now = "menu"
+	elif g.site and g.site.relay and g.site.relay.state == Relay.State.RUNNING:
+		now = "relay"
+	elif g.on_foot and g.scanner.busy:
+		now = "scan"
+	elif g.on_foot and g.mining:
+		now = "mine"
+	now = "%s_%s" % [last, now]
+	if now != _scene:
+		_scene = now
+		_since = t
+	if t - _since < 0.7 or _filmed.has(now):
+		return
+	_filmed[now] = true
+	g.scatter.fill_now(g.cam.position)
+	for i in 3:
+		await get_tree().process_frame
+		RenderingServer.force_draw(false, DT)
+	get_viewport().get_texture().get_image().save_png("%s/%02d_%s_%03d.png" % [film, Db.step_index(last), now, roundi(t)])
 
 func where() -> String:
 	var g := game

@@ -370,8 +370,7 @@ func _tick_card(dt: float) -> void:
 	var hint: String = s["hint"]
 	var away: bool = s.has("body") and s["kind"] != "travel" and game.way_back() != ""
 	if away:
-		var here: bool = s["body"] == game.world.ref.id
-		goal = "Return to " + (Db.site(s["body"])["name"] if here else Db.codex(s["body"])["name"] as String)
+		goal = "Return to " + game.course_name(game.way_back())
 		hint = "Tap DRIVE to go there." if game.can_drive() else "Take off, then tap DRIVE."
 	if _goal.text != goal:
 		_goal.text = goal

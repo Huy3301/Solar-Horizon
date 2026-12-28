@@ -980,13 +980,19 @@ func _lift_over_horizon(m: Mark, me: Vector3) -> void:
 	m.dist = maxf(m.dist, r * up.angle_to(world.up_at(m.pos)))
 	m.pos = me + (way - up * tan(acos(r / (r + h)))) * 5000.0
 
-## Where the drive leads: a world, or the pad once this is the right one.
+## The drive leads to a world, or to the pad if that world is this one.
+func to_pad(id: String) -> bool:
+	return id == world.ref.id and site != null
+
+func course_name(id: String) -> String:
+	return site.data["name"] if to_pad(id) else Db.codex(id)["name"]
+
 func course_mark(id: String) -> Mark:
 	var m := body_mark(id)
-	if id == world.ref.id and site:
+	if to_pad(id):
 		m.pos = site.point("pad")
 		m.dist = m.pos.distance_to(cam.position)
-		m.text = (site.data["name"] as String).to_upper()
+		m.text = course_name(id).to_upper()
 		_lift_over_horizon(m, cam.position)
 	return m
 

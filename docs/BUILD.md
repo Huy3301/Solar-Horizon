@@ -90,8 +90,9 @@ Gradle build and is not set up here.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pull requests to `main`, on pushes to `main`, and by hand (*Actions → CI → Run
-workflow*). It runs everything under *Check*, builds the APK and keeps it as the artifact `SolarHorizon-apk`.
+`.github/workflows/ci.yml` runs on pushes to `main` and to branches that start with `claude/`, on pull requests to
+`main`, and by hand (*Actions → CI → Run workflow*). It runs everything under *Check*, builds the APK and keeps it as the
+artifact `SolarHorizon-apk`.
 
 To sign those builds with your own key, add three repository secrets: `KEYSTORE_BASE64` (`base64 -w0 release.keystore`),
 `KEYSTORE_USER` and `KEYSTORE_PASS`. Without them every build gets a new throwaway key, and has to be uninstalled before

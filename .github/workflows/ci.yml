@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']       # work in progress as well, so that its APK can be tried before it is merged
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -39,7 +39,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .godot/imported
-          key: imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'project.godot') }}
+          key: imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'project.godot', 'src/dev/model_import.gd', 'tools/setup_imports.py') }}
           restore-keys: imported-${{ env.GODOT_VERSION }}-
 
       - name: Import
@@ -50,7 +50,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .godot/imported
-          key: imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'project.godot') }}
+          key: imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'project.godot', 'src/dev/model_import.gd', 'tools/setup_imports.py') }}
 
       - name: Test suite and story bot
         run: tools/check.sh play
@@ -82,7 +82,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .godot/imported
-          key: imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'project.godot') }}
+          key: imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'project.godot', 'src/dev/model_import.gd', 'tools/setup_imports.py') }}
           restore-keys: imported-${{ env.GODOT_VERSION }}-
 
       # Shaders are compiled into the APK, and that needs a Vulkan device. Mesa's software one will do.

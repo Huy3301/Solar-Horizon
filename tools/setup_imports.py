@@ -61,6 +61,8 @@ ICON = {'compress/mode': 0, 'compress/high_quality': 'false', 'compress/lossy_qu
         'svg/scale': 5.0, 'editor/scale_with_editor_scale': 'false', 'editor/convert_colors_with_editor_theme': 'false'}
 for f in sorted(glob.glob('assets/ui/icons/*.svg')):
     write(f, 'texture', ICON)
+for f in sorted(glob.glob('assets/ui/shapes/*.png')):
+    write(f, 'texture', TEX2D, compress__mode=0, mipmaps__generate='false' if f.endswith('scrim.png') else 'true')
 FONT = {'antialiasing': 1, 'generate_mipmaps': 'false', 'disable_embedded_bitmaps': 'true', 'multichannel_signed_distance_field': 'false',
         'hinting': 1, 'subpixel_positioning': 4, 'keep_rounding_remainders': 'true', 'oversampling': 0.0, 'compress': 'true'}
 for f in sorted(glob.glob('assets/ui/fonts/*.ttf')):

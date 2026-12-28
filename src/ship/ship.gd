@@ -354,6 +354,25 @@ func _viewpoint(b: SolarSystem.Body) -> PackedFloat64Array:
 	var d := D3.normalized(D3.add(D3.add(D3.mul(sun, 0.74), D3.mul(side, 0.67)), D3.mul(pole, 0.26)))
 	return D3.mul(d, maxf(b.ring.y * 1.85, b.radius * 2.7))
 
+## About how many seconds it takes to another world, from the pad to the sky over it. This is the law of _sim_drive()
+## along a straight line. Climbing out, turning and swinging round worlds take as long again: that is what a tour of all
+## of them says. Big worlds have a longer way round.
+func trip_time(id: String) -> float:
+	const DT := 0.1
+	var b := world.sol.get_body(id)
+	var all := maxf(D3.length(world.body_offset(b, position)) - b.radius, 1.0)
+	var near := maxf(altitude, world.ref.radius * 0.035)
+	var x := 0.0
+	var v := LOCAL_SPEED
+	var t := 6.0
+	while x < all - ARRIVE_HEIGHT and t < 600.0:
+		var left := all - x
+		var cap := maxf(left * lerpf(0.6, 1.3, smoothstep(0.1, 3.0, left / b.radius)), 60.0)
+		v = lerpf(v, minf(maxf(LOCAL_SPEED, drive_k * minf(near + x, left)), cap), 1.0 - exp(-DT * 1.6))
+		x += minf(v * DT, left * 0.9)
+		t += DT
+	return t * 2.0 + b.radius / 140000.0
+
 func disengage(quiet := false) -> void:
 	if phase == Phase.DRIVE:
 		phase = Phase.FLY

@@ -123,6 +123,12 @@ func _around() -> Array[Site.Thing]:
 		out.append(t)
 	return out
 
+## A world in front of the ship that is not in the codex yet.
+func unknown_ahead() -> bool:
+	origin = game.player_position() if radius < 0.0 else origin
+	var id := _best_body()
+	return id != "" and not game.state.codex.has(id)
+
 func _best_body() -> String:
 	var best := ""
 	var score := 0.5

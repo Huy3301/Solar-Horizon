@@ -3,7 +3,7 @@
 Everything not listed here (ship, astronaut, buildings, relics, plants, sound effects, music, clouds near the ground,
 frost, icons of the app itself) was made for this game by the scripts in [`tools/`](../tools).
 
-The same credits, with the full licence texts, are in the game under CREDITS.
+The same credits, with the full licence texts, are in the game under Credits.
 
 ## Maps of real worlds
 
@@ -19,15 +19,19 @@ Changed for the game: turned into cube maps, colours balanced, gaps filled, heig
 | Io, Europa, Ganymede, Callisto | Galileo and Voyager mosaics. [USGS Astrogeology](https://astrogeology.usgs.gov/search) | Public domain (USGS) |
 | Titan, Enceladus | Cassini ISS mosaics. USGS Astrogeology | Public domain (USGS) |
 | Triton | Voyager 2 mosaic. USGS Astrogeology | Public domain (USGS) |
+| Mercury, height | [MESSENGER elevation model, 665 m](https://planetarymaps.usgs.gov/mosaic/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif). USGS Astrogeology | Public domain (USGS) |
+| Venus, ground and height | [Magellan radar mosaic](https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_C3-MDIR_Global_Mosaic_2025m.tif) and [topography](https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_Topography_Global_4641m_v02.tif). USGS Astrogeology | Public domain (USGS) |
 | Pluto, Charon | [New Horizons mosaics and elevation model, 300 m](https://astrogeology.usgs.gov/search/map/pluto_new_horizons_lorri_mvic_global_dem_300m). USGS Astrogeology | Public domain (USGS) |
-| Mercury, Venus, Jupiter, Saturn and its rings, Uranus, Neptune, Earth's clouds and city lights | [Solar System Scope](https://www.solarsystemscope.com/textures/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Mercury, colour, the cloud tops of Venus, Jupiter, Saturn and its rings, Uranus, Neptune, Earth's clouds and city lights | [Solar System Scope](https://www.solarsystemscope.com/textures/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Milky Way | [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851). NASA Goddard Space Flight Center Scientific Visualization Studio. Gaia DR2: ESA, Gaia, DPAC | Public domain (NASA), credit asked |
 | Bright stars | [Yale Bright Star Catalogue](http://tdc-www.harvard.edu/catalogs/bsc5.html), 5th revised edition, Hoffleit and Warren | Free to use, credit asked |
 | Positions of the planets | [Keplerian elements](https://ssd.jpl.nasa.gov/planets/approx_pos.html), E. M. Standish, NASA Jet Propulsion Laboratory | Public domain (NASA) |
 
 Exact addresses: [`tools/pipeline/sources.txt`](../tools/pipeline/sources.txt).
 
-Heights of Io, Europa and Titan are modelled from the pictures, because no global elevation map of them exists.
+Heights of Io, Europa, Ganymede, Callisto, Titan, Enceladus and Triton are modelled from the pictures, because no global
+elevation map of them exists. The clouds of the giants that one can fly through, and those under the ceiling of Venus, are
+made up.
 
 ## Ground and rocks
 
@@ -48,8 +52,7 @@ Photo scans from [Poly Haven](https://polyhaven.com), all CC0. Changed: resample
 
 | | Licence |
 |---|---|
-| [Saira Condensed](https://fonts.google.com/specimen/Saira+Condensed), Omnibus-Type | [OFL 1.1](ui/fonts/OFL-SairaCondensed.txt) |
-| [Barlow](https://github.com/jpt/barlow), Jeremy Tribby | [OFL 1.1](ui/fonts/OFL-Barlow.txt) |
+| [Figtree](https://github.com/erikdkennedy/figtree), The Figtree Project Authors. Latin letters only | [OFL 1.1](ui/fonts/OFL-Figtree.txt) |
 | [Tabler Icons](https://tabler.io/icons), Paweł Kuna | [MIT](ui/icons/LICENSE.txt) |
 
 ## Engine

@@ -1761,9 +1761,9 @@ func _words(h: Hud, s: MarkerLayer.Spot) -> Array[Rect2]:
 		return [Rect2(s.p - half, half * 2.0)]
 	var out: Array[Rect2] = [Rect2(s.p - Vector2(14, 14), Vector2(28, 28))]
 	var over := s.off and s.p.y > h.marks.size.y * 0.6
-	var said: Array = {"goal": [9.0, 17, -23, 34], "ring": [9.0, 17, -23, 34], "ship": [40.0, 14, -19, 30], "node": [0.0, 15, -25, 34]}.get(s.mark.kind, [])
+	var said: Array = {"goal": [9.0, 16, -21, 31], "ring": [9.0, 16, -21, 31], "ship": [40.0, 14, -21, 32], "node": [0.0, 15, -24, 34]}.get(s.mark.kind, [])
 	if said and s.mark.dist > said[0]:
-		var w := Look.font("semi").get_string_size(Db.distance_text(s.mark.dist), HORIZONTAL_ALIGNMENT_LEFT, -1, said[1]).x
+		var w := Look.width(Db.distance_text(s.mark.dist), said[1], "num_s")
 		out.append(Rect2(s.p.x - w * 0.5, s.p.y + (said[2] if over else said[3]) - said[1] * 0.75, w, said[1] * 0.75))
 	return out
 

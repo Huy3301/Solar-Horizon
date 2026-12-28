@@ -7,66 +7,57 @@ var tablet: Tablet
 var _due := 0.0                        ## seconds until a new graphics level is applied: stepping past the others is free
 
 func _ready() -> void:
-	add_theme_constant_override("separation", 16)
-	var a := _section("Picture and sound")
-	_choice(a, "Graphics", "quality", [["auto", "Auto (%s)" % Quality.detect().capitalize()], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"]])
+	add_theme_constant_override("separation", 18)
+	var a := _section()
+	_choice(a, "Graphics", "quality", [["auto", "Auto"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"]], "Auto is %s here" % Quality.detect().capitalize())
 	_choice(a, "Frame rate", "fps", [[30, "30"], [60, "60"], [120, "120"]])
-	_choice(a, "Button size", "ui_scale", [[0.88, "Small"], [1.0, "Normal"], [1.15, "Large"], [1.3, "Huge"]])
+	_choice(a, "Button size", "ui_scale", [[0.88, "S"], [1.0, "M"], [1.15, "L"], [1.3, "XL"]])
 	_slide(a, "Music", "music", 0.0, 1.0)
 	_slide(a, "Sound", "sfx", 0.0, 1.0)
 	_flag(a, "Radio chirps", "voice_blips")
-	var b := _section("Controls and comfort")
+	var b := _section()
 	_slide(b, "Look speed", "look", 0.4, 2.0)
-	_flag(b, "Flip flight pitch", "invert_fly")
-	_flag(b, "Flip look up and down", "invert_look")
+	_flag(b, "Flip up and down in flight", "invert_fly")
+	_flag(b, "Flip up and down when looking", "invert_look")
 	_flag(b, "Level the ship by itself", "auto_level")
 	_flag(b, "Vibration", "haptics")
 	_flag(b, "Camera shake", "shake")
 
-func _section(text: String) -> VBoxContainer:
-	var p := Look.panel(Look.CARD, 16, Vector2(22, 16))
+func _section() -> VBoxContainer:
+	var p := Look.panel(Look.CARD, 24, Vector2(26, 14))
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(p)
-	var v := Look.column(9)
-	p.add_child(v)
-	v.add_child(Look.eyebrow(text, Look.ORANGE, 14))
+	var v := Look.column(6)
+	p.add_child(Look.scroller(v))
 	return v
 
-func _line(v: VBoxContainer, text: String) -> HBoxContainer:
-	var h := Look.row(12)
-	h.custom_minimum_size.y = 54
-	var l := Look.label(text, "text_m", 19)
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(l)
+func _line(v: VBoxContainer, text: String, more := "") -> HBoxContainer:
+	var h := Look.row(16)
+	h.custom_minimum_size.y = 62
+	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var t := Look.column(-3)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.alignment = BoxContainer.ALIGNMENT_CENTER
+	t.add_child(Look.label(text, "medium", 18))
+	if more != "":
+		t.add_child(Look.label(more, "text", 14, Look.DIM))
+	h.add_child(t)
 	v.add_child(h)
 	return h
 
-func _choice(v: VBoxContainer, text: String, key: String, opts: Array) -> void:
-	var h := _line(v, text)
+func _choice(v: VBoxContainer, text: String, key: String, opts: Array, more := "") -> void:
 	var at := 0
 	for i in opts.size():
 		if is_same(opts[i][0], Settings.get_value(key)) or (opts[i][0] is float and is_equal_approx(opts[i][0], float(Settings.get_value(key)))):
 			at = i
-	var name_ := Look.label(opts[at][1], "text_s", 19)
-	name_.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_.custom_minimum_size.x = 138
-	var box := [at]
-	var step := func(d: int) -> void:
-		box[0] = posmod(box[0] + d, opts.size())
-		name_.text = opts[box[0]][1]
-		Settings.set_value(key, opts[box[0]][0])
-		_apply(key)
-	for d: int in [-1, 1]:
-		var b := Look.button("", "chevron-left" if d < 0 else "chevron-right")
-		b.custom_minimum_size = Vector2(56, 50)
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.pressed.connect(step.bind(d))
-		h.add_child(b)
-		if d < 0:
-			h.add_child(name_)
+	var s := Look.Segments.new(opts.map(func(o: Array) -> String: return o[1]), at, 16, 13)
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	s.picked.connect(func(i: int) -> void:
+		Settings.set_value(key, opts[i][0])
+		_apply(key))
+	_line(v, text, more).add_child(s)
 
 func _slide(v: VBoxContainer, text: String, key: String, lo: float, hi: float) -> void:
-	var h := _line(v, text)
 	var s := HSlider.new()
 	s.focus_mode = Control.FOCUS_NONE
 	s.min_value = lo
@@ -78,28 +69,14 @@ func _slide(v: VBoxContainer, text: String, key: String, lo: float, hi: float) -
 	s.value_changed.connect(func(x: float) -> void:
 		Settings.set_value(key, x)
 		_apply(key))
-	h.add_child(s)
+	_line(v, text).add_child(s)
 
 func _flag(v: VBoxContainer, text: String, key: String) -> void:
-	var h := _line(v, text)
-	var b := Button.new()
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(86, 46)
-	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var paint := func() -> void:
-		var on: bool = Settings.get_value(key)
-		b.text = "ON" if on else "OFF"
-		for k: String in ["normal", "hover", "pressed"]:
-			b.add_theme_stylebox_override(k, Look.box(Look.ORANGE if on else Color(Look.CARD_HI, 0.9), 23, Color.TRANSPARENT, 1, Vector2(10, 6)))
-		for k: String in ["font_color", "font_hover_color", "font_pressed_color"]:
-			b.add_theme_color_override(k, Color(0.06, 0.05, 0.05) if on else Look.DIM)
-	paint.call()
-	b.pressed.connect(func() -> void:
-		Settings.set_value(key, not Settings.get_value(key))
-		paint.call()
-		Sfx.play("tick")
+	var b := Look.Switch.new(Settings.get_value(key))
+	b.toggled.connect(func(on: bool) -> void:
+		Settings.set_value(key, on)
 		_apply(key))
-	h.add_child(b)
+	_line(v, text).add_child(b)
 
 func _process(dt: float) -> void:
 	if _due > 0.0:
@@ -113,6 +90,7 @@ func _exit_tree() -> void:
 
 func _graphics() -> void:
 	_due = 0.0
+	tablet.wake()
 	Quality.apply_all(game.world, get_viewport())
 	game.scatter.set_body(game.world.ref.id, game.site) if game.site else game.scatter.clear()
 

@@ -89,7 +89,7 @@ for kind, folder in (('spatial', 'SceneForwardMobileShaderRD'), ('canvas_item', 
     least = min(collections.Counter(n.rsplit('/', 1)[0] for n in baked if '/%s/' % folder in n).values(), default=0)
     if least < kinds[kind]:
         bad.append('only %d of %d %s shaders are baked in (is there a Vulkan device? are all of them in src/core/warmup.tscn?)' % (least, kinds[kind], kind))
-for want in ('assets/data/story.json', 'assets/assets/atmo/earth.atm', 'assets/assets/planets/earth/height.json', 'assets/assets/ui/fonts/OFL-Barlow.txt', 'assets/assets/ui/icons/LICENSE.txt'):
+for want in ('assets/data/story.json', 'assets/assets/atmo/earth.atm', 'assets/assets/planets/earth/height.json', 'assets/assets/ui/fonts/OFL-Figtree.txt', 'assets/assets/ui/icons/LICENSE.txt'):
     if want not in names:
         bad.append('missing ' + want)
 for n in names:

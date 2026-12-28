@@ -99,7 +99,7 @@ static func _step_back() -> void:
 	Settings.tuned = LEVELS[maxi(mini(was - 1, LEVELS.find(detect())), 0)]
 	Settings.quality = "auto"
 	Settings.tries = 0
-	note = "The game stopped too early last time, so its graphics are on %s now. SETTINGS can change that." % Settings.tuned.capitalize()
+	note = "The game stopped too early last time, so its graphics are on %s now. You can change that in the settings." % Settings.tuned.capitalize()
 
 static func refresh() -> void:
 	level = Settings.quality if Settings.quality in LEVELS else detect()

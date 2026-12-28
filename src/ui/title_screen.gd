@@ -4,10 +4,12 @@ extends Control
 
 signal chosen(what: String)            ## continue, new
 
+const COLUMN := 330.0
+
 var game: Game
 var hud: Hud
-var margins := Vector4(22, 16, 22, 16)
-var _box: VBoxContainer
+var margins := Vector4(24, 18, 24, 18)
+var _box: Wordmark
 var _menu: VBoxContainer
 var _shade: TextureRect
 var _credits: Control
@@ -22,9 +24,10 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_shade = TextureRect.new()
 	var g := Gradient.new()
-	g.set_color(0, Color(0.01, 0.02, 0.045, 0.86))
-	g.set_color(1, Color(0.01, 0.02, 0.045, 0.0))
-	g.add_point(0.45, Color(0.01, 0.02, 0.045, 0.52))
+	g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+	g.set_color(0, Color(0.008, 0.016, 0.036, 0.80))
+	g.set_color(1, Color(0.008, 0.016, 0.036, 0.0))
+	g.add_point(0.5, Color(0.008, 0.016, 0.036, 0.46))
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
 	gt.width = 256
@@ -34,20 +37,12 @@ func _ready() -> void:
 	_shade.stretch_mode = TextureRect.STRETCH_SCALE
 	_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_shade)
-	_box = Look.column(0)
+	_box = Wordmark.new(48)
 	add_child(_box)
-	var t := Look.label("SOLAR", "light", 84)
-	t.add_theme_font_override("font", Look.spaced("light", 14))
-	t.add_theme_constant_override("line_spacing", -30)
-	_box.add_child(t)
-	var t2 := Look.label("HORIZON", "bold", 84)
-	t2.add_theme_font_override("font", Look.spaced("bold", 9))
-	_box.add_child(t2)
-	_box.add_theme_constant_override("separation", -42)
-	_menu = Look.column(10)
+	_menu = Look.column(4)
 	add_child(_menu)
-	_note = Look.panel(Look.PANEL, 14, Vector2(18, 12))
-	var words := Look.paragraph("", 17)
+	_note = Look.panel(Look.GLASS, 20, Vector2(20, 13))
+	var words := Look.paragraph("", 16, Look.INK)
 	words.custom_minimum_size.x = 330
 	_note.add_child(words)
 	add_child(_note)
@@ -62,28 +57,36 @@ func open() -> void:
 		c.queue_free()
 	var s := GameState.read()
 	if s:
-		var b := Look.button("CONTINUE", "player-play", true)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var b := Look.button("Continue", "", true)
 		b.pressed.connect(_choose.bind("continue"))
 		_menu.add_child(b)
 		var place: String = Db.codex(s.body).get("name", "")
-		_menu.add_child(Look.label("%s     %d of 5 shards     %d min" % [place, s.shards.size(), maxi(int(s.play_time / 60.0), 1)], "text", 15, Look.DIM))
-	var n := Look.button("NEW JOURNEY", "rocket", s == null)
-	n.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_menu.add_child(Look.gap(0))
+		var l := Look.label("%s   %d of %d shards   %s" % [place, s.shards.size(), Db.shards(), _time(s.play_time)], "medium", 15, Look.DIM)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_menu.add_child(l)
+		_menu.add_child(Look.gap(8))
+	var n := Look.quiet("New journey", "rocket") if s else Look.button("New journey", "", true)
 	n.pressed.connect(func() -> void:
 		if s:
 			_confirm()
 		else:
 			_choose("new"))
 	_menu.add_child(n)
-	var o := Look.button("SETTINGS", "settings")
-	o.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if s == null:
+		_menu.add_child(Look.gap(8))
+	var o := Look.quiet("Settings", "adjustments-horizontal")
 	o.pressed.connect(func() -> void: hud.tablet.open("settings", true))
 	_menu.add_child(o)
-	var c := Look.button("CREDITS", "info-circle")
-	c.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var c := Look.quiet("Credits", "info-circle")
 	c.pressed.connect(_show_credits)
 	_menu.add_child(c)
+	for b in _menu.get_children():
+		if b is Button and b != _menu.get_child(0):
+			(b as Button).alignment = HORIZONTAL_ALIGNMENT_LEFT
+
+func _time(s: float) -> String:
+	return "%d h %02d min" % [int(s) / 3600, int(s) / 60 % 60] if s >= 3600.0 else "%d min" % maxi(int(s / 60.0), 1)
 
 func _choose(what: String) -> void:
 	if _going:
@@ -112,29 +115,27 @@ func _close_sub() -> void:
 
 func _confirm() -> void:
 	_menu.visible = false
-	var p := Look.panel(Look.PANEL, 18, Vector2(26, 22))
-	var v := Look.column(10)
-	p.add_child(v)
-	v.add_child(Look.label("Start a new journey?", "semi", 30))
-	var t := Look.paragraph("This replaces your saved journey.", 18)
-	t.custom_minimum_size.x = 380
-	v.add_child(t)
-	var h := Look.row(12)
+	var v := Look.column(8)
+	v.custom_minimum_size.x = 420
+	v.add_child(Look.label("Start a new journey?", "semi", 28))
+	v.add_child(Look.paragraph("This replaces your saved journey.", 18))
+	v.add_child(Look.gap(8))
+	var h := Look.row(10)
 	v.add_child(h)
-	var y := Look.button("START OVER", "", true)
+	var y := Look.button("Start over", "", true)
 	y.pressed.connect(func() -> void: _choose("new"))
 	h.add_child(y)
-	var n := Look.button("KEEP MY SAVE")
+	var n := Look.button("Keep my save")
 	n.pressed.connect(_close_sub)
 	h.add_child(n)
-	add_child(p)
-	_ask = p
+	add_child(v)
+	_ask = v
 
 func _show_credits() -> void:
 	_close_sub()
 	_menu.visible = false
 	_box.visible = false
-	var p := Look.panel(Look.PANEL, 18, Vector2(28, 20))
+	var p := Look.panel(Look.PANEL, 26, Vector2(30, 20))
 	p.add_child(credits_view(_close_sub, _show_licences))
 	add_child(p)
 	_credits = p
@@ -146,54 +147,55 @@ func _show_licences() -> void:
 	l.done = _show_credits
 	_credits.add_child(l)
 
+## The people and the works behind the game, in one long column.
+static func credits_list(head_color := Look.DIM) -> Control:
+	var t := Look.column(3)
+	for s: Array in Db.table("credits")["sections"]:
+		t.add_child(Look.label(s[0], "semi", 15, head_color))
+		for l: String in s[1]:
+			t.add_child(Look.paragraph(l, 17, Look.INK))
+		t.add_child(Look.gap(14))
+	return Look.scroller(t)
+
 static func credits_view(done: Callable, licences: Callable) -> Control:
-	var v := Look.column(10)
+	var v := Look.column(14)
 	var h := Look.row(12)
-	h.add_child(Look.label("Credits", "semi", 30))
+	h.add_child(Look.label("Credits", "semi", 28))
 	h.add_child(Look.spacer())
-	var texts := Look.button("LICENCES", "list-details")
+	var texts := Look.button("Licences", "list-details")
+	texts.custom_minimum_size.y = 52
 	texts.pressed.connect(licences)
 	h.add_child(texts)
-	var x := Look.button("CLOSE", "x")
+	var x := Look.round_button("x")
 	x.pressed.connect(done)
 	h.add_child(x)
 	v.add_child(h)
-	var sc := ScrollContainer.new()
-	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	v.add_child(sc)
-	var t := Look.column(4)
-	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(t)
-	for s: Array in Db.table("credits")["sections"]:
-		var e := Look.eyebrow(s[0], Look.ORANGE, 14)
-		t.add_child(e)
-		for l: String in s[1]:
-			t.add_child(Look.paragraph(l, 17, Look.INK))
-		var gap := Control.new()
-		gap.custom_minimum_size.y = 10
-		t.add_child(gap)
+	v.add_child(credits_list())
 	return v
 
 func tick(dt: float) -> void:
-	_a = move_toward(_a, 0.0 if _going else 1.0, dt * (2.2 if _going else 1.2))
+	if hud and hud.tablet.visible and not hud.tablet.closing:
+		_a = 0.0                       # the settings take a picture of what is behind them
+	else:
+		_a = move_toward(_a, 0.0 if _going else 1.0, dt * (2.2 if _going else 1.6))
 	modulate.a = _a
 	if _going and _a <= 0.0:
 		visible = false
 		return
-	var k := clampf(size.y / 576.0, 0.8, 1.2)
 	_shade.position = Vector2.ZERO
-	_shade.size = Vector2(size.x * 0.62, size.y)
-	var x := margins.x + 26.0
-	_box.position = Vector2(x, margins.y + 6.0 * k)
-	_menu.position = Vector2(x, margins.y + 214.0 * k)
-	_menu.size = Vector2(320, 10)
+	_shade.size = Vector2(size.x * 0.66, size.y)
+	var x := margins.x + 32.0
+	var high := _menu.get_combined_minimum_size().y
+	var top := clampf(size.y * 0.11, 0.0, 90.0) + margins.y
+	_box.position = Vector2(x, top)
+	_menu.position = Vector2(x - 2.0, maxf(size.y - margins.w - 22.0 - high, top + 110.0))
+	_menu.size = Vector2(COLUMN, 10)
 	_note.visible = Quality.note != "" and not _credits
 	(_note.get_child(0) as Label).text = Quality.note
 	_note.size = Vector2.ZERO
-	_note.position = size - Vector2(margins.z, margins.w) - _note.size - Vector2(14, 14)
+	_note.position = size - Vector2(margins.z, margins.w) - _note.size - Vector2(10, 10)
 	if _credits:
-		_credits.position = Vector2(margins.x + 20.0, margins.y + 8.0)
-		_credits.size = Vector2(minf(size.x - margins.x - margins.z - 40.0, 860.0), size.y - margins.y - margins.w - 16.0)
+		_credits.position = Vector2(margins.x + 12.0, margins.y + 4.0)
+		_credits.size = Vector2(minf(size.x - margins.x - margins.z - 24.0, 900.0), size.y - margins.y - margins.w - 8.0)
 	if _ask:
-		_ask.position = Vector2(x, margins.y + 214.0 * k)
+		_ask.position = Vector2(x, size.y - margins.w - 32.0 - _ask.size.y)

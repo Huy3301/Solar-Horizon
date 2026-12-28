@@ -886,7 +886,7 @@ func _on_echo() -> void:
 	Sfx.play("shard")
 	Settings.buzz(200, 1.0)
 	toast.emit("shard", "Waystone", "%d of %d" % [state.echoes.size(), Db.waystones().size()])
-	story.queue([["HORIZON", site.data["echo"]]])
+	story.queue([["h", site.data["echo"]]])
 	if state.echoes.size() == Db.waystones().size():
 		toast.emit("upgrade", "New paint", "It is waiting in the workshop")
 	_make_run()
@@ -1093,9 +1093,9 @@ func markers() -> Array[Mark]:
 		if run.running:
 			out.append(_mark(run.current(), "ring", "", Color(1.0, 0.55, 0.16), me))
 		else:                              # orange is only for the way on; this is for those who like
-			out.append(_mark(run.current(), "offer", "SURVEY RUN", Color(0.45, 0.85, 1.0), me))
+			out.append(_mark(run.current(), "offer", "Survey run", Look.CYAN, me))
 	if site and site.relay and site.relay.waystone and site.relay.state == Relay.State.ASLEEP and me.distance_to(site.point("relay")) < 1200.0 and ship.phase != Ship.Phase.DRIVE:
-		out.append(_mark(site.point("relay") + world.up_at(site.point("relay")) * 6.0, "offer", "WAYSTONE", Color(0.45, 0.85, 1.0), me))
+		out.append(_mark(site.point("relay") + world.up_at(site.point("relay")) * 6.0, "offer", "Waystone", Look.CYAN, me))
 		out[-1].key = "waystone"
 	if site and site.relay and site.relay.state == Relay.State.RUNNING:
 		for n in site.relay.nodes:
@@ -1139,7 +1139,7 @@ func course_mark(id: String) -> Mark:
 	if to_pad(id):
 		m.pos = site.point("pad")
 		m.dist = m.pos.distance_to(cam.position)
-		m.text = course_name(id).to_upper()
+		m.text = course_name(id)
 		_lift_over_horizon(m, cam.position)
 	return m
 
@@ -1160,7 +1160,7 @@ func body_mark(id: String) -> Mark:
 	var m := Mark.new()
 	m.kind = "body"
 	m.key = "body " + id
-	m.text = b.name.to_upper()
+	m.text = Db.codex(id).get("name", b.name)
 	m.color = Color(1.0, 0.55, 0.16)
 	m.dist = maxf(d - b.radius, 0.0)
 	m.pos = cam.position + Vector3(o[0] / d, o[1] / d, o[2] / d) * 5000.0

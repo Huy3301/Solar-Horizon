@@ -212,13 +212,9 @@ func _levels() -> void:
 		await tap_pad("menu")
 		await tap_button(hud.tablet, "SETTINGS")
 		await seconds(0.4)
-		var row: Node = null
-		for l: Label in hud.tablet.find_children("*", "Label", true, false):
-			if l.text == "Graphics":
-				row = l.get_parent()
 		var want: String = ORDER[(ORDER.find(Settings.quality) + 1) % ORDER.size()]
 		get_viewport().disable_3d = false            # what is built now does not have to be built in play
-		await tap((row.get_child(3) as Control).get_global_rect().get_center())
+		await tap_button(hud.tablet, want.to_upper())
 		await seconds(0.8)
 		get_viewport().disable_3d = true
 		check("graphics are set to " + want, Settings.quality == want and Quality.level == (want if want != "auto" else Quality.detect()), "(%s)" % Quality.level)
@@ -329,7 +325,7 @@ func _ship(s: Vector2) -> void:
 	var stick := Vector2(150, s.y - 130)
 	game.hero.place(game.ship.position + game.ship.basis.x * 6.5, -game.ship.basis.x)
 	await seconds(0.5)
-	check("BOARD is offered", hud.touch.pads["go"].shown and hud.touch.pads["go"].text == "BOARD", hud.touch.pads["go"].text)
+	check("BOARD is offered", hud.touch.pads["go"].shown and hud.touch.pads["go"].text == "Board", hud.touch.pads["go"].text)
 	await tap_pad("go")
 	check("boards", await until(func() -> bool: return not game.on_foot and game.locked <= 0.0, 10.0))
 	await seconds(0.5)
@@ -423,10 +419,10 @@ func _moon(s: Vector2) -> void:
 	await shot("arrival")
 	touch(0, stick, true)
 	await slide(0, stick, stick + Vector2(0, -60), 6)
-	check("LAND is offered", await until(func() -> bool: return hud.touch.pads["land"].shown and hud.touch.pads["land"].text == "LAND", 20.0))
+	check("LAND is offered", await until(func() -> bool: return hud.touch.pads["land"].shown and hud.touch.pads["land"].text == "Land", 20.0))
 	await tap_pad("land", 1)
 	await seconds(0.5)
-	check("lands with a thumb on the stick", game.ship.phase == Ship.Phase.LANDING and hud.touch.pads["land"].text == "STOP", hud.touch.pads["land"].text)
+	check("lands with a thumb on the stick", game.ship.phase == Ship.Phase.LANDING and hud.touch.pads["land"].text == "Stop", hud.touch.pads["land"].text)
 	touch(0, stick + Vector2(0, -60), false)
 	check("touches down on the Moon", await until(func() -> bool: return game.ship.phase == Ship.Phase.LANDED, 40.0))
 	await seconds(0.8)

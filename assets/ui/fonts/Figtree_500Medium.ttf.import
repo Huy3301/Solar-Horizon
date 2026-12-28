@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://c4n8shbb53hra"
-path="res://.godot/imported/Barlow_400Regular.ttf-b2bdd753618d089faa764b1a1f2789f3.fontdata"
+uid="uid://df4i8j03tknx5"
+path="res://.godot/imported/Figtree_500Medium.ttf-d2462aa13a18b19b6dc346a09edae957.fontdata"
 
 [deps]
 
-source_file="res://assets/ui/fonts/Barlow_400Regular.ttf"
-dest_files=["res://.godot/imported/Barlow_400Regular.ttf-b2bdd753618d089faa764b1a1f2789f3.fontdata"]
+source_file="res://assets/ui/fonts/Figtree_500Medium.ttf"
+dest_files=["res://.godot/imported/Figtree_500Medium.ttf-d2462aa13a18b19b6dc346a09edae957.fontdata"]
 
 [params]
 

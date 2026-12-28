@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://cjhxgw2rs54kv"
-path="res://.godot/imported/SairaCondensed_600SemiBold.ttf-080041f9df340063b8c60fe23b34554e.fontdata"
+uid="uid://kpmia1irfrqm"
+path="res://.godot/imported/Figtree_300Light.ttf-54cdc9a9a39cbf2b465e9c23530134e0.fontdata"
 
 [deps]
 
-source_file="res://assets/ui/fonts/SairaCondensed_600SemiBold.ttf"
-dest_files=["res://.godot/imported/SairaCondensed_600SemiBold.ttf-080041f9df340063b8c60fe23b34554e.fontdata"]
+source_file="res://assets/ui/fonts/Figtree_300Light.ttf"
+dest_files=["res://.godot/imported/Figtree_300Light.ttf-54cdc9a9a39cbf2b465e9c23530134e0.fontdata"]
 
 [params]
 

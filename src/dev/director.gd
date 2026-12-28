@@ -76,6 +76,8 @@ func perform(c: Dictionary) -> void:
 		"uitick":
 			for i in ceili(float(c["t"]) / DT):
 				ui.call("tick", DT)
+				if i < 4:                           # a menu looks at what is behind it first
+					await get_tree().process_frame
 			await get_tree().process_frame
 		"approach":
 			approach(c)

@@ -1,7 +1,8 @@
 class_name TouchLayer
 extends Control
-## The touch controls: a stick that appears under the left thumb, a look area under the right one,
-## a speed lever and a few big buttons. Handles any number of fingers and draws itself.
+## The touch controls: a stick that appears under the left thumb, a look area under the right one, a speed lever and a
+## few big buttons. One of them is the biggest, and what is of no use at the moment is not there. Handles any number of
+## fingers and draws itself.
 
 class Pad:
 	var id := ""
@@ -16,11 +17,11 @@ class Pad:
 	var ring := -1.0               ## 0..1 draws a gauge around the button
 	var ring_color := Look.CYAN
 	var hot := false               ## orange: do this now
-	var dim := false
+	var glow := 0.0
 	var finger := -1
 	var press := 0.0
 
-const STICK_R := 62.0
+const STICK_R := 58.0
 const DEAD := 0.13
 const LOOK := 0.0054               ## radians per canvas unit
 
@@ -46,14 +47,17 @@ var _stick_a := 0.0
 var _lever_a := 0.0
 var _scale := 1.0
 var _t := 0.0
-var _keys := Controls.new()
+var _news := 0.0                   # until the ship looks again for a world it does not know
+var _new_world := false
+var _groove := Look.box(Look.GLASS, 17)
+var _level := Look.box(Look.INK, 17)
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for d: Array in [["jump", "arrow-big-up-lines", "JUMP", 52.0, true], ["use", "focus-2", "MINE", 44.0, true], ["scan", "radar-2", "SCAN", 38.0, false],
-			["call", "rocket", "CALL SHIP", 32.0, false], ["boost", "flame", "BOOST", 50.0, true], ["land", "plane-arrival", "LAND", 42.0, false],
-			["go", "", "", 31.0, false], ["drive", "", "", 31.0, false], ["shop", "tools", "OPEN WORKSHOP", 31.0, false], ["map", "map-2", "", 27.0, false], ["menu", "player-pause", "", 27.0, false]]:
+	for d: Array in [["jump", "arrow-big-up-lines", "Jump", 46.0, true], ["use", "pick", "Mine", 38.0, true], ["scan", "radar-2", "Scan", 32.0, false],
+			["call", "rocket", "Call ship", 32.0, false], ["boost", "flame", "Boost", 46.0, true], ["land", "arrow-bar-to-down", "Land", 36.0, false],
+			["go", "", "", 25.0, false], ["drive", "", "", 25.0, false], ["shop", "tools", "Open workshop", 25.0, false], ["map", "map-2", "", 25.0, false], ["menu", "player-pause", "", 25.0, false]]:
 		var p := Pad.new()
 		p.id = d[0]
 		p.icon = d[1]
@@ -67,37 +71,46 @@ func pad(id: String) -> Pad:
 
 func _layout() -> void:
 	_scale = clampf(Settings.ui_scale, 0.8, 1.3)
-	var s := size
 	var k := _scale
-	var rx := s.x - margins.z
-	var by := s.y - margins.w
+	var rx := size.x - margins.z
+	var by := size.y - margins.w
 	var put := func(id: String, x: float, y: float) -> void: pads[id].c = Vector2(rx - x * k, by - y * k)
-	var fly := game.playing and not game.on_foot
-	put.call("jump", 62.0, 64.0)
-	put.call("use", 176.0, 50.0)
+	var fly := game.playing and _flying()
+	# the biggest one lies where the thumb rests; on the wing the lever has that place
+	put.call("jump", 56.0, 72.0)
+	put.call("use", 164.0, 62.0)
+	put.call("scan", 46.0 if not fly else 226.0, 182.0 if not fly else 160.0)
+	put.call("call", 134.0, 164.0)
+	put.call("boost", 128.0, 72.0)
 	if fly:
-		put.call("scan", 238.0, 148.0)
+		put.call("land", 128.0, 190.0)
 	else:
-		put.call("scan", 54.0, 178.0)
-	put.call("call", 146.0, 160.0)
-	put.call("boost", 140.0, 60.0)
-	put.call("land", 140.0, 172.0)
+		put.call("land", 56.0, 72.0)
+	pads["land"].r = 36.0 if fly else 46.0
+	# what it says in words stands in line with the biggest one
+	var aside := lerpf(120.0, 222.0, smoothstep(0.0, 1.0, pads["use"].alpha)) if game.on_foot else 192.0 if fly else 120.0
 	for id: String in ["go", "drive", "shop"]:
-		put.call(id, 0.0, 38.0 if id != "shop" else 110.0)
-		pads[id].c.x = rx - (224.0 if not fly or id != "go" else 206.0) * k - pads[id].wide * 0.5
-	pads["menu"].c = Vector2(rx - 24.0 * k, margins.y + 28.0 * k)
-	pads["map"].c = Vector2(rx - 88.0 * k, margins.y + 28.0 * k)
+		put.call(id, 0.0, 72.0 if id != "shop" else 138.0)
+		pads[id].c.x = rx - aside * k - pads[id].wide * 0.5
+	pads["menu"].c = Vector2(rx - 25.0 * k, margins.y + 25.0 * k)
+	pads["map"].c = Vector2(rx - 87.0 * k, margins.y + 25.0 * k)
 
 func lever_rect() -> Rect2:
 	var k := _scale
-	return Rect2(size.x - margins.z - 54.0 * k, size.y - margins.w - 262.0 * k, 46.0 * k, 256.0 * k)
+	return Rect2(size.x - margins.z - 47.0 * k, size.y - margins.w - 262.0 * k, 34.0 * k, 238.0 * k)
 
-## Where the thumbs live. Arrows at the edge of the screen keep out of it.
+## Where the thumbs live, and the words between them. Arrows at the edge of the screen keep out of it.
 func thumb_rects() -> Array[Rect2]:
 	var k := _scale
 	var b := size.y - margins.w
-	var w := (282.0 if _flying() else 232.0) * k
-	return [Rect2(size.x - margins.z - w, b - 352.0 * k, w + margins.z, 470.0 * k), Rect2(0, b - 176.0 * k, margins.x + 172.0 * k, 400.0 * k)]
+	var w := (270.0 if _flying() else 214.0) * k
+	var h := (296.0 if _flying() else 226.0) * k + 36.0
+	var out: Array[Rect2] = [Rect2(size.x - margins.z - w, b - h, w + margins.z, h + 120.0), Rect2(0, b - 184.0 * k, margins.x + 176.0 * k, 400.0 * k)]
+	for id: String in ["go", "drive", "shop"]:
+		var p := pad(id)
+		if p.shown:
+			out.append(Rect2(p.c.x - p.wide * 0.5 - 12.0, p.c.y - p.r * k - 12.0, size.x, size.y))
+	return out
 
 # ---------------------------------------------------------------- what is on offer
 
@@ -106,7 +119,6 @@ func _choose() -> void:
 	for p: Pad in pads.values():
 		p.shown = false
 		p.hot = false
-		p.dim = false
 		p.ring = -1.0
 	pads["menu"].shown = active and game.playing
 	pads["map"].shown = active and game.playing
@@ -128,7 +140,7 @@ func _choose() -> void:
 		jump.ring = h.fuel
 		jump.ring_color = Look.CYAN if h.fuel > 0.25 else Look.RED
 		jump.hot = kind == "jet"
-		jump.text = "JUMP" if h.grounded else "JET"
+		jump.text = "Jump" if h.grounded else "Jetpack"
 		var near := game.near_deposit()
 		var use := pad("use")
 		use.shown = near != null
@@ -140,7 +152,7 @@ func _choose() -> void:
 		call_.shown = game.can_call()
 		go.shown = prompt != ""
 		if go.shown:                       # a button keeps its words while it fades away
-			go.text = prompt
+			go.text = prompt.left(1) + prompt.substr(1).to_lower()
 			go.icon = {"BOARD": "door-enter", "TOUCH": "hand-finger", "PLACE SHARDS": "diamond"}.get(prompt, "")
 		go.hot = prompt != "BOARD" or kind in ["board", "travel", "gate_fly", "land"]
 	else:
@@ -151,38 +163,39 @@ func _choose() -> void:
 		boost.shown = flying
 		boost.ring = sh.boost_energy
 		boost.ring_color = Look.RED if sh.boost_dry or sh.boost_energy < 0.25 else Look.CYAN
-		scan.shown = flying or landed
+		scan.shown = flying and _new_world
 		scan.hot = false
 		var land := pad("land")
 		var settling := sh.can_call_off()
 		land.shown = landed or settling or game.can_land()
 		if land.shown:
-			land.icon = "plane-departure" if landed else "player-stop" if settling else "plane-arrival"
-			land.text = "TAKE OFF" if landed else "STOP" if settling else "LAND"
+			var word := "Take off" if landed else "Stop" if settling else "Land"
+			if word != land.text:              # it is another button at another place
+				land.text = word
+				land.icon = "arrow-bar-up" if landed else "x" if settling else "arrow-bar-to-down"
+				land.alpha = 0.0
+				land.finger = -1
 		land.hot = (landed and kind in ["takeoff", "travel", "gate_fly", "rings", "land"]) or (not landed and kind == "land" and game.world.ref.id == st.get("body", "") and game.near_site(2600.0))
 		go.shown = landed
-		go.text = "EXIT SHIP"
+		go.text = "Exit ship"
 		go.icon = "door-exit"
 		go.hot = landed and kind in ["scan", "goto", "relay", "gate_key", "mine"] and st.get("body", game.world.ref.id) == game.world.ref.id
 		drive.shown = game.can_drive()
 		if drive.shown:
-			drive.icon = "player-stop" if sh.phase == Ship.Phase.DRIVE else "rocket"
-			var to: String = "PAD" if game.to_pad(game.course) else game.course_name(game.course).to_upper().trim_prefix("THE ")
-			drive.text = "STOP" if sh.phase == Ship.Phase.DRIVE else "DRIVE TO " + to
+			drive.icon = "x" if sh.phase == Ship.Phase.DRIVE else "rocket"
+			var to: String = "the pad" if game.to_pad(game.course) else game.course_name(game.course).replace("The ", "the ")
+			drive.text = "Stop here" if sh.phase == Ship.Phase.DRIVE else "Drive to " + to
 		drive.hot = sh.phase != Ship.Phase.DRIVE
 	var shop := pad("shop")
 	shop.shown = kind == "craft" and game.state.can_afford(Db.upgrade(st["upgrade"])["tiers"][int(st["tier"])]["cost"])
 	shop.hot = true
 	for p: Pad in [go, drive, shop]:
 		if p.shown:
-			p.wide = maxf(_text_w(p.text, 20) + (74.0 if p.icon != "" else 44.0), 150.0) * _scale
+			p.wide = (Look.width(p.text, 19) + (76.0 if p.icon != "" else 48.0)) * _scale
 
 func _scan_ready() -> bool:
 	var m := game.story.marker()
 	return m != Vector3.INF and m.distance_to(game.player_position()) < 26.0
-
-func _text_w(t: String, px: int) -> float:
-	return Look.font("semi").get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 
 # ---------------------------------------------------------------- fingers
 
@@ -344,10 +357,15 @@ func feed(dt: float) -> void:
 
 func tick(dt: float) -> void:
 	_t += dt
-	_layout()
+	_news -= dt
+	if _news <= 0.0:
+		_news = 0.4
+		_new_world = _flying() and game.scanner.unknown_ahead()
 	_choose()
+	_layout()
 	for b: Pad in pads.values():
 		b.alpha = move_toward(b.alpha, 1.0 if b.shown else 0.0, dt * 6.0)
+		b.glow = move_toward(b.glow, float(b.hot), dt * 5.0)
 		b.press = move_toward(b.press, 1.0 if b.finger >= 0 else 0.0, dt * (14.0 if b.finger >= 0 else 7.0))
 		if not b.shown:
 			b.finger = -1
@@ -369,105 +387,85 @@ func _draw() -> void:
 		if b.alpha > 0.01:
 			_draw_pad(b, b.alpha * opacity)
 
-func _fade(c: Color, a: float) -> Color:
-	return Color(c.r, c.g, c.b, c.a * a)
-
 func _draw_stick() -> void:
 	var m := STICK_R * _scale
 	var a := _stick_a * opacity
-	if a < 1.0 and active and not game.dead and (game.on_foot or _flying()):
+	var idle := game.on_foot or _flying() or game.ship.phase == Ship.Phase.LANDING
+	if a < 1.0 and active and not game.dead and idle:
 		# where the thumb can go
-		var home := Vector2(margins.x + m + 34.0 * _scale, size.y - margins.w - m - 26.0 * _scale)
-		var g := (1.0 - a) * 0.55 * opacity
-		draw_circle(home, m, _fade(Look.GLASS, g * 0.55))
-		draw_arc(home, m, 0, TAU, 56, _fade(Look.INK, g * 0.34), 1.6, true)
-		draw_circle(home, m * 0.36, _fade(Look.INK, g * 0.20))
+		var home := Vector2(margins.x + m + 30.0 * _scale, size.y - margins.w - m - 24.0 * _scale)
+		var g := (1.0 - a) * opacity
+		draw_arc(home, m, 0, TAU, 72, Color(0.0, 0.012, 0.03, 0.16 * g), 5.0, true)
+		draw_arc(home, m, 0, TAU, 72, Color(Look.INK, 0.36 * g), 1.6, true)
+		draw_circle(home, 7.0 * _scale, Color(Look.INK, 0.42 * g), true, -1.0, true)
 	if a <= 0.0:
 		return
-	draw_circle(stick_o, m, _fade(Look.GLASS, a * 0.7))
-	draw_arc(stick_o, m, 0, TAU, 64, _fade(Look.INK, a * 0.40), 1.8, true)
+	Look.disc(self, "glass", stick_o, m, Color(1, 1, 1, a * 0.6))
 	var v := stick_v.limit_length(1.0)
 	var col := Look.ORANGE if sprint else Look.INK
 	if v.length() > DEAD:
 		var ang := v.angle()
-		draw_arc(stick_o, m, ang - 0.55, ang + 0.55, 24, _fade(col, a * 0.95), 4.0, true)
+		draw_arc(stick_o, m + 4.0, ang - 0.5, ang + 0.5, 24, Color(col, a * 0.95), 3.0, true)
 	var knob := stick_o + stick_v.limit_length(1.3 if sprint else 1.0) * m
-	draw_circle(knob, m * 0.42, _fade(col, a * 0.30))
-	draw_circle(knob, m * 0.34, _fade(col, a * 0.85))
-	if game.on_foot and v.length() > 0.8 and not sprint:
+	Look.disc(self, "disc", knob, m * 0.40, Color(col, a * 0.94))
+	if game.on_foot and v.length() > 0.8 and not sprint:           # further out he runs
 		var n := v.normalized()
-		var t := stick_o + n * m * 1.32
+		var t := stick_o + n * m * 1.34
 		var s := n.orthogonal()
-		draw_polyline(PackedVector2Array([t - s * 9.0 - n * 6.0, t + n * 3.0, t + s * 9.0 - n * 6.0]), _fade(Look.INK, a * 0.6), 3.0, true)
+		draw_polyline(PackedVector2Array([t - s * 8.0 - n * 6.0, t + n * 2.0, t + s * 8.0 - n * 6.0]), Color(Look.INK, a * 0.7), 2.4, true)
 
+## A capsule that fills up, like the sound level of a phone.
 func _draw_lever(a: float) -> void:
 	var r := lever_rect()
-	var x := r.position.x + r.size.x * 0.5
-	var y0 := r.position.y + 20.0
-	var y1 := r.end.y - 20.0
-	var w := 13.0 * _scale
-	draw_line(Vector2(x, y0), Vector2(x, y1), _fade(Look.GLASS, a * 1.2), w * 2.0)
-	draw_circle(Vector2(x, y0), w, _fade(Look.GLASS, a * 1.2))
-	draw_circle(Vector2(x, y1), w, _fade(Look.GLASS, a * 1.2))
-	for i in 11:
-		var ty := lerpf(y1, y0, i / 10.0)
-		var major := i % 5 == 0
-		draw_line(Vector2(x - (24.0 if major else 20.0) * _scale, ty), Vector2(x - 16.0 * _scale, ty), _fade(Look.INK, a * (0.75 if major else 0.35)), 1.6)
-	var ky := lerpf(y1, y0, lever)
-	draw_line(Vector2(x, y1), Vector2(x, ky), _fade(Look.CYAN, a * 0.75), 5.0 * _scale)
-	var on := lever_finger >= 0
-	var kr := Rect2(x - 25.0 * _scale, ky - 11.0 * _scale, 50.0 * _scale, 22.0 * _scale)
-	draw_style_box(Look.box(_fade(Look.INK, a * (1.0 if on else 0.90)), 8), kr)
-	draw_line(Vector2(kr.position.x + 10.0, ky), Vector2(kr.end.x - 10.0, ky), _fade(Color(0.05, 0.08, 0.12), a * 0.6), 2.0)
-	_text(Vector2(x, r.position.y - 6.0), "SPEED", 14, _fade(Look.DIM, a))
+	var held := lever_finger >= 0
+	if held:
+		r = r.grow(3.0)
+	var w := r.size.x
+	var bottom := r.end.y - w * 0.5
+	for b: StyleBoxFlat in [_groove, _level]:
+		b.set_corner_radius_all(int(w * 0.5))
+	_groove.bg_color = Color(Look.GLASS, Look.GLASS.a * a)
+	_groove.border_color = Color(Look.INK, 0.20 * a)
+	_groove.set_border_width_all(1)
+	draw_style_box(_groove, r)
+	var h := lerpf(w, r.size.y, lever)
+	_level.bg_color = Color(Look.INK, a * lerpf(0.30, 0.94 if held else 0.86, smoothstep(0.0, 0.05, lever)))
+	draw_style_box(_level, Rect2(r.position.x, r.end.y - h, w, h))
+	Look.draw_icon(self, "gauge", Vector2(r.get_center().x, bottom - 1.0), w * 0.62, Color(Look.INK.lerp(Look.DARK, smoothstep(0.0, 0.05, lever)), a))
+	Look.write(self, Vector2(r.get_center().x, r.position.y - 9.0), "Speed", 14, Color(Look.INK, a * 0.85))
 
 func _draw_pad(b: Pad, a: float) -> void:
-	var r := b.r * _scale * lerpf(1.0, 0.93, b.press)
-	var hot := b.hot
-	var pulse := 0.5 + 0.5 * sin(_t * 4.2)
-	var bg := Look.GLASS.lerp(Color(Look.ORANGE, 0.94), maxf(b.press, 0.90 if hot and b.wide > 0.0 else 0.0))
-	var ink := Look.INK if not (hot and b.wide > 0.0) else Color(0.06, 0.05, 0.05)
-	if b.press > 0.5:
-		ink = Color(0.06, 0.05, 0.05)
+	var k := lerpf(1.0, 0.93, b.press)
+	var r := b.r * _scale * k
+	var lit := maxf(b.glow, b.press)                 # filled with colour, and then the writing on it is dark
+	var fill := Look.INK.lerp(Look.ORANGE, b.glow)
+	var ink := Look.INK.lerp(Look.DARK, lit)
+	var beat := 0.55 + 0.45 * sin(_t * 3.6)
 	if b.wide > 0.0:
-		var w := b.wide * lerpf(1.0, 0.97, b.press)
-		var rect := Rect2(b.c - Vector2(w * 0.5, r), Vector2(w, r * 2.0))
-		if hot:
-			draw_style_box(Look.box(_fade(Look.ORANGE, a * 0.22 * pulse), int(r + 7.0)), rect.grow(7.0))
-		draw_style_box(Look.box(_fade(bg, a), int(r), _fade(Look.INK, a * (0.0 if hot else 0.42)), 2), rect)
-		var tw := _text_w(b.text, roundi(20 * _scale))
-		var ic := Look.icon(b.icon) if b.icon != "" else null
-		var iw := 26.0 * _scale if ic else 0.0
-		var x := b.c.x - (tw + (iw + 9.0 * _scale if ic else 0.0)) * 0.5
-		if ic:
-			draw_texture_rect(ic, Rect2(x, b.c.y - iw * 0.5, iw, iw), false, _fade(ink, a))
-			x += iw + 9.0 * _scale
-		draw_string(Look.font("semi"), Vector2(x, b.c.y + 7.0 * _scale), b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(20 * _scale), _fade(ink, a))
+		var rect := Rect2(b.c - Vector2(b.wide * 0.5 * k, r), Vector2(b.wide * k, r * 2.0))
+		if b.glow > 0.0:
+			Look.pill(self, "halo", rect.grow(2.0), Color(Look.ORANGE, a * b.glow * 0.7 * beat))
+		Look.pill(self, "glass", rect, Color(1, 1, 1, a))
+		if lit > 0.0:
+			Look.pill(self, "disc", rect, Color(fill, a * lit))
+		var px := roundi(19 * _scale)
+		var ic := 24.0 * _scale if b.icon != "" else 0.0
+		var gap := 9.0 * _scale if b.icon != "" else 0.0
+		var x := b.c.x - (Look.width(b.text, px) + ic + gap) * 0.5
+		if ic > 0.0:
+			Look.draw_icon(self, b.icon, Vector2(x + ic * 0.5, b.c.y), ic, Color(ink, a))
+		Look.write(self, Vector2(x + ic + gap, b.c.y + px * 0.35), b.text, px, Color(ink, a), "semi", 0.0, false)
 		return
-	if hot:
-		draw_circle(b.c, r + 5.0 + 5.0 * pulse, _fade(Look.ORANGE, a * 0.20))
-	draw_circle(b.c, r, _fade(bg, a))
-	draw_arc(b.c, r, 0, TAU, 60, _fade(Look.ORANGE if hot else Look.INK, a * (0.95 if hot else 0.36)), 2.4 if hot else 1.6, true)
+	if b.glow > 0.0:
+		Look.disc(self, "halo", b.c, r + 2.0, Color(Look.ORANGE, a * b.glow * 0.7 * beat))
+	Look.disc(self, "glass", b.c, r, Color(1, 1, 1, a))
+	if lit > 0.0:
+		Look.disc(self, "disc", b.c, r, Color(fill, a * lit))
 	if b.ring >= 0.0:
-		draw_arc(b.c, r - 5.0, -PI * 0.5, -PI * 0.5 + TAU, 60, _fade(Look.INK, a * 0.12), 4.0, true)
+		var o := r + 5.0
+		draw_arc(b.c, o, 0, TAU, 72, Color(Look.INK, a * 0.18), 3.0, true)
 		if b.ring > 0.004:
-			draw_arc(b.c, r - 5.0, -PI * 0.5, -PI * 0.5 + TAU * b.ring, 60, _fade(b.ring_color, a * 0.95), 4.0, true)
-	var s := r * (0.86 if b.text != "" else 1.02)
-	var up := r * 0.14 if b.text != "" else 0.0
-	var tex := Look.icon(b.icon)
-	if tex:
-		draw_texture_rect(tex, Rect2(b.c - Vector2(s, s) * 0.5 - Vector2(0, up), Vector2(s, s)), false, _fade(ink, a * (0.5 if b.dim else 1.0)))
+			draw_arc(b.c, o, -PI * 0.5, -PI * 0.5 + TAU * b.ring, 72, Color(b.ring_color, a * 0.95), 3.0, true)
+	Look.draw_icon(self, b.icon, b.c, r * (0.96 if b.r > 30.0 else 1.04), Color(ink, a))
 	if b.text != "":
-		var fs := roundi((15 if b.r > 40.0 else 13) * _scale)
-		if b.text.length() > 6 and b.r < 40.0:          # long names go under small buttons
-			_text(b.c + Vector2(0, r + 15.0 * _scale), b.text, fs, _fade(Look.INK, a))
-		else:
-			_text(b.c + Vector2(0, r * 0.66), b.text, fs, _fade(ink, a), b.press < 0.5)
-
-func _text(p: Vector2, t: String, px: int, c: Color, shade := true) -> void:
-	var f := Look.font("semi")
-	var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	var at := p - Vector2(w * 0.5, 0)
-	if shade:
-		draw_string_outline(f, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, px, 4, Color(0.0, 0.02, 0.05, 0.45 * c.a))
-	draw_string(f, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, px, c)
+		Look.write(self, b.c + Vector2(0, b.r * _scale + 21.0 * _scale), b.text, roundi(14 * _scale), Color(Look.INK, a * 0.92))

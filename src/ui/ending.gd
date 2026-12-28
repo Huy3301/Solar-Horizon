@@ -6,7 +6,7 @@ signal finished
 
 var game: Game
 var hud: Hud
-var margins := Vector4(22, 16, 22, 16)
+var margins := Vector4(24, 18, 24, 18)
 var _bg: ColorRect
 var _mat: ShaderMaterial
 var _text: Label
@@ -30,7 +30,7 @@ func _ready() -> void:
 	_bg.material = _mat
 	_bg.modulate.a = 0.0
 	add_child(_bg)
-	_text = Look.label("", "text_m", 28)
+	_text = Look.soften(Look.label("", "medium", 27))
 	_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_text)
@@ -68,24 +68,14 @@ func tick(dt: float) -> void:
 
 func _show_roll() -> void:
 	_text.visible = false
-	var p := Look.panel(Color(Look.PANEL, 0.86), 18, Vector2(30, 22))
+	var p := Look.panel(Color(Look.PANEL, 0.80), 26, Vector2(34, 24))
 	var v := Look.column(12)
 	p.add_child(v)
-	v.add_child(Look.eyebrow("Solar Horizon", Look.ORANGE, 16))
-	v.add_child(Look.label("Thank you for coming all this way.", "semi", 32))
-	v.add_child(Look.paragraph("%d of %d codex entries     %d min in the suit" % [game.state.codex.size(), Db.table("codex").size(), int(game.state.play_time / 60.0)], 18))
-	var sc := ScrollContainer.new()
-	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	v.add_child(sc)
-	var t := Look.column(4)
-	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(t)
-	for s: Array in Db.table("credits")["sections"]:
-		t.add_child(Look.eyebrow(s[0], Look.CYAN, 13))
-		for l: String in s[1]:
-			t.add_child(Look.paragraph(l, 16, Look.INK))
-	var b := Look.button("KEEP EXPLORING", "rocket", true)
+	v.add_child(Look.label("Thank you for coming all this way", "semi", 30))
+	v.add_child(Look.paragraph("%d of %d worlds landed on     %d of %d codex entries     %d min in the suit" % [game.state.landed.size(), Db.landings().size(), game.state.codex.size(), Db.table("codex").size(), int(game.state.play_time / 60.0)], 17))
+	v.add_child(TitleScreen.credits_list())
+	var b := Look.button("Keep exploring", "", true)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.pressed.connect(func() -> void:
 		hud.fade(1.0, 0.01, Color.WHITE)
 		finished.emit())

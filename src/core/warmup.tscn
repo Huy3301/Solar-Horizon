@@ -33,6 +33,7 @@
 [ext_resource type="Shader" path="res://shaders/warp.gdshader" id="warp"]
 [ext_resource type="Shader" path="res://shaders/ending.gdshader" id="ending"]
 [ext_resource type="Shader" path="res://shaders/menu_bg.gdshader" id="menu_bg"]
+[ext_resource type="Shader" path="res://shaders/blur.gdshader" id="blur"]
 [ext_resource type="Shader" path="res://shaders/planet_icon.gdshader" id="planet_icon"]
 [ext_resource type="Shader" path="res://shaders/vignette.gdshader" id="vignette"]
 
@@ -130,6 +131,9 @@ shader = ExtResource("ending")
 
 [sub_resource type="ShaderMaterial" id="m_menu_bg"]
 shader = ExtResource("menu_bg")
+
+[sub_resource type="ShaderMaterial" id="m_blur"]
+shader = ExtResource("blur")
 
 [sub_resource type="ShaderMaterial" id="m_planet_icon"]
 shader = ExtResource("planet_icon")
@@ -291,4 +295,10 @@ offset_bottom = 16.0
 material = SubResource("m_sun_map")
 offset_left = 64.0
 offset_right = 80.0
+offset_bottom = 16.0
+
+[node name="blur" type="ColorRect" parent="Screen"]
+material = SubResource("m_blur")
+offset_left = 80.0
+offset_right = 96.0
 offset_bottom = 16.0

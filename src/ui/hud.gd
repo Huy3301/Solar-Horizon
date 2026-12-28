@@ -12,18 +12,23 @@ var marks: MarkerLayer
 var tablet: Tablet
 var title: TitleScreen
 var root: Control
+var _live: Control                    # everything that lies on the live picture
 
-var _card: PanelContainer
-var _ch: Label
+const COLUMN := 330.0                 ## width of what there is to read, at the left edge
+
+var _card: HBoxContainer              # what to do
+var _gem: Control
 var _goal: Label
 var _sub: Label
 var _hint_t := 0.0
 var _card_x := 0.0
+var _news := 0.0                      # a new goal lights up
 var _step_shown := ""
-var _comms: PanelContainer
+var _comms: HBoxContainer             # what is said
+var _bar: ColorRect
 var _who: Label
-var _role: Label
 var _line: Label
+var _veil: TextureRect                # a soft shade behind both of them
 var _line_t := 0.0
 var _line_len := 0.0
 var _chars := 0.0
@@ -42,9 +47,10 @@ var _fade_to := 0.0
 var _fade_t := 1.0
 var _fade_len := 1.0
 var _medal: Control
-var _m := Vector4(22, 16, 22, 16)
+var _m := Vector4(24, 18, 24, 18)
 var _ending: Ending
 var _show := 0.0
+var _scrims: Array[TextureRect] = []
 
 func _ready() -> void:
 	layer = 10
@@ -66,23 +72,42 @@ func _ready() -> void:
 	_hurt.material = _hurt_mat
 	_hurt.visible = false
 	root.add_child(_hurt)
+	_live = Control.new()
+	_live.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_live.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_live)
+	for up: bool in [true, false]:         # a breath of shade along the edges, or white writing drowns in a bright sky
+		var t := TextureRect.new()
+		t.texture = Look.shape("scrim")
+		t.flip_v = not up
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_SCALE
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		t.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE if up else Control.PRESET_BOTTOM_WIDE)
+		if up:
+			t.offset_bottom = 120.0
+		else:
+			t.offset_top = -130.0
+		t.modulate.a = 0.0
+		_live.add_child(t)
+		_scrims.append(t)
 	marks = MarkerLayer.new()
 	marks.game = game
-	root.add_child(marks)
+	_live.add_child(marks)
 	_status = StatusLayer.new()
 	_status.game = game
-	root.add_child(_status)
+	_live.add_child(_status)
 	_build_card()
 	_build_comms()
 	_toasts = VBoxContainer.new()
 	_toasts.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_toasts.add_theme_constant_override("separation", 8)
 	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_toasts)
+	_live.add_child(_toasts)
 	touch = TouchLayer.new()
 	touch.game = game
 	touch.menu_pressed = open
-	root.add_child(touch)
+	_live.add_child(touch)
 	tablet = Tablet.new()
 	tablet.game = game
 	tablet.hud = self
@@ -120,57 +145,64 @@ func refresh_layout() -> void:
 # ---------------------------------------------------------------- pieces
 
 func _build_card() -> void:
-	_card = PanelContainer.new()
-	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := Look.box(Look.GLASS, 10, Color.TRANSPARENT, 1, Vector2(16, 9))
-	sb.border_color = Look.ORANGE
-	sb.border_width_left = 4
-	_card.add_theme_stylebox_override("panel", sb)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 0)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_veil = TextureRect.new()
+	_veil.texture = Look.shape("shade")
+	_veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_veil.stretch_mode = TextureRect.STRETCH_SCALE
+	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_live.add_child(_veil)
+	_card = Look.row(11)
+	_gem = Control.new()
+	_gem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_gem.custom_minimum_size = Vector2(16, 26)
+	_gem.draw.connect(func() -> void:
+		var c := Vector2(8.0, 14.0)
+		var q := PackedVector2Array([c + Vector2(0, -7), c + Vector2(7, 0), c + Vector2(0, 7), c + Vector2(-7, 0)])
+		if _news > 0.0:
+			Look.disc(_gem, "halo", c, 7.0 + 26.0 * (1.0 - _news), Color(Look.ORANGE, _news))
+		_gem.draw_colored_polygon(q, Look.ORANGE)
+		q.append(q[0])
+		_gem.draw_polyline(q, Look.ORANGE, 1.2, true))
+	_card.add_child(_gem)
+	var v := Look.column(1)
 	_card.add_child(v)
-	_ch = Look.eyebrow("", Look.ORANGE, 13)
-	v.add_child(_ch)
-	_goal = Look.label("", "text_s", 21)
+	_goal = Look.soften(Look.label("", "semi", 20))
+	_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_goal.custom_minimum_size = Vector2(COLUMN - 27.0, 0)
 	v.add_child(_goal)
-	_sub = Look.label("", "text_m", 16, Look.DIM)
+	_sub = Look.soften(Look.label("", "medium", 16, Look.DIM))
 	_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_sub.custom_minimum_size = Vector2(290, 0)
+	_sub.custom_minimum_size = Vector2(COLUMN - 27.0, 0)
 	v.add_child(_sub)
-	root.add_child(_card)
+	_live.add_child(_card)
 
 func _build_comms() -> void:
-	_comms = PanelContainer.new()
-	_comms.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_comms.add_theme_stylebox_override("panel", Look.box(Color(Look.GLASS, 0.72), 12, Color.TRANSPARENT, 1, Vector2(18, 10)))
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 1)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_comms = Look.row(13)
+	_bar = ColorRect.new()
+	_bar.custom_minimum_size = Vector2(2.5, 0)
+	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_comms.add_child(Look.gap(0))
+	_comms.add_child(_bar)
+	var v := Look.column(1)
 	_comms.add_child(v)
-	var h := HBoxContainer.new()
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_theme_constant_override("separation", 9)
-	v.add_child(h)
-	_who = Look.eyebrow("", Look.CYAN, 14)
-	h.add_child(_who)
-	_role = Look.label("", "text", 14, Look.FAINT)
-	h.add_child(_role)
-	_line = Look.label("", "text_m", 19)
+	_who = Look.soften(Look.label("", "semi", 15))
+	v.add_child(_who)
+	_line = Look.soften(Look.label("", "medium", 18))
 	_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_line.custom_minimum_size = Vector2(500, 0)
+	_line.custom_minimum_size = Vector2(COLUMN - 20.0, 0)
 	v.add_child(_line)
 	_comms.visible = false
-	root.add_child(_comms)
+	_live.add_child(_comms)
 
 # ---------------------------------------------------------------- events
 
 func _on_said(who: String, text: String) -> void:
 	var v: Array = Db.table("story")["voices"][who]
 	_voice = who
-	_who.text = (v[0] as String).to_upper()
-	_who.add_theme_color_override("font_color", Look.ORANGE if who == "h" else Look.CYAN)
-	_role.text = v[1]
+	_who.text = v[0]
+	var c := Look.ORANGE.lerp(Look.INK, 0.25) if who == "h" else Look.CYAN
+	_who.add_theme_color_override("font_color", c)
+	_bar.color = c
 	_line.text = text
 	_line.visible_characters = 0
 	_chars = 0.0
@@ -187,25 +219,22 @@ func toast(kind: String, head: String, text: String) -> void:
 		var old := _toasts.get_child(0)
 		_toasts.remove_child(old)
 		old.queue_free()
-	var col: Color = {"codex": Look.CYAN, "upgrade": Look.ORANGE, "shard": Look.CYAN, "warn": Look.RED}.get(kind, Look.DIM)
+	var col: Color = {"codex": Look.CYAN, "upgrade": Look.ORANGE, "shard": Look.CYAN, "warn": Look.RED}.get(kind, Look.INK)
 	var ic: String = {"codex": "book-2", "upgrade": "tools", "shard": "diamond", "warn": "alert-triangle"}.get(kind, "info-circle")
 	var p := PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.size_flags_horizontal = Control.SIZE_SHRINK_END
-	p.add_theme_stylebox_override("panel", Look.box(Color(Look.GLASS, 0.78), 12, Color.TRANSPARENT, 1, Vector2(14, 8)))
-	var h := HBoxContainer.new()
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_theme_constant_override("separation", 11)
+	p.add_theme_stylebox_override("panel", Look.box(Look.GLASS, 24, Color.TRANSPARENT, 1, Vector2(16, 7)))
+	var h := Look.row(11)
 	p.add_child(h)
-	h.add_child(Look.image(ic, 25, col))
-	var v := VBoxContainer.new()
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(Look.image(ic, 24, col))
+	var v := Look.column(-2)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", -2)
 	h.add_child(v)
-	v.add_child(Look.label(head, "text_s", 17))
+	v.add_child(Look.label(head, "semi", 16))
 	if text != "":
 		v.add_child(Look.label(text, "text", 14, Look.DIM))
+	h.add_child(Look.gap(0))
 	_toasts.add_child(p)
 	p.modulate.a = 0.0
 	var tw := p.create_tween()
@@ -220,49 +249,45 @@ func _on_objective() -> void:
 		return
 	if _step_shown != s["id"]:
 		_step_shown = s["id"]
-		_card_x = -40.0
+		_card_x = -30.0
 		_card.modulate.a = 0.0
 		_hint_t = 14.0
+		_news = 1.0
 
 func _on_medal(place: int, seconds: float, best: bool) -> void:
 	if _medal:
 		_medal.queue_free()
 	var col: Color = [Look.GOLD, Color(0.82, 0.88, 0.94), Color(0.90, 0.58, 0.36), Look.DIM][place]
-	var v := VBoxContainer.new()
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var v := Look.column(-2)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", -4)
-	var im := Look.image("trophy", 58, col)
+	var im := Look.image("trophy", 54, col)
 	im.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(im)
-	var a := Look.label(["GOLD", "SILVER", "BRONZE", "FINISHED"][place], "bold", 46, col)
+	var a := Look.soften(Look.label(["Gold", "Silver", "Bronze", "Finished"][place], "semi", 38))
 	a.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(a)
-	var b := Look.label(Look.time_text(seconds) + ("   NEW BEST" if best else ""), "semi", 24)
+	var b := Look.soften(Look.label(Look.time_text(seconds) + ("  new best" if best else ""), "num", 20, Look.DIM))
 	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(b)
-	var card := Look.panel(Look.GLASS, 18, Vector2(26, 12))
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(v)
-	root.add_child(card)
-	root.move_child(card, touch.get_index())
-	var want := Vector2(maxf(card.get_combined_minimum_size().x, 300.0), card.get_combined_minimum_size().y)
-	card.size = want
-	card.position = Vector2((root.size.x - want.x) * 0.5, _m.y + 58.0)
-	card.pivot_offset = want * 0.5
-	card.scale = Vector2(0.6, 0.6)
-	card.modulate.a = 0.0
-	_medal = card
-	var tw := card.create_tween()
+	_live.add_child(v)
+	_live.move_child(v, touch.get_index())
+	var want := v.get_combined_minimum_size()
+	v.size = want
+	v.position = Vector2((root.size.x - want.x) * 0.5, _m.y + 58.0)
+	v.pivot_offset = want * 0.5
+	v.scale = Vector2(0.7, 0.7)
+	v.modulate.a = 0.0
+	_medal = v
+	var tw := v.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(card, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(card, "modulate:a", 1.0, 0.25)
+	tw.tween_property(v, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(v, "modulate:a", 1.0, 0.25)
 	tw.chain().tween_interval(3.0)
-	tw.chain().tween_property(card, "modulate:a", 0.0, 0.5)
+	tw.chain().tween_property(v, "modulate:a", 0.0, 0.5)
 	tw.chain().tween_callback(func() -> void:
-		if _medal == card:
+		if _medal == v:
 			_medal = null
-		card.queue_free())
+		v.queue_free())
 
 func fade(to: float, seconds: float, color: Color) -> void:
 	var a := _fade.color.a
@@ -325,6 +350,7 @@ func tick(dt: float) -> void:
 	var play := game.playing and not title.visible and not tablet.visible and _ending == null
 	touch.active = play
 	_show = move_toward(_show, 1.0 if play else 0.0, dt * 4.0)
+	_live.visible = not tablet.visible or tablet.closing      # gone at once: the menu takes a picture of what is behind it
 	touch.opacity = _show
 	marks.opacity = _show
 	marks.covered = [_card, _comms, _medal]
@@ -335,7 +361,9 @@ func tick(dt: float) -> void:
 	_status.tick(dt)
 	_tick_card(dt)
 	_tick_comms(dt)
-	_toasts.position = Vector2(root.size.x - _m.z - 340.0, _m.y + 66.0)
+	for t in _scrims:
+		t.modulate.a = _show * 0.42
+	_toasts.position = Vector2(root.size.x - _m.z - 340.0, _m.y + 64.0 * clampf(Settings.ui_scale, 0.8, 1.3))
 	_toasts.size = Vector2(340, 10)
 	_toasts.modulate.a = 1.0 if not title.visible else 0.0
 	_tick_hurt(dt)
@@ -357,21 +385,24 @@ func _tick_card(dt: float) -> void:
 	if not idle and _step_shown != s["id"]:
 		_on_objective()
 	var k := 1.0 - exp(-dt * 7.0)
-	_card_x = lerpf(_card_x, 0.0 if not idle else -30.0, k)
+	_card_x = lerpf(_card_x, 0.0 if not idle else -20.0, k)
 	_card.modulate.a = lerpf(_card.modulate.a, _show if not idle else 0.0, k)
 	_card.visible = _card.modulate.a > 0.01
-	_card.position = Vector2(_m.x + _card_x, _m.y)
+	_card.position = Vector2(_m.x + _card_x, _m.y - 2.0)
+	if _news > 0.0:
+		_news = maxf(_news - dt * 1.1, 0.0)
+		_gem.queue_redraw()
 	if idle:
 		return
 	_hint_t -= dt
-	var ch: Array = Db.table("story")["chapters"]
-	_ch.text = "%s  %s" % [Look.roman(int(s["ch"])), (ch[int(s["ch"])] as String).to_upper()]
 	var goal: String = s["goal"]
 	var hint: String = s["hint"]
 	var away: bool = s.has("body") and s["kind"] != "travel" and game.way_back() != ""
 	if away:
 		goal = "Return to " + game.course_name(game.way_back())
-		hint = "Tap DRIVE to go there." if game.can_drive() else "Take off, then tap DRIVE."
+		hint = "Tap Drive to go there." if game.can_drive() else "Take off, then tap Drive."
+	if game.run and game.run.timed and game.run.running:
+		goal = "Survey run"
 	if _goal.text != goal:
 		_goal.text = goal
 	var pr := game.story.progress_text() if not away else ""
@@ -379,7 +410,6 @@ func _tick_card(dt: float) -> void:
 	if s["kind"] == "craft" and pr != "" and game.state.can_afford(Db.upgrade(s["upgrade"])["tiers"][int(s["tier"])]["cost"]):
 		t = "Ready to build. Open the workshop."
 	if game.run and game.run.timed and game.run.running:
-		_goal.text = "Survey run"
 		t = "Ring %d of %d     %s" % [game.run.next + 1, game.run.points.size(), Look.time_text(game.run.clock)]
 	if _sub.text != t:
 		_sub.text = t
@@ -387,6 +417,7 @@ func _tick_card(dt: float) -> void:
 	_card.reset_size()
 
 func _tick_comms(dt: float) -> void:
+	_shade_words()
 	if not _comms.visible:
 		return
 	_line_t += dt
@@ -402,14 +433,22 @@ func _tick_comms(dt: float) -> void:
 	_comms.modulate.a = move_toward(_comms.modulate.a, 0.0 if out else _show, dt * (3.0 if out else 6.0))
 	if out and _comms.modulate.a <= 0.0:
 		_comms.visible = false
-	var w := minf(540.0, root.size.x * 0.46)
-	_line.custom_minimum_size.x = w - 36.0
 	_comms.reset_size()
-	var x := (root.size.x - _comms.size.x) * 0.5
-	var y := _m.y + 52.0
-	if _card.visible and x < _card.position.x + _card.size.x + 14.0:
-		y = maxf(y, _card.position.y + _card.size.y + 10.0)
-	_comms.position = Vector2(x, y)
+	_comms.position = Vector2(_m.x - 9.0, _card.position.y + (_card.size.y if _card.visible else 0.0) + 14.0)
+
+## The darker spot behind the words grows and fades with them.
+func _shade_words() -> void:
+	var a := 0.0
+	var r := Rect2(_m.x, _m.y, 10, 10)
+	for c: Control in [_card, _comms]:
+		if c.visible:
+			a = maxf(a, c.modulate.a)
+			r = r.merge(Rect2(c.position, c.size))
+	_veil.visible = a > 0.01
+	_veil.modulate.a = a * 0.46
+	r = r.grow_individual(r.size.x * 0.42 + 40.0, r.size.y * 0.5 + 60.0, r.size.x * 0.30, r.size.y * 0.55 + 20.0)
+	_veil.position = r.position
+	_veil.size = r.size
 
 func _tick_cloud() -> void:
 	var w := game.world

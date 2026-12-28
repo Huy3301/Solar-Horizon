@@ -166,5 +166,5 @@ Or open `project.godot` in Godot 4.7.2 and press F5. Signing, CI and the asset s
 ## Credits
 
 Maps: NASA, USGS Astrogeology, NOAA, and [Solar System Scope](https://www.solarsystemscope.com/textures/) (CC BY 4.0).
-Scans: [Poly Haven](https://polyhaven.com) (CC0). Fonts: Saira Condensed and Barlow (OFL). Icons: Tabler (MIT).
+Scans: [Poly Haven](https://polyhaven.com) (CC0). Font: Figtree (OFL). Icons: Tabler (MIT).
 The full list is in [assets/LICENSES.md](assets/LICENSES.md), and in the game under CREDITS.

@@ -40,6 +40,8 @@ for f in sorted(glob.glob('assets/planets/*/*')):
         write(f, 'cubemap_texture', CUBE, compress__high_quality='true' if b.startswith('normal') else 'false')
 for f in sorted(glob.glob('assets/sky/*.jpg')):
     write(f, 'cubemap_texture', CUBE, compress__high_quality='true')
+for f in sorted(glob.glob('assets/sky/*.png')):
+    write(f, 'texture', TEX2D, compress__high_quality='true')
 for f in sorted(glob.glob('assets/tiles/*_h.webp')):
     write(f, 'image', {})
 for f in sorted(glob.glob('assets/tiles/*.png')):

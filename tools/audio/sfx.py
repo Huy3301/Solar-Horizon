@@ -79,7 +79,7 @@ def blip_h():
 @sfx()
 def objective():
     y = mixdown(secs(1.5), (0, bell(74, 1.4, .8, GLASS, 0.9), 1), (0.13, bell(81, 1.3, .8, GLASS, 1.1), .9))
-    return peak(room(y, 1.4, .35), 0.55)
+    return peak(room(y, 1.4, .35), 0.40)
 
 @sfx()
 def discover():
@@ -103,7 +103,7 @@ def medal():
 def warning():
     n = secs(0.16); t = tt(n)
     b = (np.sin(2 * np.pi * 880 * t) + .4 * np.sin(2 * np.pi * 1760 * t) + .25 * np.sin(2 * np.pi * 1318 * t)) * adsr(n, .006, 0, 1, .04)
-    return peak(room(mixdown(secs(.7), (0, b, 1), (.24, b, 1)), .5, .15), 0.5)
+    return peak(room(mixdown(secs(.7), (0, b, 1), (.24, b, 1)), .5, .15), 0.32)
 
 @sfx()
 def fail():
@@ -270,7 +270,7 @@ def gear():
 @sfx()
 def impact():
     y = mixdown(secs(1.4), (0, thump(1.0, 130, 32, .22, 2, 1.0, 60, 2200), 1.4), (0, metal(1.1, 170, 3, .35, 18), .9), (0, hiss(.5, 700, 7000, 4, .001, .45), .5))
-    return peak(np.tanh(peak(room(y, 1.0, .25), 1.7)), 0.85)
+    return peak(np.tanh(peak(room(y, 1.0, .25), 1.7)), 0.66)
 
 @sfx()
 def drive_on():
@@ -296,7 +296,7 @@ def ring():
 @sfx(4)
 def node():
     y = mixdown(secs(2.4), (0, bell(62, 2.2, .8, ((1, 1, 1), (1.003, .5, 1), (2, .5, .7), (3, .22, .5), (4.02, .12, .3), (6.1, .05, .2)), 1.1, .004), 1), (0, bell(74, 1.4, .5, GLASS, .5), .4))
-    return peak(room(y, 2.2, .4), 0.6)
+    return peak(room(y, 2.2, .4), 0.5)
 
 @sfx()
 def relay_start():
@@ -387,10 +387,10 @@ def rumble():
 @sfx(3, True)
 def hum_ice():
     n = secs(14.0); t = tt(n); rng = np.random.default_rng(12)
-    y = pad([(40, 1), (52, .4), (59, .22)], n, 8, .6, 181, None, 900) * (.7 + .3 * np.sin(2 * np.pi * t / 14))[:, None]
+    y = pad([(40, .7), (52, .6), (59, .5), (71, .22), (78, .12)], n, 8, .6, 181, None, 2200) * (.7 + .3 * np.sin(2 * np.pi * t / 14))[:, None]
     for i in range(8):                                          # the ice talking, kilometres below
         m = secs(1.4); u = tt(m); f = rng.uniform(160, 520)
-        x = sweep(f * (1 + rng.uniform(1.0, 2.5) * np.exp(-u * 22))) * np.exp(-u / .22) * rng.uniform(.15, .55)
+        x = sweep(f * (1 + rng.uniform(1.0, 2.5) * np.exp(-u * 22))) * np.exp(-u / .22) * rng.uniform(.3, 1.0)
         k = (secs(rng.random() * 14) + np.arange(m)) % n
         y[k] += x[:, None] * np.array([rng.uniform(.3, 1), rng.uniform(.3, 1)])
     y = y + wet(y, ir(4.0, 7, .5), True) * .25

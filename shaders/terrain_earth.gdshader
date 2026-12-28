@@ -7,7 +7,9 @@ render_mode skip_vertex_transform, ambient_light_disabled, cull_back;
 
 uniform samplerCube tex_clouds : filter_linear_mipmap, hint_default_black;
 uniform samplerCube tex_night : filter_linear_mipmap, hint_default_black;
-uniform float cloud_alt = 2000.0;
+uniform float cloud_alt = 1050.0;
+uniform sampler2D tex_shadow : filter_linear, repeat_disable, hint_default_white;   // shadows of the nearby cumulus
+uniform vec4 shadow_at = vec4(0.0);                   // centre xz, 1 / size, weight
 global uniform float sh_time;
 
 vec2 wave_slope(vec2 p, float dist) {
@@ -37,6 +39,11 @@ void fragment() {
 	float mus = dot(d, sdir);
 	float cl = texture(tex_clouds, normalize(d * body_radius + sdir * (cloud_alt / max(mus, 0.12)))).r;
 	float shade = 1.0 - 0.72 * smoothstep(0.12, 0.75, cl);
+	vec2 suv = (v_plane - shadow_at.xy) * shadow_at.z;
+	float near_k = shadow_at.w * (1.0 - smoothstep(0.34, 0.48, max(abs(suv.x), abs(suv.y))));
+	if (near_k > 0.0) {
+		shade = mix(shade, texture(tex_shadow, suv + 0.5).r, near_k);
+	}
 
 	vec3 al = vec3(0.0), nw = up;
 	float ro = 1.0, ao = 1.0;
@@ -50,6 +57,14 @@ void fragment() {
 			* smoothstep(60.0, 260.0, dist) * (1.0 - v_misc.w);
 		al *= mix(vec3(1.0), vec3(0.42, 0.52, 0.40), trees * 0.8);
 		float flatness = dot(nw, up);
+		// up close the satellite's flat olive becomes sun-bleached grass with greener hollows
+		float veg = smoothstep(0.05, 0.45, (macro.g - macro.b) / max(lum, 0.01)) * (1.0 - smoothstep(0.13, 0.26, lum)) * (1.0 - smoothstep(700.0, 4200.0, dist));
+		if (veg > 0.004) {
+			float straw = smoothstep(0.30, 0.66, pat.y * 0.45 + pat.z * 0.25 + pat.w * 0.30);
+			vec3 turf = mix(vec3(0.088, 0.122, 0.040), vec3(0.270, 0.205, 0.098), straw);
+			float grain = clamp(dot(al, vec3(0.3, 0.6, 0.1)) / max(lum, 0.004), 0.25, 2.2);
+			al = mix(al, turf * grain, veg * 0.85 * smoothstep(0.55, 0.8, flatness));
+		}
 		// wet, pale beach
 		float beach = (1.0 - smoothstep(1.2, 4.5, h)) * smoothstep(0.80, 0.95, flatness) * (1.0 - smoothstep(0.35, 0.6, lum)) * (1.0 - smoothstep(4000.0, 9000.0, dist));
 		al = mix(al, vec3(0.36, 0.29, 0.19) * mix(0.55, 1.0, smoothstep(0.1, 1.6, h)), beach);

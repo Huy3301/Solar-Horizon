@@ -1,0 +1,263 @@
+extends Node
+## Plays the opening through real touch events only, exactly as a phone delivers them, and checks
+## what happened. Runs on the desktop (touchtest.tscn) or as an autoload inside a test APK.
+## Args after "--": out=<folder for screenshots>, part=1 (on foot, menus) or part=2 (ship, saving), noshots
+
+var main: Node
+var game: Game
+var hud: Hud
+var out := ""
+var fails := 0
+var passed := 0
+var slow := false
+var part := 0
+var shots := true
+var _t0 := 0
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("out="):
+			out = a.substr(4)
+		if a.begins_with("part="):
+			part = int(a.substr(5))
+		if a == "noshots":
+			shots = false
+	if out == "":
+		out = "user://"
+	_t0 = Time.get_ticks_msec()
+	say("start on %s, %s, screen %s" % [OS.get_name(), RenderingServer.get_video_adapter_name(), DisplayServer.window_get_size()])
+	get_viewport().disable_3d = true          # software renderers: only draw the world for screenshots
+	_run.call_deferred()
+
+func say(s: String) -> void:
+	print("TOUCH %6.1f  %s" % [(Time.get_ticks_msec() - _t0) / 1000.0, s])
+
+func check(what: String, ok: bool, more := "") -> void:
+	if ok:
+		passed += 1
+	else:
+		fails += 1
+	say("%s  %s %s" % ["ok  " if ok else "FAIL", what, more])
+
+# ---------------------------------------------------------------- fingers
+
+func _px(p: Vector2) -> Vector2:
+	return get_tree().root.get_final_transform() * p
+
+func touch(finger: int, p: Vector2, down: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = finger
+	e.position = _px(p)
+	e.pressed = down
+	Input.parse_input_event(e)
+
+func slide(finger: int, a: Vector2, b: Vector2, frames: int) -> void:
+	for i in frames:
+		var e := InputEventScreenDrag.new()
+		e.index = finger
+		e.position = _px(a.lerp(b, float(i + 1) / frames))
+		e.relative = _px(b) / frames - _px(a) / frames
+		e.screen_relative = e.relative
+		Input.parse_input_event(e)
+		await frame(1)
+
+func frame(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+func seconds(t: float) -> void:
+	await frame(ceili(t / 0.05) if slow or OS.has_feature("mobile") else ceili(t * 60.0))
+
+func tap(p: Vector2) -> void:
+	touch(0, p, true)
+	await frame(3)
+	touch(0, p, false)
+	await frame(3)
+
+func tap_pad(id: String) -> bool:
+	var p: TouchLayer.Pad = hud.touch.pads[id]
+	if not p.shown:
+		check("pad " + id + " is on screen", false)
+		return false
+	await tap(p.c)
+	return true
+
+func find_button(root: Node, text: String) -> Button:
+	for b: Button in root.find_children("*", "Button", true, false):
+		if b.is_visible_in_tree() and (b.text.to_upper().contains(text) or str(b.get_meta("id", "")).to_upper() == text):
+			return b
+	for l: Label in root.find_children("*", "Label", true, false):
+		if l.is_visible_in_tree() and l.text.to_upper().contains(text):
+			var n: Node = l
+			while n and not n is Button:
+				n = n.get_parent()
+			if n is Button:
+				return n
+	return null
+
+func tap_button(root: Node, text: String) -> bool:
+	var b := find_button(root, text)
+	if b == null:
+		check("button '%s' exists" % text, false)
+		return false
+	await tap(b.get_global_rect().get_center())
+	return true
+
+func until(cond: Callable, limit: float) -> bool:
+	var n := ceili(limit / 0.05) if slow or OS.has_feature("mobile") else ceili(limit * 60.0)
+	for i in n:
+		if cond.call():
+			return true
+		await get_tree().process_frame
+	return cond.call()
+
+func shot(n: String, world := true) -> void:
+	if not shots:
+		return
+	get_viewport().disable_3d = not world
+	await frame(2)
+	await RenderingServer.frame_post_draw
+	var im := get_viewport().get_texture().get_image()
+	if im:
+		im.save_png(out.path_join("touch_%s.png" % n))
+	say("shot " + n)
+	get_viewport().disable_3d = true
+
+# ---------------------------------------------------------------- the test
+
+func _run() -> void:
+	main = get_node_or_null("/root/Main")
+	if main == null:
+		main = (load("res://src/main.tscn") as PackedScene).instantiate()
+		main.name = "Main"
+		get_tree().root.add_child(main)
+	await until(func() -> bool: return main.get("hud") != null, 60.0)
+	game = main.get("game")
+	hud = main.get("hud")
+	await until(func() -> bool: return not (main.get("_cover") as Control).visible, 30.0)
+	check("title is showing", hud.title.visible)
+	say("frame %.0f ms" % (1000.0 / maxf(Engine.get_frames_per_second(), 0.01)))
+	await shot("title")
+	if not await tap_button(hud.title, "NEW"):
+		return finish()
+	await seconds(1.0)
+	var sure := find_button(hud, "START OVER")       # only when a save exists
+	if sure:
+		await tap(sure.get_global_rect().get_center())
+	check("new journey starts", await until(func() -> bool: return game.playing and not hud.title.visible, 20.0))
+	check("controls unlock", await until(func() -> bool: return game.locked <= 0.0 and hud.touch.pads["jump"].shown, 30.0))
+	await shot("spawn")
+	var s := hud.touch.size
+	if part != 2:
+		await _foot(s)
+	if part != 1:
+		await _ship(s)
+	finish()
+
+func _foot(s: Vector2) -> void:
+	# ---- walk with the left thumb while the right one looks around
+	var p0 := game.hero.position
+	var stick := Vector2(150, s.y - 130)
+	touch(0, stick, true)
+	await slide(0, stick, stick + Vector2(0, -60), 6)
+	var aim := game.cam.aim
+	touch(1, Vector2(s.x * 0.62, s.y * 0.45), true)
+	await slide(1, Vector2(s.x * 0.62, s.y * 0.45), Vector2(s.x * 0.52, s.y * 0.45), 12)
+	touch(1, Vector2(s.x * 0.52, s.y * 0.45), false)
+	check("right thumb turns the view", aim.angle_to(game.cam.aim) > 0.15, "%.0f deg" % rad_to_deg(aim.angle_to(game.cam.aim)))
+	await seconds(2.5)
+	check("left thumb walks", game.hero.position.distance_to(p0) > 5.0, "%.1f m" % game.hero.position.distance_to(p0))
+	# ---- jump while walking: three fingers
+	var h0 := game.world.altitude(game.hero.position)
+	var jump: Vector2 = hud.touch.pads["jump"].c
+	touch(2, jump, true)
+	await seconds(1.5)
+	check("holding JUMP flies the jetpack", game.world.altitude(game.hero.position) > h0 + 2.0, "%.1f m up" % (game.world.altitude(game.hero.position) - h0))
+	touch(2, jump, false)
+	touch(0, stick + Vector2(0, -60), false)
+	await until(func() -> bool: return game.hero.grounded, 12.0)
+	check("lands again", game.hero.grounded)
+	var rest := game.hero.position
+	await seconds(1.0)
+	check("lifting the thumb stops", game.hero.position.distance_to(rest) < 2.5, "%.1f m" % game.hero.position.distance_to(rest))
+	await until(func() -> bool: return hud.touch.pads["scan"].shown, 10.0)
+	await tap_pad("scan")
+	check("SCAN pulses", game.scanner._cool > 0.0)
+	await seconds(0.8)
+	await shot("scan")
+	# ---- map and pause
+	await tap_pad("map")
+	check("MAP opens", hud.tablet.visible)
+	await seconds(0.6)
+	await shot("map", false)
+	check("game is paused behind it", hud.paused())
+	hud.back()
+	await seconds(0.6)
+	check("back closes it", not hud.tablet.visible)
+	await tap_pad("menu")
+	check("PAUSE opens", hud.tablet.visible)
+	for t: String in ["WORKSHOP", "CODEX", "SETTINGS", "MISSION"]:
+		if await tap_button(hud.tablet, t):
+			await seconds(0.4)
+			await shot("tab_" + t.to_lower(), false)
+	hud.back()
+	await seconds(0.6)
+
+func _ship(s: Vector2) -> void:
+	var stick := Vector2(150, s.y - 130)
+	game.hero.place(game.ship.position + game.ship.basis.x * 6.5, -game.ship.basis.x)
+	await seconds(0.5)
+	check("BOARD is offered", hud.touch.pads["go"].shown and hud.touch.pads["go"].text == "BOARD", hud.touch.pads["go"].text)
+	await tap_pad("go")
+	check("boards", await until(func() -> bool: return not game.on_foot and game.locked <= 0.0, 10.0))
+	await seconds(0.5)
+	await shot("cockpit")
+	await tap_pad("land")
+	check("takes off", await until(func() -> bool: return game.ship.phase == Ship.Phase.FLY, 15.0))
+	var lever := hud.touch.lever_rect()
+	var a := lever.get_center()
+	touch(0, a, true)
+	await slide(0, a, Vector2(a.x, lever.position.y + 10.0), 6)
+	touch(0, Vector2(a.x, lever.position.y + 10.0), false)
+	await seconds(3.0)
+	check("speed lever works", game.ship.throttle > 0.7 and game.ship.speed > 60.0, "throttle %.2f, %.0f m/s" % [game.ship.throttle, game.ship.speed])
+	var up0 := game.ship.altitude
+	touch(0, stick, true)
+	await slide(0, stick, stick + Vector2(0, -55), 6)
+	touch(1, hud.touch.pads["boost"].c, true)
+	await seconds(3.0)
+	await shot("flight")
+	touch(1, hud.touch.pads["boost"].c, false)
+	touch(0, stick + Vector2(0, -55), false)
+	check("stick and BOOST climb", game.ship.altitude > up0 + 150.0, "%.0f m" % (game.ship.altitude - up0))
+	await seconds(1.0)
+	if hud.touch.pads["land"].shown:
+		await tap_pad("land")
+		check("LAND lands by itself", await until(func() -> bool: return game.ship.phase == Ship.Phase.LANDED, 90.0), str(Ship.Phase.keys()[game.ship.phase]))
+	else:
+		say("too high for LAND, skipped")
+	await shot("landed")
+	# ---- the phone interrupts: save, title, continue
+	var before := game.player_position()
+	main.notification(NOTIFICATION_APPLICATION_PAUSED)
+	main.notification(NOTIFICATION_APPLICATION_RESUMED)
+	check("leaving the app saves", GameState.read() != null)
+	var where := game.world.dir_at(before)
+	await tap_pad("menu")
+	await seconds(0.3)
+	if await tap_button(hud.tablet, "TITLE"):
+		check("back at the title", await until(func() -> bool: return hud.title.visible and not game.playing, 15.0))
+		await seconds(1.5)
+		await tap_button(hud.title, "CONTINUE")
+		check("continue loads the save", await until(func() -> bool: return game.playing and game.locked <= 0.0, 20.0))
+		var now := game.world.dir_at(game.player_position())
+		var off := Vector3(now[0] - where[0], now[1] - where[1], now[2] - where[2]).length() * game.world.ref.radius
+		check("and puts you back where you were", off < 60.0, "%.0f m off" % off)
+		await seconds(1.0)
+		await shot("continued")
+
+func finish() -> void:
+	say("DONE  %d passed, %d failed" % [passed, fails])
+	if not OS.has_feature("mobile"):
+		get_tree().quit(1 if fails else 0)

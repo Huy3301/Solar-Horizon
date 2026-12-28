@@ -234,10 +234,7 @@ func begin(resume: bool) -> void:
 func player_position() -> Vector3:
 	return hero.position if on_foot else ship.position
 
-func _process(delta: float) -> void:
-	var dt := minf(delta, 0.05)
-	step(dt)
-
+## Whoever owns the game calls this once per frame (there is no _process on purpose).
 func step(dt: float) -> void:
 	if world.ref == null:
 		return

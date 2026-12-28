@@ -82,6 +82,7 @@ func _ready() -> void:
 	body_node.add_child(model)
 	_mat = ShaderMaterial.new()
 	_mat.shader = load("res://shaders/hero.gdshader")
+	_mat.set_shader_parameter("fill", 0.035)
 	for t: String in ["albedo", "orm", "normal"]:
 		_mat.set_shader_parameter("tex_" + t, load("res://assets/models/ship_%s.png" % t))
 	_glow = ShaderMaterial.new()
@@ -120,10 +121,12 @@ func _ready() -> void:
 
 func _flame(pos: Vector3, r: float, length: float, dir: Vector3) -> Array:
 	var mi := MeshInstance3D.new()
-	mi.mesh = _cone(r, length)
+	mi.mesh = tube(r, length)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/exhaust.gdshader")
 	m.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
+	m.set_shader_parameter("r0", r)
+	m.set_shader_parameter("len", length)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = pos
@@ -132,30 +135,23 @@ func _flame(pos: Vector3, r: float, length: float, dir: Vector3) -> Array:
 	body_node.add_child(mi)
 	return [mi, m]
 
-static func _cone(r: float, length: float) -> ArrayMesh:
+## A plain closed tube around a flame of the given nozzle radius; the shader draws the fire inside it.
+static func tube(r: float, length: float) -> ArrayMesh:
 	var v := PackedVector3Array()
-	var n := PackedVector3Array()
-	var uv := PackedVector2Array()
 	var idx := PackedInt32Array()
-	var rows := 10
-	var seg := 20
-	for j in rows + 1:
-		var t := float(j) / rows
-		var rr := r * (1.0 + 0.18 * sin(t * PI * 0.9)) * (1.0 - t * t * 0.86)
-		for i in seg + 1:
-			var a := TAU * i / seg
-			v.append(Vector3(cos(a) * rr, sin(a) * rr, t * length))
-			n.append(Vector3(cos(a), sin(a), 0.12).normalized())
-			uv.append(Vector2(float(i) / seg, t))
-	for j in rows:
+	var seg := 12
+	var rr := r * 2.3 / cos(PI / seg)
+	for z: float in [0.0, length * 2.0]:
 		for i in seg:
-			var a := j * (seg + 1) + i
-			idx.append_array([a, a + 1, a + seg + 2, a, a + seg + 2, a + seg + 1])
+			v.append(Vector3(cos(TAU * i / seg) * rr, sin(TAU * i / seg) * rr, z))
+	for i in seg:
+		var k := (i + 1) % seg
+		idx.append_array([i, seg + i, seg + k, i, seg + k, k])
+		if i > 1:
+			idx.append_array([0, i - 1, i, seg, seg + i, seg + i - 1])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_NORMAL] = n
-	arr[Mesh.ARRAY_TEX_UV] = uv
 	arr[Mesh.ARRAY_INDEX] = idx
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
@@ -189,7 +185,7 @@ func forward() -> Vector3:
 
 ## Sets the ship down at a spot, gear out, engines cold.
 func park(p: Vector3, heading: Vector3) -> void:
-	var up := world.surface_normal(p, 3.0).slerp(world.up_at(p), 0.35)
+	var up := world.surface_normal(p, 3.0).lerp(world.up_at(p), 0.35).normalized()
 	basis = Basis.looking_at((heading - up * heading.dot(up)).normalized(), up)
 	position = world.surface_point(p, lift) + up * GEAR_HEIGHT
 	phase = Phase.LANDED
@@ -252,7 +248,7 @@ func begin_landing(spot := Vector3.INF, heading := Vector3.ZERO) -> bool:
 	_land_from = transform
 	_land_t = 0.0
 	var up := world.up_at(p)
-	_land_up = world.surface_normal(p, 3.0).slerp(up, 0.35).normalized()
+	_land_up = world.surface_normal(p, 3.0).lerp(up, 0.35).normalized()
 	_land_pos = world.surface_point(p, lift) + _land_up * GEAR_HEIGHT
 	var f := heading if heading != Vector3.ZERO else forward()
 	f = (f - _land_up * f.dot(_land_up))
@@ -431,7 +427,7 @@ func _steer(dt: float, c: Controls, agility: float) -> void:
 	var slow := 1.0 - smoothstep(4.0, 45.0, speed)
 	var want := Vector3(steer.y * 1.05, -steer.x * lerpf(0.85, 1.25, slow), 0.0) * agility
 	_ang = _ang.lerp(want, 1.0 - exp(-5.0 * dt))
-	var yaw_axis := basis.y.slerp(up, low * 0.8).normalized() if basis.y.dot(up) > -0.95 else basis.y
+	var yaw_axis := basis.y.lerp(up, low * 0.8).normalized() if basis.y.dot(up) > -0.95 else basis.y
 	rotate_basis(yaw_axis, _ang.y * dt)
 	var pitch_now := asin(clampf(forward().dot(up), -1.0, 1.0))
 	var dp := _ang.x * dt

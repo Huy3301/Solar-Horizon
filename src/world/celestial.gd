@@ -109,7 +109,7 @@ func _star_mesh() -> ArrayMesh:
 	var count := f.size() / 5
 	var v := PackedVector3Array(); v.resize(count * 4)
 	var uv := PackedVector2Array(); uv.resize(count * 4)
-	var c := PackedColorArray(); c.resize(count * 4)
+	var c := PackedByteArray(); c.resize(count * 16)       # bytes, not Colors: smaller and quicker to upload
 	var idx := PackedInt32Array(); idx.resize(count * 6)
 	var corners := [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]
 	for i in count:
@@ -120,7 +120,7 @@ func _star_mesh() -> ArrayMesh:
 		for k in 4:
 			v[i * 4 + k] = d
 			uv[i * 4 + k] = corners[k]
-			c[i * 4 + k] = col
+			c.encode_u32((i * 4 + k) * 4, col.to_abgr32())
 		var o := i * 4
 		var p := i * 6
 		idx[p] = o; idx[p + 1] = o + 1; idx[p + 2] = o + 2
@@ -129,10 +129,10 @@ func _star_mesh() -> ArrayMesh:
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v
 	arr[Mesh.ARRAY_TEX_UV] = uv
-	arr[Mesh.ARRAY_COLOR] = c
+	arr[Mesh.ARRAY_CUSTOM0] = c
 	arr[Mesh.ARRAY_INDEX] = idx
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	return m
 
 static func _tex(id: String, names: Array) -> Texture:

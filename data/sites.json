@@ -1,11 +1,11 @@
 {
   "earth": {
-    "name": "Adelaide Base", "lon": 138.60, "lat": -34.93, "hour": -52, "codex": "adelaide",
-    "pad": [0, 0], "heading": 20, "spawn": [-33, 27, 40],
+    "name": "Adelaide Base", "lon": 138.60, "lat": -34.93, "hour": -33, "codex": "adelaide",
+    "pad": [0, 0], "heading": 20, "spawn": [37, -13, 262],
     "flats": [[0, 0, 120, 230]],
     "props": [
       {"m": "base_pad", "x": 0, "z": 0, "on": "pad"},
-      {"m": "base_hangar", "x": -62, "z": -26, "r": 70, "dust": 0.1},
+      {"m": "base_hangar", "x": -62, "z": -26, "r": 250, "dust": 0.1},
       {"m": "base_dome", "x": -44, "z": 48, "r": 30},
       {"m": "base_dome", "x": -72, "z": 34, "r": 95, "s": 0.8},
       {"m": "base_tower", "x": 34, "z": 52, "r": 200},
@@ -13,7 +13,7 @@
       {"m": "solar_array", "x": 52, "z": 14, "r": 0}, {"m": "solar_array", "x": 59, "z": 14, "r": 0}, {"m": "solar_array", "x": 66, "z": 14, "r": 0},
       {"m": "solar_array", "x": 52, "z": 21, "r": 0}, {"m": "solar_array", "x": 59, "z": 21, "r": 0}, {"m": "solar_array", "x": 66, "z": 21, "r": 0},
       {"m": "solar_array", "x": 52, "z": 28, "r": 0}, {"m": "solar_array", "x": 59, "z": 28, "r": 0}, {"m": "solar_array", "x": 66, "z": 28, "r": 0},
-      {"m": "container", "x": -34, "z": -24, "r": 12}, {"m": "container", "x": -33.2, "z": -30.6, "r": 8}, {"m": "container", "x": -29, "z": -38, "r": 62},
+      {"m": "container", "x": -43, "z": -45, "r": 24}, {"m": "container", "x": -40.5, "z": -51.5, "r": 20}, {"m": "container", "x": -32, "z": -46, "r": 74},
       {"m": "container", "x": 24, "z": 40, "r": 85},
       {"m": "light_mast", "x": 21, "z": -13, "r": 120}, {"m": "light_mast", "x": -21, "z": -13, "r": 240}, {"m": "light_mast", "x": 0, "z": 25, "r": 0},
       {"m": "light_mast", "x": -30, "z": 38, "r": 200}, {"m": "light_mast", "x": 44, "z": -30, "r": 60}

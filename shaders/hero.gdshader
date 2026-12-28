@@ -12,6 +12,7 @@ uniform vec3 lamp_color : source_color = vec3(1.0, 0.42, 0.12);
 uniform float lamp = 1.0;
 uniform float heat = 0.0;              // re-entry glow on windward faces
 uniform vec3 heat_dir = vec3(0.0, 0.0, -1.0);
+uniform float fill = 0.0;              // light from the camera, so the dark side still reads
 uniform float flash = 0.0;             // hit / shield flash
 
 varying vec3 v_wn;
@@ -43,5 +44,6 @@ void fragment() {
 		e += mix(vec3(1.6, 0.35, 0.05), vec3(2.0, 1.3, 0.8), w * heat) * w * heat * heat * 1.8;
 	}
 	e += vec3(0.35, 0.8, 1.2) * flash * pow(1.0 - clamp(dot(nw, vw), 0.0, 1.0), 2.0) * 2.0;
+	e += al * sh_sun_e * fill * (0.35 + 0.65 * clamp(dot(nw, vw), 0.0, 1.0));
 	EMISSION = e;
 }

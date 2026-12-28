@@ -31,6 +31,7 @@ var _voice := "c"
 var _blip := 0.0
 var _toasts: VBoxContainer
 var _status: StatusLayer
+var _white: ColorRect                      # inside a cloud
 var _hurt: ColorRect
 var _hurt_mat: ShaderMaterial
 var _pain := 0.0
@@ -52,6 +53,11 @@ func _ready() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	_white = ColorRect.new()
+	_white.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_white.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_white.visible = false
+	root.add_child(_white)
 	_hurt = ColorRect.new()
 	_hurt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -328,6 +334,7 @@ func tick(dt: float) -> void:
 	_toasts.size = Vector2(340, 10)
 	_toasts.modulate.a = 1.0 if not title.visible else 0.0
 	_tick_hurt(dt)
+	_tick_cloud()
 	if _fade_t < 1.0:
 		_fade_t = minf(_fade_t + dt / _fade_len, 1.0)
 		_fade.color.a = lerpf(_fade_from, _fade_to, smoothstep(0.0, 1.0, _fade_t))
@@ -397,6 +404,16 @@ func _tick_comms(dt: float) -> void:
 	if _card.visible and x < _card.position.x + _card.size.x + 14.0:
 		y = maxf(y, _card.position.y + _card.size.y + 10.0)
 	_comms.position = Vector2(x, y)
+
+func _tick_cloud() -> void:
+	var w := game.world
+	var k := w.cumulus.inside
+	_white.visible = k > 0.01
+	if _white.visible:
+		var mu := maxf(w.sun_dir.dot(w.up_at(game.cam.position)), 0.0)
+		var e := (w.sun_color * 0.16 * mu + w.sky_light * 0.45) * w.sun_strength(w.ref) * w.exposure
+		_white.color = Color(1.0 - exp(-e.x * 1.3), 1.0 - exp(-e.y * 1.3), 1.0 - exp(-e.z * 1.3)).linear_to_srgb()
+		_white.color.a = k * 0.92
 
 func _tick_hurt(dt: float) -> void:
 	var h := game.hero.health if game.on_foot else game.ship.hull

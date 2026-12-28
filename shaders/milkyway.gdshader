@@ -16,5 +16,8 @@ void vertex() {
 
 void fragment() {
 	vec3 c = max(texture(tex, v_d).rgb - black, 0.0);
-	ALBEDO = c * gain;
+	float l = dot(c, vec3(0.3, 0.6, 0.1));
+	// deepen the dust lanes and drain the brown out of them
+	c = mix(vec3(l) * vec3(0.92, 0.97, 1.12), c, 0.55) * (0.35 + l * 5.5);
+	ALBEDO = min(c, vec3(0.6)) * gain;
 }

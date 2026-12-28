@@ -9,11 +9,12 @@ global uniform float sh_time;
 uniform samplerCube tex_clouds : filter_linear_mipmap;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform mat3 anchor;
-uniform float alt = 2000.0;
-uniform float thickness = 300.0;
+uniform float alt = 1050.0;
+uniform float thickness = 220.0;
 uniform int layers = 4;
 uniform float opacity = 1.0;
 uniform float near_fade = 1.0;
+uniform float hole = 0.0;                             // radius served by the cumulus sprites
 
 varying vec3 v_dir;       // body direction of the shell point
 varying vec3 v_rd;        // render-space view ray
@@ -80,6 +81,10 @@ float density(vec3 d, vec2 dx, vec2 dy, int axis, float cov) {
 
 void fragment() {
 	vec3 d = normalize(v_dir);
+	float ring = smoothstep(hole * 0.74, hole * 0.97, v_misc.x);
+	if (ring < 0.004) {
+		discard;
+	}
 	float cov = texture(tex_clouds, d).r;
 	// the map is coarse: scatter fair-weather cumulus through its gaps
 	vec3 cd = d * (sh_radius / 26000.0);
@@ -135,7 +140,7 @@ void fragment() {
 	float ph = 0.62 + 0.38 * pow(max(c, 0.0), 6.0) * 2.4;       // silver lining towards the sun
 	float powder = mix(1.0, 0.72, alpha);
 	vec3 col = v_sun * (0.20 + 0.80 * lit) * ph * powder * 0.30 + v_sky * 0.34;
-	float fade = clamp(v_misc.x / 700.0, 0.0, 1.0) * near_fade;
+	float fade = clamp(v_misc.x / 700.0, 0.0, 1.0) * near_fade * ring;
 	ALBEDO = col * v_tr + v_ins;
 	ALPHA = alpha * opacity * fade;
 }

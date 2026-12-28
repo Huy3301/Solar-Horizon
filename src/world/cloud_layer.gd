@@ -2,7 +2,7 @@ class_name CloudLayer
 extends MeshInstance3D
 ## Earth's cloud deck. One mesh whose vertices aim at the shell from wherever the camera is.
 
-const ALT := 2000.0
+const ALT := 1050.0
 var mat: ShaderMaterial
 
 func _init() -> void:
@@ -29,3 +29,5 @@ func update(world: World, _cam: Vector3) -> void:
 	# passing through the deck: thin it out right at the camera
 	var gap := absf(world.camera_alt - ALT)
 	mat.set_shader_parameter("near_fade", smoothstep(0.0, 60.0, gap))
+	# close by, CloudField draws real cumulus instead
+	mat.set_shader_parameter("hole", CloudField.REACH * world.cumulus.weight)

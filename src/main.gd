@@ -67,7 +67,6 @@ func _start_up() -> void:
 			add_child(s)
 		3:
 			game = Game.new()
-			game.set_process(false)
 			add_child(game)
 		4:
 			_to_title_scene()

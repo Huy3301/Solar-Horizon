@@ -37,6 +37,7 @@ var terrain_mat: ShaderMaterial
 var sky: Celestial
 var dome: MeshInstance3D
 var clouds: CloudLayer
+var cumulus: CloudField
 var sun_light: DirectionalLight3D
 var env: Environment
 var quality: Dictionary = {}
@@ -66,6 +67,9 @@ func _ready() -> void:
 	add_child(dome)
 	clouds = CloudLayer.new()
 	add_child(clouds)
+	cumulus = CloudField.new()
+	add_child(cumulus)
+	rebased.connect(func(_xf: Transform3D) -> void: cumulus.rebase())
 	sun_light = DirectionalLight3D.new()
 	sun_light.name = "SunLight"
 	sun_light.shadow_enabled = true
@@ -496,7 +500,7 @@ func update_view(cam: Vector3, dt: float) -> void:
 	var sc := sun_color
 	var m := maxf(sc.x, maxf(sc.y, maxf(sc.z, 1e-4)))
 	sun_light.light_color = Color(sc.x / m, sc.y / m, sc.z / m).linear_to_srgb()
-	sun_light.light_energy = m * e0 * ex / PI * _shade
+	sun_light.light_energy = m * e0 * ex / PI * _shade * cumulus.shade
 	sun_light.visible = sun_light.light_energy > 0.002
 	sun_light.shadow_blur = 0.55 if air else 0.30      # sharper where nothing scatters the light
 	var ref_up := Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.RIGHT
@@ -511,11 +515,14 @@ func update_view(cam: Vector3, dt: float) -> void:
 			terrain_mat.set_shader_parameter("eye_plane", eye)
 			terrain_mat.set_shader_parameter("eye_height", over)
 			terrain_mat.set_shader_parameter("ground_xf", Vector4(1, 0, _ground_off.x, _ground_off.y))
+			if ref.id == "earth":
+				terrain_mat.set_shader_parameter("tex_shadow", cumulus.shadow_tex)
+				terrain_mat.set_shader_parameter("shadow_at", Vector4(cumulus.shadow_at.x, cumulus.shadow_at.z, 1.0 / CloudField.MAP_SIZE, cumulus.weight))
 			clip.update(eye, over, camera_alt, origin_alt)
 		else:
 			clip.hide_all()
-	if clouds:
-		clouds.update(self, cam)
+	cumulus.update(self, cam, dt)
+	clouds.update(self, cam)
 	# ---- sky
 	dome.visible = air != null and camera_alt < ref.radius * 30.0
 	(dome.material_override as ShaderMaterial).set_shader_parameter("overlap", 0.12 if terrain_visible else 0.004)
@@ -526,7 +533,7 @@ func update_view(cam: Vector3, dt: float) -> void:
 	sky.milky.visible = dark > 0.01
 	sky.stars_mat.set_shader_parameter("gain", dark * dark * 0.95)
 	sky.stars_mat.set_shader_parameter("twinkle", clampf(air.density(camera_alt), 0.0, 1.0) if air else 0.0)
-	sky.milky_mat.set_shader_parameter("gain", dark * dark * 0.34)
+	sky.milky_mat.set_shader_parameter("gain", dark * dark * 0.20)
 	var au := D3.length(ref.pos) / (SolarSystem.AU_KM * SolarSystem.KM)
 	var sun_ang := sol.get_body("sun").radius / D3.length(ref.pos)
 	sky.sun_mat.set_shader_parameter("ang_radius", maxf(sun_ang, 0.0016) * 1.5)

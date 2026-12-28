@@ -144,6 +144,27 @@ def base_hangar():
         for y in (-9, -3, 3, 9):
             z = 9.4 if x == 0 else 8.4
             ps.append(V(box('lampb', (0.5, 3.0, 0.12), (x, y, z), 0.02, 1), COOL, 0.3, 0, 2.2))
+    # outer frame: ribs, stringers, plinth, windows and roof vents break up the big white shell
+    for j in range(8):
+        y = -L / 2 + 1.7 + j * (L - 2.4) / 7
+        ps.append(V(tube('rib', [(x, y, z) for x, z in arch(1.022)], 0.20, 6, caps=False), LIGHT if j % 2 else GREY, 0.45, 0.4))
+    for i in (4, 8, 11, 17, 20, 24):
+        x, z = arch(1.012)[i]
+        ps.append(V(tube('str', [(x, -L / 2 + 0.6, z), (x, L / 2 - 0.2, z)], 0.09, 5), GREY, 0.5, 0.4))
+    rw = random.Random(8)
+    for sx in (-1, 1):
+        ps.append(V(box('plinth', (0.7, L, 1.1), (sx * (W + 0.10), 0, 0.35), 0.06, 2), CONCRETE, 0.85))
+        for j in range(7):
+            y = -L / 2 + 3.6 + j * (L - 2.4) / 7
+            if sx < 0 and -3.5 < y < 11.5: continue               # behind the annex
+            on = rw.random() < 0.6
+            ps.append(V(box('win', (0.22, 2.3, 0.95), (sx * (W * 1.0), y, 4.1), 0.05, 2), DARK, 0.4, 0.5))
+            ps.append(V(box('wing', (0.26, 2.0, 0.70), (sx * (W * 1.002), y, 4.1), 0.02, 1), WARM if on else GLASS, 0.08, 0.0 if on else 0.4, 0.8 if on else 0.0))
+    for y in (-8.0, -1.0, 6.0):
+        ps.append(V(lathe('vent', [(0.75, 0), (0.75, 0.55), (0.95, 0.6), (0.95, 0.85), (0, 1.0)], 20, 'Z', (0, y, H * 1.01), sharp=30), GREY, 0.45, 0.6))
+    for (y, w) in ((-11.0, 1.5), (-8.8, 1.1)):
+        ps.append(V(box('unit', (1.3, w, 1.7), (W + 1.1, y, 0.85), 0.08, 2), LIGHT, 0.5, 0.2))
+        ps.append(V(cyl('fan', 0.42, 0.10, (W + 1.77, y, 1.0), 'X', 20, 0.02), DARK, 0.5, 0.6))
     # doors slid open to both sides, side annex, crates, tanks
     for sx in (-1, 1):
         ps.append(V(box('dooro', (6.2, 0.3, 7.6), (sx * 15.6, -L / 2 + 0.2, 3.8), 0.05, 2), LIGHT, 0.5, 0.3))
@@ -188,6 +209,21 @@ def base_dome():
         a = TAU * i / 6
         ps.append(V(sphere('il', 0.16, (math.cos(a) * 7.8, math.sin(a) * 7.8, 1.0), 8, 5), WARM, 0.3, 0, 2.4))
     ps.append(V(loft('cor', [(R - 1, 1.8, 1.6, 1.2, 3, 4, 0, 1.3), (R + 9, 1.8, 1.6, 1.2, 3, 4, 0, 1.3)], n=24, steps=8), WHITE, 0.55, fn=lambda c, n: ORANGE if int((c.y - R) * 1.1) % 4 == 0 else WHITE))
+    for k in range(5):            # corridor: frames, portholes and an airlock at the end
+        y = R + 1.2 + k * 1.9
+        ps.append(V(loft('fr', [(y - 0.13, 1.92, 1.72, 1.32, 3, 4, 0, 1.3), (y + 0.13, 1.92, 1.72, 1.32, 3, 4, 0, 1.3)], n=28, steps=1), GREY, 0.45, 0.4))
+    for k in range(4):
+        y = R + 2.15 + k * 1.9
+        for sx in (-1, 1):
+            ps.append(V(cyl('port', 0.46, 0.14, (sx * 1.80, y, 1.75), 'X', 20, 0.03), GREY, 0.4, 0.6))
+            ps.append(V(cyl('portg', 0.34, 0.18, (sx * 1.80, y, 1.75), 'X', 18, 0.01), WARM if (k + sx) % 3 else GLASS, 0.1, 0, 0.7 if (k + sx) % 3 else 0.0))
+    E = R + 9.05
+    ps.append(V(box('lockf', (2.5, 0.35, 2.75), (0, E, 1.28), 0.10, 3), GREY, 0.45, 0.5))
+    ps.append(V(box('lock', (1.75, 0.45, 2.25), (0, E, 1.15), 0.08, 3), DARK, 0.4, 0.5))
+    ps.append(V(box('lockw', (0.75, 0.55, 0.45), (0, E, 1.80), 0.04, 2), COOL, 0.1, 0, 0.8))
+    ps.append(V(box('locks', (1.75, 0.50, 0.14), (0, E, 0.95), 0.02, 1), ORANGE, 0.5))
+    ps.append(V(sphere('lockl', 0.13, (0, E + 0.22, 2.78), 10, 6), ORANGE, 0.3, 0, 2.2))
+    ps.append(V(box('ramp', (2.3, 1.9, 0.16), (0, E + 0.95, 0.02), 0.03, 2, rot=(-0.07, 0, 0)), CONCRETE, 0.8))
     return ps
 
 

@@ -131,6 +131,8 @@ look over the whole game after a change. A director script is a JSON list. This 
 With `"film": "tokyo"` in the `run` step it keeps every frame of it, to look for things that flicker or pop up. Start Godot
 with `--fixed-fps 30` for that. A `shot` waits until all rocks and plants are there. With `"asis": 1` it takes what a
 player would see at that moment, and `"rest": 20` in the `run` step gives the other threads 20 ms per frame to get there.
+With `sound` after the name of the script and `--write-movie sound.avi` before the scene, Godot records what is to be
+heard, in step with the pictures.
 
 ## Changing the game
 

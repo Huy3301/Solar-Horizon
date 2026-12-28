@@ -452,7 +452,28 @@ func _tour() -> void:
 		await seconds(1.5)
 		var gap := game.world.altitude(game.hero.position) - game.world.ground_height(game.hero.position)
 		check("%s is there to stand on" % id, game.world.ref.id == id and game.site != null and absf(gap) < 2.5, "%.2f m, %.1f s" % [gap, (Time.get_ticks_msec() - t0) / 1000.0])
+		if shots:
+			var off := await _shade_off()
+			check("hills throw their shade where they should", off < 0.1, "%.1f %% of the places near by are wrong" % (off * 100.0))
 		await shot("tour_" + id)
+
+## The graphics chip draws where hills leave the sun, and the processor works the same out for the astronaut. How often
+## one of them says sun and the other one shade.
+func _shade_off() -> float:
+	var w := game.world
+	w.cut()
+	await frame(2)
+	await RenderingServer.frame_post_draw
+	var im := w.sunmap.get_texture().get_image()
+	im.convert(Image.FORMAT_RGB8)
+	var wrong := 0
+	for i in 400:
+		var p := Vector2.from_angle(i * 2.4) * 150.0 * sqrt((i + 0.5) / 400.0)
+		var q := p * (1.0 + SunMap.STRETCH / 1400.0) / (Vector2.ONE * SunMap.STRETCH + p.abs())
+		var px := Vector2i((q * 0.494 + Vector2(0.5, 0.5)) * im.get_width())
+		var here := w.surface_point(Vector3(w.sunmap._at.x + p.x, 0.0, w.sunmap._at.y + p.y))
+		wrong += int(absf(im.get_pixelv(px).r - w.hill_light(here) * w.cumulus.shade) > 0.6)
+	return wrong / 400.0
 
 func finish() -> void:
 	say("DONE  %d passed, %d failed" % [passed, fails])

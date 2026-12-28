@@ -1,6 +1,6 @@
 extends Node
 ## Developer tool: plays a scripted scene and takes pictures of it.
-##   godot --path . res://src/dev/director.tscn -- script=<file.json> out=<dir> [ui=0] [plain]
+##   godot --path . res://src/dev/director.tscn -- script=<file.json> out=<dir> [ui=0] [plain] [sound]
 ## With plain, shadows are read as on an Adreno 8xx (Quality.plain_shadows).
 ## The simulation is stepped at 30 Hz without drawing; frames are only rendered for "shot".
 
@@ -29,6 +29,10 @@ func _ready() -> void:
 		ui = (load("res://src/ui/hud.gd") as GDScript).new()
 		ui.set("game", game)
 		add_child(ui)
+	if args.has("sound"):                       # sound=fx: without music. Godot records it with --write-movie file.avi
+		add_child(Sfx.new())
+		if args["sound"] == "fx":
+			AudioServer.set_bus_mute(AudioServer.get_bus_index("Music"), true)
 	var cmds: Array = JSON.parse_string(FileAccess.get_file_as_string(args["script"]))
 	for c: Dictionary in cmds:
 		var t0 := Time.get_ticks_msec()
@@ -176,6 +180,7 @@ func simulate(c: Dictionary) -> void:
 	if film != "":                              # shadows need a frame after 3D was off
 		await get_tree().process_frame
 		await get_tree().process_frame
+		print("FILM %s begins with frame %d" % [film, Engine.get_frames_drawn()])
 	var n := ceili(float(c["t"]) / DT)
 	for i in n:
 		var k := game.controls

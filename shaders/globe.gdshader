@@ -54,7 +54,7 @@ void vertex() {
 				float g = b * b - dot(ro, ro) + sh_radius * sh_radius;
 				t1 = g > 0.0 ? max(-b - sqrt(g), t0) : 0.5 * (t0 + t1);
 			}
-			atm_march(ro, rd, t0, t1, 12, haze_front > 1.5 ? 1 : 0, lr, lm, lms, tr);
+			atm_march(ro, rd, t0, t1, 12, haze_front > 1.5 ? 1 : 0, 1.0, lr, lm, lms, tr);
 			float c = dot(rd, sh_sun_dir);
 			v_ins = (lr * phase_r(c) + lm * phase_m(c, sh_atm_g) + lms) * sh_sun_e;
 			v_tr = tr;

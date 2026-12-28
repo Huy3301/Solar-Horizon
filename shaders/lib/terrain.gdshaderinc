@@ -12,7 +12,7 @@ uniform float anchor_alt;          // height of the render origin above the datu
 uniform vec2 eye_plane;            // camera position on the tangent plane, metres
 uniform float eye_height = 2.0;    // camera height above the ground
 uniform float half_quads = 48.0;   // half the ring width in quads
-uniform vec4 ground_xf;            // rotation (cos, sin) and offset of the ground texture
+uniform vec4 ground_xf;            // zw = offset that keeps ground textures still when the origin moves
 
 uniform samplerCube tex_albedo : source_color, filter_linear_mipmap;
 uniform samplerCube tex_normal : filter_linear_mipmap;
@@ -34,7 +34,10 @@ uniform vec4 blend_k = vec4(0.62, 0.80, 0.5, 1.0);  // cliff start/end (N.up), r
 uniform float detail_strength = 1.0;
 uniform float lunar = 0.0;                          // 0 Lambert .. 1 Lommel-Seeliger (dusty airless bodies)
 uniform float rough_scale = 1.0;
-uniform vec3 ambient_floor = vec3(0.004);           // starlight and planet-shine
+uniform float ground_sat = 1.0;                     // colourfulness of the scanned materials
+uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float bounce = 0.02;                        // light scattered back by the landscape itself
+uniform vec3 glow_light = vec3(0.0);                // starlight and planet-shine
 uniform int haze_steps = 6;
 uniform int shadow_steps = 6;
 
@@ -90,10 +93,10 @@ void vertex() {
 	float mus = dot(dw, sh_sun_dir);
 	if (sh_atm_top > 0.0) {
 		v_sun = atm_sun_t(r + 2.0, mus) * sh_sun_e;
-		v_sky = atm_sky_e(r + 2.0, mus) * sh_sun_e + ambient_floor;
+		v_sky = atm_sky_e(r + 2.0, mus) * sh_sun_e + glow_light;
 	} else {
 		v_sun = smoothstep(-0.01, 0.01, mus) * sh_sun_e;
-		v_sky = ambient_floor;
+		v_sky = glow_light;
 	}
 	// long shadows of mountains: walk the elevation model towards the sun
 	if (shadow_steps > 0 && mus > -0.12 && mus < 0.75) {
@@ -112,6 +115,7 @@ void vertex() {
 		}
 		v_sun *= clamp(lit, 0.0, 1.0);
 	}
+	v_sky += sh_sun_e * (bounce * smoothstep(-0.05, 0.25, mus));
 	vec3 ins, trn;
 	atm_aerial(CAMERA_POSITION_WORLD, wp, haze_steps, ins, trn);
 	v_inscatter = ins;
@@ -120,19 +124,19 @@ void vertex() {
 	NORMAL = (VIEW_MATRIX * vec4(dw, 0.0)).xyz;
 }
 
-vec2 rot_uv(vec2 p) {
-	return vec2(ground_xf.x * p.x - ground_xf.y * p.y, ground_xf.y * p.x + ground_xf.x * p.y) + ground_xf.zw;
-}
-
 // Combines the elevation-model normal with the slopes of the detail tiles (body space).
-// Returns the un-normalised normal, plus albedo variation and cavity from the tiles.
-vec3 macro_normal(vec3 d, vec3 gain, out float var, out float cav) {
+// Returns the un-normalised normal, plus albedo variation and cavity, and two octaves of patchiness.
+vec3 macro_normal(vec3 d, vec3 gain, float mask, out float var, out float cav, out vec4 patchy, out vec2 buv) {
 	vec3 nb = texture(tex_normal, d).xyz * 2.0 - 1.0;
 	nb /= max(dot(nb, d), 0.15);
 	vec3 w = tile_weights(d);
 	vec3 grad = vec3(0.0);
 	var = 0.0;
 	cav = 0.0;
+	patchy = vec4(0.0);
+	float best = 0.0;
+	vec3 vk = vec3(mask, 1.0 - mask, 0.45);
+	float km = body_radius * 0.7853982;
 	for (int i = 0; i < 3; i++) {
 		vec2 uv = cube_warp(cube_st(d, i));
 		vec2 dx = dFdx(uv);
@@ -143,8 +147,15 @@ vec3 macro_normal(vec3 d, vec3 gain, out float var, out float cav) {
 			vec4 c = textureGrad(tileb_m, uv * tile_k.z, dx * tile_k.z, dy * tile_k.z);
 			vec2 sl = ((a.rg * 2.0 - 1.0) * gain.x + (b.rg * 2.0 - 1.0) * gain.y + (c.rg * 2.0 - 1.0) * gain.z) * SLOPE_MAX;
 			grad += w[i] * (cube_u(d, i) * sl.x + cube_v(d, i) * sl.y);
-			var += w[i] * ((a.b - 0.5) * gain.x + (b.b - 0.5) * gain.y + (c.b - 0.5) * gain.z * 0.7);
-			cav += w[i] * ((a.a - 0.8) * gain.x + (b.a - 0.8) * gain.y + (c.a - 0.8) * gain.z * 0.6);
+			var += w[i] * dot(vec3(a.b, b.b, c.b) - 0.5, vk);
+			cav += w[i] * dot((vec3(a.a, b.a, c.a) - 0.8) * vec3(1.0, 1.0, 0.6), gain);
+			vec4 n1 = textureGrad(tex_noise, uv * km / 2900.0, dx * km / 2900.0, dy * km / 2900.0);
+			vec4 n2 = textureGrad(tex_noise, uv.yx * km / 410.0, dx.yx * km / 410.0, dy.yx * km / 410.0);
+			patchy += w[i] * vec4(n1.a, n1.r, n2.a, n2.r);
+			if (w[i] > best) {
+				best = w[i];
+				buv = uv * km;
+			}
 		}
 	}
 	grad -= d * dot(grad, d);
@@ -159,14 +170,29 @@ struct Ground {
 	float height;
 };
 
-Ground fetch_ground(sampler2D tc, sampler2D tn, vec2 uv, float dist) {
-	// two scales hide the tiling: the fine one near the eye, a 6.7x larger one further out
-	float far = smoothstep(14.0, 90.0, dist);
-	vec2 uv2 = vec2(uv.y, -uv.x) / 6.7;
-	vec4 c = mix(texture(tc, uv), texture(tc, uv2), far * 0.75 + 0.2);
-	vec4 n = mix(texture(tn, uv), texture(tn, uv2), far * 0.75);
+const float OCTAVE = 6.7;
+
+// The same photo-scanned material at two neighbouring scales, chosen by distance, so there is
+// crisp detail at arm's length and still texture on a hillside ten kilometres away.
+Ground fetch_ground(sampler2D tc, sampler2D tn, vec2 pl, vec2 pb, vec2 gx, vec2 gy, float size, float lev) {
+	float i0 = floor(lev);
+	float f = lev - i0;
+	f = smoothstep(0.35, 1.0, f);
+	float s0 = pow(OCTAVE, -i0) / size;
+	float s1 = s0 / OCTAVE;
+	vec2 p0 = i0 < 0.5 ? pl : pb;
+	vec4 c = textureGrad(tc, p0 * s0, gx * s0, gy * s0);
+	vec4 n = textureGrad(tn, p0 * s0, gx * s0, gy * s0);
+	if (f > 0.01) {
+		vec4 c1 = textureGrad(tc, vec2(pb.y, -pb.x) * s1, vec2(gx.y, -gx.x) * s1, vec2(gy.y, -gy.x) * s1);
+		vec4 n1 = textureGrad(tn, vec2(pb.y, -pb.x) * s1, vec2(gx.y, -gx.x) * s1, vec2(gy.y, -gy.x) * s1);
+		c = mix(c, c1, f);
+		n1.rg = vec2(1.0 - n1.g, n1.r) * vec2(1.0, 1.0);
+		n = mix(n, n1, f);
+	}
 	Ground g;
-	g.albedo = c.rgb / 0.22;
+	vec3 al = c.rgb / 0.22;
+	g.albedo = max(mix(vec3(dot(al, vec3(0.33333))), al, ground_sat), 0.02);
 	vec2 xy = (n.rg * 2.0 - 1.0);
 	g.slope = -vec2(xy.x, -xy.y) / sqrt(max(1.0 - dot(xy, xy), 0.12));
 	g.rough = n.b;
@@ -176,59 +202,68 @@ Ground fetch_ground(sampler2D tc, sampler2D tn, vec2 uv, float dist) {
 }
 
 // Shades solid ground. All lighting inputs come from the vertex stage.
-void shade_ground(vec3 d, vec3 macro, vec3 extra_tint, float land_detail,
-		out vec3 albedo, out vec3 nw, out float rough, out float ao) {
+void shade_ground(vec3 d, vec3 macro, float land_detail,
+		out vec3 albedo, out vec3 nw, out float rough, out float ao, out vec4 patchy) {
 	float dist = v_misc.z;
-	vec3 gain = tile_gain(v_misc.xy) * (1.0 - v_misc.w);
+	float keep = 1.0 - v_misc.w;
+	vec3 gain = tile_gain(v_misc.xy) * keep;
 	float var, cav;
-	vec3 nb = macro_normal(d, gain, var, cav);
+	vec2 buv;
+	vec3 nb = macro_normal(d, gain, v_misc.y, var, cav, patchy, buv);
 	vec3 n = normalize(nb) * anchor;       // body -> render space (transpose)
 	vec3 up = d * anchor;
 	float flatness = dot(n, up);
 	ao = clamp(1.0 + cav * 1.1, 0.25, 1.15);
-	albedo = macro * clamp(1.0 + var * 1.5 * blend_k.w, 0.35, 2.2);
+	float pv = (patchy.x - 0.5) * 0.5 + (patchy.z - 0.5) * 0.35 * (1.0 - smoothstep(4000.0, 14000.0, dist));
+	albedo = macro * clamp(1.0 + (var * 1.5 + pv * 0.7) * blend_k.w * keep, 0.35, 2.2);
+
+	float lev = clamp(log(max(dist, 1.0) / 15.0) / log(OCTAVE), 0.0, 5.0);
+	float k = land_detail * mix(1.0, 0.45, smoothstep(0.3, 3.0, lev)) * (1.0 - smoothstep(3.2, 4.6, lev));
 	rough = 0.92;
-	float fade = 1.0 - smoothstep(260.0, 900.0, dist);
-	if (fade > 0.001) {
+	if (k > 0.004) {
 		float cliff = 1.0 - smoothstep(blend_k.x, blend_k.y, flatness);
-		vec2 uv = rot_uv(v_plane);
-		Ground a = fetch_ground(ga_c, ga_n, uv / g_size.x, dist);
-		Ground b = fetch_ground(gb_c, gb_n, uv / g_size.y, dist);
-		a.albedo *= tint_a / 0.99;
-		b.albedo *= tint_b / 0.99;
-		float wb = clamp(v_misc.y * 0.8 + (0.92 - flatness) * 2.4 + var * 0.9 + blend_k.z - 0.5, 0.0, 1.0);
-		wb = clamp((wb * 2.0 - 1.0 + (b.height - a.height) * 0.8) * 1.6 + 0.5, 0.0, 1.0) * (1.0 - v_misc.w * 0.8);
-		vec3 al = mix(a.albedo, b.albedo, wb);
-		vec2 sl = mix(a.slope, b.slope, wb);
-		float ro = mix(a.rough, b.rough, wb);
-		float oc = mix(a.ao, b.ao, wb);
-		vec3 bump = vec3(sl.x, 0.0, sl.y);
-		// undo the texture rotation for the normal
-		bump.xz = vec2(ground_xf.x * bump.x + ground_xf.y * bump.z, -ground_xf.y * bump.x + ground_xf.x * bump.z);
+		vec2 pl = v_plane + ground_xf.zw;
+		vec2 gx = dFdx(v_plane);
+		vec2 gy = dFdy(v_plane);
+		float wb = clamp(v_misc.y * 0.7 + (0.92 - flatness) * 2.4 + var * 0.9 + pv * 1.2 + blend_k.z - 0.5, 0.0, 1.0);
+		wb *= 1.0 - v_misc.w * 0.8;
+		Ground a = fetch_ground(ga_c, ga_n, pl, buv, gx, gy, g_size.x, lev);
+		a.albedo *= tint_a;
+		if (wb > 0.12) {
+			Ground b = fetch_ground(gb_c, gb_n, pl, buv, gx, gy, g_size.y, lev);
+			b.albedo *= tint_b;
+			wb = clamp((wb * 2.0 - 1.0 + (b.height - a.height) * 0.8) * 1.6 + 0.5, 0.0, 1.0);
+			a.albedo = mix(a.albedo, b.albedo, wb);
+			a.slope = mix(a.slope, b.slope, wb);
+			a.rough = mix(a.rough, b.rough, wb);
+			a.ao = mix(a.ao, b.ao, wb);
+		}
+		vec3 bump = vec3(a.slope.x, 0.0, a.slope.y);
 		if (cliff > 0.01) {
 			bool sx = abs(n.x) > abs(n.z);
-			vec2 cuv = sx ? vec2(v_plane.y, -v_misc.x) : vec2(v_plane.x, -v_misc.x);
-			Ground c = fetch_ground(gc_c, gc_n, cuv / g_size.z, dist);
-			c.albedo *= tint_c / 0.99;
+			vec2 cuv = sx ? vec2(pl.y, -v_misc.x) : vec2(pl.x, -v_misc.x);
+			vec2 cgx = sx ? vec2(gx.y, -dFdx(v_misc.x)) : vec2(gx.x, -dFdx(v_misc.x));
+			vec2 cgy = sx ? vec2(gy.y, -dFdy(v_misc.x)) : vec2(gy.x, -dFdy(v_misc.x));
+			Ground c = fetch_ground(gc_c, gc_n, cuv, cuv, cgx, cgy, g_size.z, lev);
+			c.albedo *= tint_c;
 			float wc = clamp((cliff * 2.0 - 1.0 + (c.height - 0.5) * 0.6) * 1.8 + 0.5, 0.0, 1.0);
-			al = mix(al, c.albedo, wc);
+			a.albedo = mix(a.albedo, c.albedo, wc);
 			vec3 cb = sx ? vec3(0.0, -c.slope.y, c.slope.x) : vec3(c.slope.x, -c.slope.y, 0.0);
 			bump = mix(bump, cb, wc);
-			ro = mix(ro, c.rough, wc);
-			oc = mix(oc, c.ao, wc);
+			a.rough = mix(a.rough, c.rough, wc);
+			a.ao = mix(a.ao, c.ao, wc);
 		}
-		float k = fade * land_detail;
-		albedo *= mix(vec3(1.0), al, k) * mix(vec3(1.0), extra_tint, k);
-		n = normalize(n - bump * detail_strength * k * (1.0 - 0.65 * smoothstep(30.0, 300.0, dist)));
-		rough = mix(rough, ro, k);
-		ao *= mix(1.0, oc, k * 0.85);
+		albedo *= mix(vec3(1.0), a.albedo, k);
+		n = normalize(n - bump * detail_strength * k * mix(1.0, 0.5, smoothstep(0.8, 2.0, lev)));
+		rough = mix(rough, a.rough, k);
+		ao *= mix(1.0, a.ao, k * 0.85);
 	}
 	nw = n;
 }
 
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
-		float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+		float ndl = clamp((dot(NORMAL, LIGHT) + 0.04) / 1.04, 0.0, 1.0);
 		float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 		float ls = 2.0 * ndl / max(ndl + ndv, 0.05);
 		float opp = 1.0 + 0.45 * exp(-(1.0 - clamp(dot(LIGHT, VIEW), 0.0, 1.0)) * 14.0);
@@ -241,7 +276,7 @@ void light() {
 		a2 *= a2;
 		float dn = ndh * ndh * (a2 - 1.0) + 1.0;
 		float vdh = clamp(dot(VIEW, hv), 0.0, 1.0);
-		float fr = SPECULAR_AMOUNT * 0.08 + (1.0 - SPECULAR_AMOUNT * 0.08) * pow(1.0 - vdh, 5.0);
+		float fr = SPECULAR_AMOUNT * (0.04 + 0.96 * pow(1.0 - vdh, 5.0));
 		float vis = 0.5 / max(mix(2.0 * ndl * ndv, ndl + ndv, sqrt(a2)), 0.02);
 		SPECULAR_LIGHT += v_trans * v_sun * min(a2 / (A_PI * dn * dn), 60.0) * vis * fr * ndl * ATTENUATION;
 #endif

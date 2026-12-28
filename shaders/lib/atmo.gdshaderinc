@@ -12,6 +12,7 @@ global uniform vec3 sh_atm_bms;
 global uniform vec3 sh_atm_bme;
 global uniform vec3 sh_atm_bo;
 global uniform vec3 sh_atm_g;
+global uniform float sh_haze;            // thins the air in front of scenery (1 = physical)
 global uniform sampler2D sh_lut_t : filter_linear, repeat_disable;
 global uniform sampler2D sh_lut_ms : filter_linear, repeat_disable;
 global uniform sampler2D sh_lut_e : filter_linear, repeat_disable;
@@ -62,7 +63,7 @@ vec3 phase_m(float c, vec3 g) {
 
 // Marches from ro (relative to the planet centre) along rd between t0 and t1.
 // Rayleigh and Mie parts come back without their phase functions; lm also holds multiple scattering in lms.
-void atm_march(vec3 ro, vec3 rd, float t0, float t1, int steps, int spread,
+void atm_march(vec3 ro, vec3 rd, float t0, float t1, int steps, int spread, float dens,
 		out vec3 lr, out vec3 lm, out vec3 lms, out vec3 tr) {
 	lr = vec3(0.0);
 	lm = vec3(0.0);
@@ -90,8 +91,8 @@ void atm_march(vec3 ro, vec3 rd, float t0, float t1, int steps, int spread,
 		float r = length(p);
 		float h = max(r - sh_radius, 0.0);
 		float mus = dot(p, sh_sun_dir) / r;
-		vec3 sr = sh_atm_br * exp(-h / sh_atm_h.x);
-		float dm = exp(-h / sh_atm_h.y);
+		vec3 sr = sh_atm_br * exp(-h / sh_atm_h.x) * dens;
+		float dm = exp(-h / sh_atm_h.y) * dens;
 		vec3 sm = sh_atm_bms * dm;
 		vec3 e = sr + sh_atm_bme * dm + sh_atm_bo * clamp(1.0 - abs(h - sh_atm_h.z) / sh_atm_h.w, 0.0, 1.0) + 1e-10;
 		vec3 st = exp(-e * dt);
@@ -128,7 +129,7 @@ void atm_aerial(vec3 cam, vec3 pos, int steps, out vec3 inscatter, out vec3 tran
 		spread = 1;
 	}
 	vec3 lr, lm, lms;
-	atm_march(ro, rd, t0, dist, steps, spread, lr, lm, lms, trans);
+	atm_march(ro, rd, t0, dist, steps, spread, sh_haze, lr, lm, lms, trans);
 	float c = dot(rd, sh_sun_dir);
 	inscatter = (lr * phase_r(c) + lm * phase_m(c, sh_atm_g) + lms) * sh_sun_e;
 }

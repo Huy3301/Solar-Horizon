@@ -1,0 +1,47 @@
+shader_type spatial;
+render_mode ambient_light_disabled, cull_back, specular_schlick_ggx, diffuse_lambert;
+// Ship and astronaut: baked PBR maps, tinted glass, lamps, optional heat glow and hologram fade.
+#include "res://shaders/lib/lit.gdshaderinc"
+
+global uniform float sh_time;
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D tex_orm : filter_linear_mipmap_anisotropic;
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic;
+uniform vec3 accent : source_color = vec3(1.0, 1.0, 1.0);   // recolours the orange paint
+uniform vec3 lamp_color : source_color = vec3(1.0, 0.42, 0.12);
+uniform float lamp = 1.0;
+uniform float heat = 0.0;              // re-entry glow on windward faces
+uniform vec3 heat_dir = vec3(0.0, 0.0, -1.0);
+uniform float flash = 0.0;             // hit / shield flash
+
+varying vec3 v_wn;
+
+void vertex() {
+	v_wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+}
+
+void fragment() {
+	vec3 al = texture(tex_albedo, UV).rgb;
+	vec3 orm = texture(tex_orm, UV).rgb;
+	// orange paint is the only strongly saturated colour in the bake
+	float paint = smoothstep(0.12, 0.35, al.r - al.b) * (1.0 - COLOR.r);
+	al = mix(al, al.r * accent, paint * step(0.001, 3.0 - accent.r - accent.g - accent.b));
+	NORMAL_MAP = texture(tex_normal, UV).rgb;
+	NORMAL_MAP_DEPTH = 1.0;
+	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 vw = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+	float rough = max(orm.g, 0.05);
+	float spec = mix(0.5, 1.0, COLOR.r);
+	ALBEDO = al;
+	ROUGHNESS = rough;
+	METALLIC = orm.b;
+	SPECULAR = spec;
+	vec3 e = env_light(al, orm.b, rough, spec, orm.r, nw, vw);
+	e += lamp_color * COLOR.g * lamp * 2.4;
+	if (heat > 0.001) {
+		float w = pow(clamp(dot(v_wn, heat_dir), 0.0, 1.0), 1.6);
+		e += mix(vec3(1.6, 0.35, 0.05), vec3(2.0, 1.3, 0.8), w * heat) * w * heat * heat * 1.8;
+	}
+	e += vec3(0.35, 0.8, 1.2) * flash * pow(1.0 - clamp(dot(nw, vw), 0.0, 1.0), 2.0) * 2.0;
+	EMISSION = e;
+}

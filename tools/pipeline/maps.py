@@ -428,7 +428,7 @@ def do_europa():
     a = np.clip(a - low * 0.55 + low.mean() * 0.55, 0, 1)
     hp = a - blur_wrap(a, 26)
     t = np.clip((a - 0.28) / 0.55, 0, 1)
-    rgb = ramp(t, [(0, (0.36, 0.215, 0.150)), (0.28, (0.56, 0.400, 0.300)), (0.55, (0.765, 0.690, 0.615)), (0.8, (0.88, 0.875, 0.865)), (1, (0.965, 0.98, 0.995))])
+    rgb = ramp(t, [(0, (0.45, 0.29, 0.21)), (0.20, (0.62, 0.475, 0.385)), (0.42, (0.80, 0.755, 0.71)), (0.68, (0.885, 0.90, 0.915)), (1, (0.95, 0.975, 1.0))])
     f = cm.equirect_to_cube(srgb2lin(rgb).astype(np.float32), 1024, lon0, 0, ss=2)
     save_cube('europa', 'albedo', lin2srgb(f), 'jpg', 93)
     save_cube('europa', 'albedo_lo', lin2srgb(down_faces(f, 512)), 'jpg', 90)

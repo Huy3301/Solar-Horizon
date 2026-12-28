@@ -5,6 +5,8 @@ render_mode unshaded, skip_vertex_transform, cull_disabled, depth_draw_never, bl
 // The same mesh draws the blue sky from the ground and the glowing limb from orbit.
 #include "res://shaders/lib/atmo.gdshaderinc"
 
+uniform float overlap = 0.12;          // how far the limb reaches in over the disc
+
 varying vec3 v_r;
 varying vec3 v_m;
 varying vec3 v_ms;
@@ -23,7 +25,7 @@ void vertex() {
 	bool inside = r < sh_atm_top;
 	float t1 = inside ? A_PI : asin(clamp(sh_atm_top / r, 0.0, 1.0));
 	float v = UV.y;
-	float th0 = th - (inside ? 0.02 : (t1 - th) * 0.12);
+	float th0 = th - (inside ? 0.02 : (t1 - th) * overlap);
 	float theta = th0 + (t1 - th0) * (inside ? v * v : pow(v, 1.35));
 	float phi = (UV.x * 2.0 - 1.0) * A_PI;
 	phi = phi * (0.55 + 0.45 * abs(phi) / A_PI);               // denser around the sun
@@ -43,7 +45,7 @@ void vertex() {
 		if (dg > 0.0 && b < 0.0) {
 			tb = -b - sqrt(dg);
 		}
-		atm_march(ro, rd, ta, max(tb, ta), 20, inside ? 0 : 2, lr, lm, lms, tr);
+		atm_march(ro, rd, ta, max(tb, ta), 20, inside ? 0 : 2, 1.0, lr, lm, lms, tr);
 	}
 	v_r = lr;
 	v_m = lm;

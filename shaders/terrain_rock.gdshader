@@ -11,7 +11,8 @@ void fragment() {
 	vec3 macro = texture(tex_albedo, d).rgb;
 	vec3 al, nw;
 	float ro, ao;
-	shade_ground(d, macro, vec3(1.0), 1.0, al, nw, ro, ao);
+	vec4 pat;
+	shade_ground(d, macro, 1.0, al, nw, ro, ao, pat);
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	ALBEDO = al * v_trans;
 	ROUGHNESS = clamp(ro * rough_scale, 0.08, 1.0);

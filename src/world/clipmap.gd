@@ -24,12 +24,23 @@ const _BLOCKS := [
 	[0, 3, 1, 4], [1, 3, 3, 4], [3, 3, 4, 4],
 	[1, 1, 3, 3]]
 
-func setup(quads: int, mat: ShaderMaterial) -> void:
+func setup(quads: int) -> void:
 	n = quads
-	material = mat
-	material.set_shader_parameter("half_quads", float(n) * 0.5)
 	_build_meshes()
-	_build_instances()
+	if _inst.is_empty():
+		_build_instances()
+	if material:
+		material.set_shader_parameter("half_quads", float(n) * 0.5)
+	invalidate()
+
+func set_body(mat: ShaderMaterial, r: float, b: Vector2) -> void:
+	material = mat
+	radius = r
+	bounds = b
+	material.set_shader_parameter("half_quads", float(n) * 0.5)
+	for i in _inst:
+		RenderingServer.instance_geometry_set_material_override(i, material.get_rid())
+	invalidate()
 
 func _exit_tree() -> void:
 	for r in _inst:
@@ -86,7 +97,6 @@ func _build_instances() -> void:
 	for i in MAX_LEVELS * 9:
 		var r := RenderingServer.instance_create()
 		RenderingServer.instance_set_scenario(r, sc)
-		RenderingServer.instance_geometry_set_material_override(r, material.get_rid())
 		RenderingServer.instance_geometry_set_cast_shadows_setting(r, RenderingServer.SHADOW_CASTING_SETTING_OFF)
 		RenderingServer.instance_set_visible(r, false)
 		_inst.append(r)
@@ -107,7 +117,7 @@ func invalidate() -> void:
 func update(eye: Vector2, eye_h: float, alt: float, origin_alt: float) -> void:
 	var half := n * 0.5
 	var x := log(maxf(eye_h, 0.01) / (half * 0.40 * BASE)) / log(2.0)
-	var lmin := clampi(int(floorf(x)), 0, MAX_LEVELS - 3)
+	var lmin := clampi(floori(x), 0, MAX_LEVELS - 3)
 	# reach to the horizon, plus whatever mountains can peek over it
 	var a := acos(radius / (radius + maxf(alt, 1.0))) + acos(radius / (radius + maxf(bounds.y, 1.0))) * 0.9
 	var reach := radius * tan(minf(a, 1.42)) * 1.05 + eye.length() + 200.0

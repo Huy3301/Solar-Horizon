@@ -64,6 +64,8 @@ func _ready() -> void:
 	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	dome.custom_aabb = AABB(Vector3(-1e7, -1e7, -1e7), Vector3(2e7, 2e7, 2e7))
 	add_child(dome)
+	clouds = CloudLayer.new()
+	add_child(clouds)
 	sun_light = DirectionalLight3D.new()
 	sun_light.name = "SunLight"
 	sun_light.shadow_enabled = true
@@ -81,7 +83,10 @@ func _ready() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color.BLACK
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_white = 6.0
+	env.tonemap_agx_white = 6.0
+	env.tonemap_agx_contrast = 1.32
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.08
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
 	env.glow_bloom = 0.02
@@ -175,6 +180,21 @@ func body_offset(b: SolarSystem.Body, p: Vector3) -> PackedFloat64Array:
 func body_distance(id: String, p: Vector3) -> float:
 	var b := sol.get_body(id)
 	return D3.length(body_offset(b, p)) - b.radius
+
+## Distance to the closest surface other than the current world's.
+func nearest_other(p: Vector3) -> float:
+	var best := INF
+	for id in sol.order:
+		var b := sol.get_body(id)
+		if b != ref:
+			best = minf(best, D3.length(body_offset(b, p)) - b.radius * (4.0 if id == "sun" else 1.0))
+	return maxf(best, 1.0)
+
+## Direction fixed to a body -> render space.
+func body_dir_to_render(b: SolarSystem.Body, d: PackedFloat64Array) -> Vector3:
+	if b == ref:
+		return D3.to3(D3.xform_inv(frame, d))
+	return inertial_to_render(D3.xform(b.frame, d))
 
 func inertial_to_render(d: PackedFloat64Array) -> Vector3:
 	return D3.to3(D3.xform_inv(frame, D3.xform_inv(ref.frame, d)))
@@ -298,15 +318,22 @@ func _switch(b: SolarSystem.Body, p: Vector3) -> void:
 	rebased.emit(Transform3D(q, q * -p))
 	reference_changed.emit(b.id)
 
-## Spin of the inertial sky relative to the co-rotating ground, fading in with altitude.
-## Returns the angular velocity (render axes) with which free objects seem to drift.
-func frame_slip(p: Vector3) -> Vector3:
-	if ref.spin_rate == 0.0:
-		return Vector3.ZERO
-	var k := smoothstep(SLIP_START, SLIP_END, altitude(p) / ref.radius)
+## High up, the frame stops turning with the ground: the planet rolls by underneath instead of
+## dragging the ship along. Rotating the anchor about the pole moves nothing in render space.
+func _slip(dt: float) -> void:
+	if ref == null or ref.spin_rate == 0.0:
+		return
+	var k := smoothstep(SLIP_START, SLIP_END, camera_alt / ref.radius)
 	if k <= 0.0:
-		return Vector3.ZERO
-	return Vector3(frame[1], frame[4], frame[7]) * (-ref.spin_rate * k)
+		return
+	var a := -ref.spin_rate * k * dt
+	var c := cos(a)
+	var sn := sin(a)
+	for i in 3:
+		var x := frame[i * 3]
+		var z := frame[i * 3 + 2]
+		frame[i * 3] = c * x + sn * z
+		frame[i * 3 + 2] = -sn * x + c * z
 
 # ---------------------------------------------------------------- loading
 
@@ -387,20 +414,21 @@ func _bind_field() -> void:
 	mat.set_shader_parameter("blend_k", Vector4(bl[0], bl[1], bl[2], bl[3]))
 	mat.set_shader_parameter("detail_strength", s["detail"])
 	mat.set_shader_parameter("lunar", s["lunar"])
+	mat.set_shader_parameter("ground_sat", s.get("sat", 0.8))
+	mat.set_shader_parameter("bounce", s.get("bounce", 0.02))
+	mat.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
 	mat.set_shader_parameter("haze_steps", int(quality.get("haze_steps", 6)))
 	mat.set_shader_parameter("shadow_steps", int(quality.get("terrain_shadow_steps", 6)))
 	if ref.id == "earth":
 		mat.set_shader_parameter("tex_clouds", load("res://assets/planets/earth/clouds.jpg"))
 		mat.set_shader_parameter("tex_night", load("res://assets/planets/earth/night.jpg"))
 	terrain_mat = mat
-	if clip:
-		clip.queue_free()
-	clip = Clipmap.new()
-	clip.name = "Terrain"
-	clip.radius = ref.radius
-	clip.bounds = field.bounds()
-	add_child(clip)
-	clip.setup(int(quality.get("terrain_quads", 96)), mat)
+	if clip == null:
+		clip = Clipmap.new()
+		clip.name = "Terrain"
+		add_child(clip)
+		clip.setup(int(quality.get("terrain_quads", 96)))
+	clip.set_body(mat, ref.radius, field.bounds())
 	sky.set_detail(ref.id, true)
 
 func refresh_flats() -> void:
@@ -411,6 +439,7 @@ func refresh_flats() -> void:
 
 func advance(dt: float) -> void:
 	sol.advance(dt)
+	_slip(dt)
 
 ## Call once per frame after the camera has moved.
 func update_view(cam: Vector3, dt: float) -> void:
@@ -437,17 +466,20 @@ func update_view(cam: Vector3, dt: float) -> void:
 	level += (sky_light.x + sky_light.y + sky_light.z) * 1.3
 	if air == null or camera_alt > air.top:
 		level = maxf(level, 0.85)
-	var target := clampf(1.0 / pow(maxf(level, 0.004) + 0.02, 0.42), 0.85, 3.6)
+	var key := lerpf(float(field.style.get("key", 1.0)) if field else 1.3, 1.3, smoothstep(0.02, 0.6, camera_alt / ref.radius))
+	var target := clampf(key / pow(maxf(level, 0.004) + 0.02, 0.42), 0.6, 9.0)
 	exposure = lerpf(exposure, target, 1.0 - exp(-dt * 1.6)) if dt > 0.0 else target
 	var ex := exposure * exposure_bias
 	RenderingServer.global_shader_parameter_set("sh_sun_dir", sun_dir)
 	RenderingServer.global_shader_parameter_set("sh_sun_e", Vector3.ONE * e0 * ex)
 	RenderingServer.global_shader_parameter_set("sh_center", center())
+	RenderingServer.global_shader_parameter_set("sh_up", up)
 	RenderingServer.global_shader_parameter_set("sh_time", fmod(sol.time, 3600.0))
 	var b := Basis(inertial_to_render(D3.v(1, 0, 0)), inertial_to_render(D3.v(0, 1, 0)), inertial_to_render(D3.v(0, 0, 1)))
 	RenderingServer.global_shader_parameter_set("sh_inertial", Projection(Transform3D(b, Vector3.ZERO)))
 	var amb := sky_light * e0 * ex
-	var gnd := (sun_color * maxf(mu, 0.0) * _shade + sky_light) * e0 * ex
+	var gc := ground_color()
+	var gnd := (sun_color * maxf(mu, 0.0) * _shade + sky_light) * gc * e0 * ex
 	RenderingServer.global_shader_parameter_set("sh_amb_sky", amb + Vector3.ONE * 0.012 * ex)
 	RenderingServer.global_shader_parameter_set("sh_amb_ground", gnd)
 	RenderingServer.global_shader_parameter_set("sh_ground_k", 1.0 - smoothstep(0.02, 1.2, camera_alt / ref.radius))
@@ -475,6 +507,8 @@ func update_view(cam: Vector3, dt: float) -> void:
 		clouds.update(self, cam)
 	# ---- sky
 	dome.visible = air != null and camera_alt < ref.radius * 30.0
+	(dome.material_override as ShaderMaterial).set_shader_parameter("overlap", 0.12 if terrain_visible else 0.004)
+	RenderingServer.global_shader_parameter_set("sh_haze", float(field.style.get("haze", 0.5)) if field else 1.0)
 	var sky_lum := (sky_light.x + sky_light.y + sky_light.z) * ex
 	var dark := clampf(1.0 - sky_lum * 7.0, 0.0, 1.0)
 	sky.stars.visible = dark > 0.01
@@ -488,6 +522,17 @@ func update_view(cam: Vector3, dt: float) -> void:
 	sky.sun_mat.set_shader_parameter("color", sun_color * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))) if air else Vector3.ONE * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))))
 	sky.sun_mat.set_shader_parameter("glare", _shade)
 	sky.update(self, cam, ex)
+
+## Average colour of the landscape, for light bounced onto ships and suits.
+func ground_color() -> Vector3:
+	if field == null:
+		return Vector3(0.2, 0.2, 0.2)
+	var a: Array = field.style.get("bounce_color", [0.2, 0.2, 0.2])
+	return Vector3(a[0], a[1], a[2])
+
+func dust_color() -> Vector3:
+	var c := ground_color()
+	return Vector3(pow(c.x, 0.7), pow(c.y, 0.7), pow(c.z, 0.7)) * 0.9
 
 func _update_sun_visibility(cam: Vector3, mu: float, dt: float) -> void:
 	_shade_clock -= dt

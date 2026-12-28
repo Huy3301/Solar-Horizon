@@ -43,7 +43,12 @@ void fragment() {
 	if (land > 0.002) {
 		float lum = dot(macro, vec3(0.3, 0.6, 0.1));
 		float green = clamp((macro.g - max(macro.r, macro.b)) / max(lum, 0.01) * 3.0, 0.0, 1.0);
-		shade_ground(d, macro, vec3(1.0), 1.0, al, nw, ro, ao);
+		vec4 pat;
+		// open woodland: dark crowns gather where the satellite saw green
+		shade_ground(d, macro, 1.0, al, nw, ro, ao, pat);
+		float trees = smoothstep(0.50, 0.72, pat.w * 0.6 + pat.y * 0.4 + green * 0.30 - 0.06) * smoothstep(0.05, 0.4, green)
+			* smoothstep(60.0, 260.0, dist) * (1.0 - v_misc.w);
+		al *= mix(vec3(1.0), vec3(0.42, 0.52, 0.40), trees * 0.8);
 		float flatness = dot(nw, up);
 		// wet, pale beach
 		float beach = (1.0 - smoothstep(1.2, 4.5, h)) * smoothstep(0.80, 0.95, flatness) * (1.0 - smoothstep(0.35, 0.6, lum)) * (1.0 - smoothstep(4000.0, 9000.0, dist));
@@ -53,7 +58,7 @@ void fragment() {
 		al = mix(al, vec3(0.80, 0.83, 0.88), snow);
 		ro = mix(ro, 0.55, snow);
 	}
-	float spec = 0.35 * land;
+	float spec = 0.0;
 	if (land < 0.998) {
 		float depth = max(-h, 0.0);
 		float far = smoothstep(3000.0, 12000.0, dist);
@@ -62,19 +67,21 @@ void fragment() {
 		vec3 V = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 		float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(wn, V), 0.0, 1.0), 5.0);
 		// body colour: turquoise shallows to deep blue
-		vec3 absorb = exp(-depth * vec3(0.32, 0.075, 0.045));
-		vec3 deep = vec3(0.004, 0.017, 0.040);
-		vec3 bed = vec3(0.30, 0.26, 0.17);
+		vec3 absorb = exp(-depth * vec3(1.5, 0.42, 0.26));
+		vec3 deep = vec3(0.004, 0.021, 0.046);
+		vec3 bed = vec3(0.26, 0.25, 0.16);
 		vec3 wc = deep + bed * absorb * 0.75 * (1.0 - far);
-		float foam = (1.0 - smoothstep(0.0, 0.9, depth)) * (0.5 + 0.5 * sin(h * 7.0 + sh_time * 1.3 + ws.x * 14.0)) * (1.0 - far);
+		wc *= 1.0 + (texture(tex_noise, v_plane / 2300.0).a - 0.5) * 0.7 * (1.0 - far);
+		float foam = (1.0 - smoothstep(150.0, 900.0, dist)) * (1.0 - smoothstep(0.0, 0.9, depth)) * (0.5 + 0.5 * sin(h * 7.0 + sh_time * 1.3 + ws.x * 14.0)) * (1.0 - far);
 		wc = mix(wc, vec3(0.72), foam * 0.7);
-		vec3 refl = v_sky / A_PI * mix(1.35, 0.8, clamp(reflect(-V, wn).y, 0.0, 1.0));
+		float ry = clamp(dot(reflect(-V, wn), up), 0.0, 1.0);
+		vec3 refl = v_sky / A_PI * mix(vec3(1.25, 1.22, 1.15), vec3(0.42, 0.55, 0.85), pow(ry, 0.45));
 		al = mix(wc * (1.0 - fr), al, land);
 		EMISSION = refl * fr * (1.0 - land) * v_trans;
 		nw = normalize(mix(wn, nw, land));
 		ro = mix(mix(0.13, 0.30, smoothstep(300.0, 9000.0, dist)), ro, land);
 		ao = mix(1.0, ao, land);
-		spec = mix(0.27, spec, land);
+		spec = mix(0.55, spec, land);
 	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	ALBEDO = al * v_trans * shade;

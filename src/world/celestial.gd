@@ -40,7 +40,7 @@ func setup(sol: SolarSystem) -> void:
 	milky = _add(cube_sphere(6), milky_mat)
 	stars_mat = _mat("res://shaders/stars.gdshader", -110)
 	stars = _add(_star_mesh(), stars_mat)
-	sun_mat = _mat("res://shaders/sun.gdshader", -60)
+	sun_mat = _mat("res://shaders/sun.gdshader", -45)
 	var q := ArrayMesh.new()
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
@@ -233,7 +233,6 @@ func update(world: World, cam: Vector3, exposure: float) -> void:
 		if show:
 			list.append(g)
 	list.sort_custom(func(a: Globe, b: Globe) -> bool: return a.dist > b.dist)
-	var air_in_front := world.air != null and world.camera_alt < world.air.top
 	for i in list.size():
 		var g: Globe = list[i]
 		var basis := world.body_basis(g.body)
@@ -248,7 +247,7 @@ func update(world: World, cam: Vector3, exposure: float) -> void:
 		g.mat.set_shader_parameter("ang", g.ang)
 		g.mat.set_shader_parameter("to_sun", to_sun)
 		g.mat.set_shader_parameter("sun_e", Vector3(e, e, e))
-		g.mat.set_shader_parameter("haze_front", 1.0 if (air_in_front and g.body != world.ref) else (2.0 if g.body == world.ref and world.air != null else 0.0))
+		g.mat.set_shader_parameter("haze_front", 2.0 if g.body == world.ref and world.air != null else 0.0)
 		if g.body.id == "earth":
 			g.mat.set_shader_parameter("night_gain", 0.55 * minf(exposure, 2.0))
 		if g.ring:

@@ -15,6 +15,8 @@ func _ready() -> void:
 	if args.has("quads"):
 		world.quality["terrain_quads"] = int(args["quads"])
 	add_child(world)
+	if args.has("bg"):
+		world.env.background_color = Color(args["bg"])
 	cam = Camera3D.new()
 	cam.near = 0.1
 	cam.far = 4.0e6

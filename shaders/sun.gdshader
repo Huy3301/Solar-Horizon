@@ -29,6 +29,6 @@ void fragment() {
 	float rays = 0.72 + 0.28 * sin(ang * 9.0 + 1.3) * sin(ang * 5.0 - 0.6);
 	float x = d / quad;
 	float edge = smoothstep(1.0, 0.35, x);
-	float halo = 0.0024 / (d * d + 0.0011) * 0.10 * rays + 0.05 * exp(-d * 15.0);
+	float halo = 0.00042 / (d * d + 0.00016) * rays + 0.16 * exp(-d * 17.0) + 0.05 * exp(-d * 6.0);
 	ALBEDO = disc + color * halo * edge * glare;
 }

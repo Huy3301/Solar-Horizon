@@ -94,6 +94,10 @@ sh_atm_g={
 "type": "vec3",
 "value": Vector3(0.7, 0.7, 0.7)
 }
+sh_haze={
+"type": "float",
+"value": 0.5
+}
 sh_lut_t={
 "type": "sampler2D",
 "value": ""
@@ -125,4 +129,12 @@ sh_amb_ground={
 sh_ground_k={
 "type": "float",
 "value": 1.0
+}
+sh_up={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+sh_scan={
+"type": "vec4",
+"value": Vector4(0, 0, 0, -1)
 }

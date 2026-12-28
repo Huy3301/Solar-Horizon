@@ -45,6 +45,20 @@ player: every number is a different one. Logs are in `build/check/`.
 
 One group of tests alone: `godot --headless --path . --script res://tests/run_tests.gd -- only=drive`
 
+### Does the drawing keep to the rules of Vulkan?
+
+A computer often forgives a mistake that makes a phone flicker or crash. After changing shaders, or the way something is
+drawn, let Vulkan's validation layer look on (`sudo apt install vulkan-validationlayers`, add `--gpu-validation`):
+
+```bash
+VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
+  godot --gpu-validation --path . res://src/dev/director.tscn -- script=scene.json out=pictures
+```
+
+One complaint is normal: `VUID-VkSubpassDescription2-externalFormatResolve-09338`. It is the engine's own, an empty project
+with edge smoothing gets it as well. Ten scenes, from the base to the gate and the menus, gave no other. `scene.json` is a
+director script, see [below](#developer-scenes).
+
 ## Build the APK
 
 Tell Godot once where the JDK and the Android SDK are (*Editor Settings → Export → Android*), and install the export

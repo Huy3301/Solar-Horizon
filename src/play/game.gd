@@ -526,6 +526,8 @@ func set_course(id: String) -> bool:
 		toast.emit("info", "Out of range", "Needs Drive %s" % Db.upgrade("drive")["tiers"][Db.drive_tier(id)]["name"])
 		return false
 	course = id
+	if ship.phase == Ship.Phase.DRIVE and ship.auto_target != id:
+		_engage()                       # change course on the way
 	objective_changed.emit()
 	return true
 
@@ -542,8 +544,10 @@ func drive() -> void:
 	if ship.phase == Ship.Phase.DRIVE:
 		ship.disengage()
 		return
-	if not can_drive():
-		return
+	if can_drive():
+		_engage()
+
+func _engage() -> void:
 	var d := Db.site(course)
 	var dir := PackedFloat64Array()
 	if not d.is_empty():

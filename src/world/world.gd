@@ -538,7 +538,10 @@ func update_view(cam: Vector3, dt: float) -> void:
 	clouds.update(self, cam)
 	# ---- sky
 	dome.visible = air != null and camera_alt < ref.radius * 30.0
-	(dome.material_override as ShaderMaterial).set_shader_parameter("overlap", 0.12 if terrain_visible else 0.004)
+	var dm := dome.material_override as ShaderMaterial
+	dm.set_shader_parameter("overlap", 0.12 if terrain_visible else 0.004)
+	if dome.visible:
+		dm.set_shader_parameter("drop", _basin(cam, dt))
 	RenderingServer.global_shader_parameter_set("sh_haze", float(field.style.get("haze", 0.5)) if field else 1.0)
 	var sky_lum := (sky_light.x + sky_light.y + sky_light.z) * ex
 	var dark := clampf(1.0 - sky_lum * 7.0, 0.0, 1.0)
@@ -553,6 +556,33 @@ func update_view(cam: Vector3, dt: float) -> void:
 	sky.sun_mat.set_shader_parameter("color", sun_color * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))) if air else Vector3.ONE * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))))
 	sky.sun_mat.set_shader_parameter("glare", _shade)
 	sky.update(self, cam, ex)
+
+const LOOKS := 24                          ## points around the camera where the ground is measured
+var _looks := PackedFloat32Array()
+var _look := 0
+var _drop := 0.0
+
+## Depth below the datum of the lowest ground in view. The sky has to reach down to it, or a black
+## gap opens between the two over basins such as Isidis on Mars.
+func _basin(cam: Vector3, dt: float) -> float:
+	if field == null or field.sea or camera_alt > air.top:
+		_drop = 0.0
+		_looks.clear()
+		return 0.0
+	var fresh := _looks.size() != LOOKS or dt <= 0.0
+	_looks.resize(LOOKS)
+	var up := up_at(cam)
+	var side := up.cross(Vector3.RIGHT if absf(up.x) < 0.8 else Vector3.UP).normalized()
+	var far := sqrt(2.0 * ref.radius * (maxf(camera_alt, 0.0) - minf(camera_ground, 0.0) + 40.0))
+	for i in (LOOKS if fresh else 1):
+		var p := cam + side.rotated(up, TAU * (_look % 8) / 8.0) * far * (0.35 + 0.45 * (_look / 8))
+		_looks[_look] = surface_height(p)
+		_look = (_look + 1) % LOOKS
+	var low := minf(camera_ground, 0.0)
+	for h in _looks:
+		low = minf(low, h)
+	_drop = -low if fresh else lerpf(_drop, -low, 1.0 - exp(-dt * 1.5))
+	return _drop
 
 ## Average colour of the landscape, for light bounced onto ships and suits.
 func ground_color() -> Vector3:

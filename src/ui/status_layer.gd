@@ -90,8 +90,12 @@ func _drive(cx: float, y: float) -> void:
 		return
 	var m := game.body_mark(id)
 	_text(Vector2(cx, y - 34.0), (Db.codex(id)["name"] as String).to_upper(), 24, _fade(Look.INK, opacity), "bold")
-	_text(Vector2(cx, y - 12.0), "%s     %s c" % [Db.distance_text(m.dist, true), _of_c(game.ship.speed)], 17, _fade(Look.CYAN, opacity))
+	_text(Vector2(cx, y - 12.0), "%s     %s" % [Db.distance_text(m.dist, true), _pace(game.ship.speed)], 17, _fade(Look.CYAN, opacity))
 
-func _of_c(v: float) -> String:
-	var c := v / SolarSystem.KM / 299792.458
-	return "%.0f" % c if c >= 10.0 else ("%.1f" % c if c >= 0.1 else "%.3f" % c)
+## Speed on the way between worlds: parts of the speed of light, or km/s once that says nothing.
+func _pace(v: float) -> String:
+	var kms := v / SolarSystem.KM
+	var c := kms / 299792.458
+	if c < 0.01:
+		return Db.group_digits(roundi(kms)) + " km/s"
+	return ("%.0f c" if c >= 10.0 else ("%.1f c" if c >= 0.1 else "%.2f c")) % c

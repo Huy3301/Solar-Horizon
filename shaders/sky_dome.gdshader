@@ -6,6 +6,7 @@ render_mode unshaded, skip_vertex_transform, cull_disabled, depth_draw_never, bl
 #include "res://shaders/lib/atmo.gdshaderinc"
 
 uniform float overlap = 0.12;          // how far the limb reaches in over the disc
+uniform float drop = 0.0;              // how far the ground in view lies below the datum
 
 varying vec3 v_r;
 varying vec3 v_m;
@@ -16,12 +17,13 @@ varying float v_t;
 void vertex() {
 	// UV.x = azimuth 0..1, UV.y = elevation row 0..1
 	vec3 ro = CAMERA_POSITION_WORLD - sh_center;
-	float r = max(length(ro), sh_radius + 0.5);
+	float gr = sh_radius - drop;
+	float r = max(length(ro), gr + 0.5);
 	vec3 up = ro / r;
 	vec3 sd = sh_sun_dir - up * dot(sh_sun_dir, up);
 	vec3 ax = length(sd) > 1e-3 ? normalize(sd) : normalize(cross(up, vec3(0.0, 0.0, 1.0)));
 	vec3 az = cross(up, ax);
-	float th = asin(clamp(sh_radius / r, 0.0, 1.0));           // horizon, measured from the nadir
+	float th = asin(clamp(gr / r, 0.0, 1.0));                  // horizon, measured from the nadir
 	bool inside = r < sh_atm_top;
 	float t1 = inside ? A_PI : asin(clamp(sh_atm_top / r, 0.0, 1.0));
 	float v = UV.y;
@@ -41,7 +43,7 @@ void vertex() {
 		float s = sqrt(disc);
 		float ta = max(-b - s, 0.0);
 		float tb = -b + s;
-		float dg = b * b - r * r + sh_radius * sh_radius;
+		float dg = b * b - r * r + gr * gr;
 		if (dg > 0.0 && b < 0.0) {
 			tb = -b - sqrt(dg);
 		}

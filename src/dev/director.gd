@@ -48,7 +48,7 @@ func perform(c: Dictionary) -> void:
 			game.controls.tap(c["a"])
 			game.step(DT)
 		"call":
-			game.call(c["f"])
+			game.callv(c["f"], c.get("args", []))
 		"trip":
 			await trip(c)
 		"story":
@@ -96,6 +96,26 @@ func perform(c: Dictionary) -> void:
 			game.ship.speed = float(c.get("speed", 60.0))
 			game.cam.switch(CameraRig.Mode.SHIP, 0.0)
 			game.cam.snap()
+		"until":                                    # fly on until the ground is this near
+			for i in 400:
+				if game.ship.altitude < float(c["alt"]) and game.world.ref.id == c.get("body", game.world.ref.id):
+					break
+				await simulate({"t": 0.2})
+		"cloud":                                    # in front of the biggest cloud nearby, level with it
+			var big := {}
+			for q: Dictionary in game.world.cumulus._clouds:
+				if q.has("o") and (big.is_empty() or float(q["w"]) > float(big["w"])):
+					big = q
+			var at: Vector3 = game.world.cumulus.global_transform * (big["o"] as Vector3)
+			var cu := game.world.up_at(at)
+			var way := game.world.north_at(at).rotated(cu, deg_to_rad(float(c.get("from", 0.0))))
+			game.ship.position = at + way * float(big["w"]) * float(c.get("off", 1.0)) + cu * float(c.get("up", 0.0)) * float(big["w"])
+			game.ship.basis = Basis.looking_at(-way, cu)
+			game.ship.phase = Ship.Phase.FLY
+			game.ship.speed = float(c.get("speed", 60.0))
+			game.cam.switch(CameraRig.Mode.SHIP, 0.0)
+			game.cam.snap()
+			print("cloud %.0f m wide, %.0f m away" % [big["w"], game.ship.position.distance_to(at)])
 		"orbit":
 			game.cam.orbit_target = game.ship.position + game.world.up_at(game.ship.position) * float(c.get("up", 1.2))
 			game.cam.orbit_dist = c.get("dist", 25.0)

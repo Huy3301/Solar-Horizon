@@ -423,6 +423,17 @@ func test_drive() -> void:
 	g.set_course("earth")
 	g.drive()
 	_fly(g, 60.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	# picking another world on the map under way changes course
+	g.set_course("mars")
+	g.drive()
+	_fly(g, 9.0, func() -> bool: return false)
+	g.set_course("moon")
+	check(g.ship.phase == Ship.Phase.DRIVE and g.ship.auto_target == "moon", "a new course under way turns the ship")
+	_fly(g, 90.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	check(g.world.ref.id == "moon", "and takes it there (%s)" % g.world.ref.id)
+	g.set_course("earth")
+	g.drive()
+	_fly(g, 60.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
 	for id: String in ["moon", "mars", "venus", "mercury", "jupiter", "ganymede", "callisto", "io", "europa", "saturn", "enceladus", "titan", "uranus", "neptune", "triton", "pluto", "charon", "earth"]:
 		if not check(Db.table("codex").has(id) and g.set_course(id), "%s is a destination" % id):
 			continue
@@ -438,7 +449,12 @@ func test_drive() -> void:
 		else:
 			g.world.ensure_loaded_blocking()
 			_fly(g, 0.2, func() -> bool: return false)
-			check(g.site != null and g.ship.position.distance_to(g.site.point("pad")) < 2500.0, "%s: arrives above the site" % id)
+			var pad := g.site.point("pad") if g.site else Vector3.INF
+			var up := g.world.up_at(g.ship.position)
+			check(g.site != null and g.ship.position.distance_to(pad) < 2500.0, "%s: arrives at the site" % id)
+			check(g.ship.ground > 250.0 and g.ship.ground < 1100.0 and g.ship.speed < 260.0, "%s: high above it and slow (%.0f m, %.0f m/s)" % [id, g.ship.ground, g.ship.speed])
+			var ahead := (pad - g.ship.position).normalized()
+			check(absf(g.ship.forward().dot(up)) < 0.5 and rad_to_deg(g.ship.forward().angle_to(ahead)) < 40.0, "%s: looks at it (nose %.0f deg, site %.0f deg off)" % [id, rad_to_deg(asin(g.ship.forward().dot(up))), rad_to_deg(g.ship.forward().angle_to(ahead))])
 	g.queue_free()
 	await process_frame
 

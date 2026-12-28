@@ -174,6 +174,7 @@ func _mark(m: Game.Mark) -> void:
 		var tip := p + d * 17.0
 		var s := d.orthogonal()
 		draw_colored_polygon(PackedVector2Array([tip, p + d * 6.0 + s * 8.0, p + d * 6.0 - s * 8.0]), _fade(m.color, a))
+	var over := off and p.y > size.y * 0.6         # near the lower edge the words go above the mark
 	match m.kind:
 		"goal", "ring":
 			var pulse := fmod(_t * 0.8, 1.0)
@@ -183,13 +184,13 @@ func _mark(m: Game.Mark) -> void:
 			_diamond(p, 9.0, _fade(m.color, a * lerpf(0.55, 1.0, near)), true)
 			_diamond(p, 13.0, _fade(m.color, a * 0.8 * near), false)
 			if m.dist > 9.0:
-				_text(p + Vector2(0, 34), Db.distance_text(m.dist), 17, _fade(Look.INK, a))
+				_text(p + Vector2(0, -23 if over else 34), Db.distance_text(m.dist), 17, _fade(Look.INK, a))
 		"ship":
 			var tex := Look.icon("rocket")
 			draw_circle(p, 13.0, _fade(Look.GLASS, a))
 			draw_texture_rect(tex, Rect2(p - Vector2(9, 9), Vector2(18, 18)), false, _fade(m.color, a))
 			if m.dist > 40.0:
-				_text(p + Vector2(0, 30), Db.distance_text(m.dist), 14, _fade(Look.DIM, a))
+				_text(p + Vector2(0, -19 if over else 30), Db.distance_text(m.dist), 14, _fade(Look.DIM, a))
 		"item":
 			var fade := a * clampf(remap(m.dist, 120.0, 400.0, 1.0, 0.45), 0.45, 1.0)
 			_pin(p, 14.0, _fade(m.color, fade), fade)
@@ -205,7 +206,7 @@ func _mark(m: Game.Mark) -> void:
 		"node":
 			var r := 15.0 + 3.0 * sin(_t * 6.0)
 			draw_arc(p, r, 0, TAU, 36, _fade(m.color, a), 2.6, true)
-			_text(p + Vector2(0, 34), "%d m" % roundi(m.dist), 15, _fade(Look.INK, a))
+			_text(p + Vector2(0, -25 if over else 34), "%d m" % roundi(m.dist), 15, _fade(Look.INK, a))
 		"body":
 			var r := 20.0
 			for q in 4:
@@ -213,8 +214,10 @@ func _mark(m: Game.Mark) -> void:
 				var sy := -1.0 if q < 2 else 1.0
 				var k := p + Vector2(sx, sy) * r
 				draw_polyline(PackedVector2Array([k - Vector2(sx * 9.0, 0), k, k - Vector2(0, sy * 9.0)]), _fade(m.color, a), 2.2, true)
-			_text(p + Vector2(0, r + 20.0), m.text, 18, _fade(Look.INK, a))
-			_text(p + Vector2(0, r + 37.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a), "medium")
+			if game.ship.phase != Ship.Phase.DRIVE:        # under way the read-out below says the same
+				var ty := -r - 25.0 if over else r + 20.0
+				_text(p + Vector2(0, ty), m.text, 18, _fade(Look.INK, a))
+				_text(p + Vector2(0, ty + 17.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a), "medium")
 
 ## A round badge with a point below it, so that it stands above the thing instead of on it.
 func _pin(p: Vector2, r: float, col: Color, a: float) -> void:

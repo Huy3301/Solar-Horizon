@@ -16,6 +16,8 @@ enum Phase { LANDED, TAKEOFF, FLY, LANDING, DRIVE }
 const GEAR_HEIGHT := 2.05
 const LOCAL_SPEED := 230.0
 const HOVER_TAKEOFF := 16.0
+const ARRIVE_HEIGHT := 460.0               ## the drive ends this high above the ground ...
+const ARRIVE_SHORT := 1250.0               ## ... and this far before the landing site
 
 var world: World
 var phase := Phase.LANDED
@@ -533,14 +535,17 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	var on_site := auto_site.size() == 3
 	var up_here := world.up_at(position)
 	if on_site:
-		# come down on the site from above, never along the ground
+		# come down on the site from above, never along the ground, and stop short of it
 		var up_site := world.body_dir_to_render(b, auto_site)
 		var from_center := D3.mul(rel, -1.0)
 		var r_now := D3.length(from_center)
 		var cosang := (from_center[0] * up_site.x + from_center[1] * up_site.y + from_center[2] * up_site.z) / r_now
 		var along := b.radius * acos(clampf(cosang, -1.0, 1.0))
-		var hover := clampf(b.radius * 0.012, 420.0, 1400.0) + clampf((along - 1500.0) * 0.32, 0.0, b.radius * 0.5)
+		var hover := ARRIVE_HEIGHT + clampf((along - ARRIVE_SHORT * 1.5) * 0.32, 0.0, b.radius * 0.5)
 		goal = D3.add(rel, D3.mul(D3.from3(up_site), b.radius + hover))
+		goal = D3.sub(goal, D3.from3(up_here.cross(basis.x).normalized() * ARRIVE_SHORT))
+		if world.field and b == world.ref:
+			goal = D3.add(goal, D3.from3(up_site * world.surface_height(position + D3.to3(goal))))
 	else:
 		goal = D3.add(rel, D3.from3(world.inertial_to_render(_view)))
 	var dist := D3.length(goal)
@@ -555,28 +560,36 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	var near := minf(_near, world.nearest_other(position))
 	vmax = maxf(_local_limit() * 1.6, drive_k * near)
 	var want := vmax
+	# the nearer the goal, the slower: this limit is kept exactly, or the ship would slam into place
+	var cap := dist * lerpf(0.8, 1.3, smoothstep(0.5, 6.0, dist / b.radius))
 	if on_site:
-		want = minf(want, maxf(dist * lerpf(0.55, 0.9, smoothstep(0.3, 3.0, dist / b.radius)), 60.0))
-	else:
-		want = minf(want, dist * 0.8)
-	want = minf(want, _wait_for_ground(0.12))
-	# on the last stretch to a viewpoint the nose comes round to the world while the ship glides on
-	var glide := 0.0 if on_site or b != world.ref else 1.0 - smoothstep(0.2, 1.5, dist / b.radius)
+		cap = maxf(dist * lerpf(0.6, 1.3, smoothstep(0.1, 3.0, dist / b.radius)), 60.0)
+	cap = minf(cap, _wait_for_ground(0.12))
+	# on the last stretch the nose turns to what there is to see while the ship glides on: the world
+	# itself at a viewpoint, the landing site and the horizon above ground
+	var glide := 0.0
+	if on_site:
+		glide = 1.0 - smoothstep(600.0, 3600.0, dist)
+	elif b == world.ref:
+		glide = 1.0 - smoothstep(0.2, 1.5, dist / b.radius)
 	var go := forward().lerp(dir, glide).normalized()
 	var aim := go.dot(dir)
 	want *= clampf((aim - 0.2) / 0.75, 0.04, 1.0)
-	speed = lerpf(speed, want, 1.0 - exp(-dt * (2.2 if want < speed else 1.6)))
+	speed = lerpf(speed, minf(want, cap), 1.0 - exp(-dt * (2.2 if want < speed else 1.6)))
+	if speed > cap:
+		speed = lerpf(speed, cap, 1.0 - exp(-dt * 9.0))
 	# turn smoothly onto the course
 	var nose := dir
 	if glide > 0.0:
-		nose = dir.lerp((D3.to3(D3.normalized(rel)) - basis.y * 0.13).normalized(), glide).normalized()
+		var face := up_here.cross(basis.x).normalized() - up_here * 0.17 if on_site else D3.to3(D3.normalized(rel)) - basis.y * 0.13
+		nose = dir.lerp(face.normalized(), glide).normalized()
 	var axis := forward().cross(nose)
 	var ang := forward().angle_to(nose)
 	if axis.length() > 1e-5:
 		var turn := minf(ang, (0.25 + ang * 1.3) * dt * (1.4 + glide * 1.2))
 		rotate_basis(axis.normalized(), turn)
 		_bank = lerpf(_bank, clampf(-axis.dot(basis.y) * 1.4, -0.8, 0.8), 1.0 - exp(-2.5 * dt))
-	if glide > 0.0:
+	if glide > 0.0 and not on_site:
 		var north := world.inertial_to_render(b.pole)
 		if north.dot(basis.y) < 0.0:
 			north = -north

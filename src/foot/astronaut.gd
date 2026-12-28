@@ -78,6 +78,7 @@ func _ready() -> void:
 		_parts[n] = _model if _model.name == n else _model.find_child(n, true, false)
 	_fmat = ShaderMaterial.new()
 	_fmat.shader = load("res://shaders/exhaust.gdshader")
+	_fmat.set_shader_parameter("dense", 4.0)
 	_fmat.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
 	_fmat.set_shader_parameter("r0", 0.05)
 	_fmat.set_shader_parameter("len", 0.75)
@@ -86,7 +87,7 @@ func _ready() -> void:
 		f.mesh = Ship.tube(0.05, 0.75)
 		f.material_override = _fmat
 		f.basis = Basis(Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, -1, 0))
-		f.position = Vector3(sx * 0.15, -0.02, 0.32)
+		f.position = Vector3(sx * 0.235, -0.12, 0.285)      # the nozzles of the pack
 		f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_part("Chest").add_child(f)
 		_flames.append(f)

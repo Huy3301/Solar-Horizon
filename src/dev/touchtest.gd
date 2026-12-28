@@ -9,7 +9,6 @@ var hud: Hud
 var out := ""
 var fails := 0
 var passed := 0
-var slow := false
 var part := 0
 var shots := true
 var _t0 := 0
@@ -27,8 +26,16 @@ func _ready() -> void:
 		out = "user://"
 	_t0 = Time.get_ticks_msec()
 	say("start on %s, %s, screen %s" % [OS.get_name(), RenderingServer.get_video_adapter_name(), DisplayServer.window_get_size()])
-	get_viewport().disable_3d = true          # software renderers: only draw the world for screenshots
+	# Software renderers need seconds for one frame of the world, so it is drawn for screenshots
+	# only. Frames are drawn by hand and never presented, because the emulator's screen can block.
+	RenderingServer.render_loop_enabled = false
+	get_viewport().disable_3d = true
+	if OS.has_feature("mobile"):
+		Engine.max_fps = 30
 	_run.call_deferred()
+
+func _process(_delta: float) -> void:
+	RenderingServer.force_draw(false, 1.0 / 60.0)
 
 func say(s: String) -> void:
 	print("TOUCH %6.1f  %s" % [(Time.get_ticks_msec() - _t0) / 1000.0, s])
@@ -66,8 +73,11 @@ func frame(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
 
+## Game time, not wall time: the game never advances more than 50 ms per frame.
 func seconds(t: float) -> void:
-	await frame(ceili(t / 0.05) if slow or OS.has_feature("mobile") else ceili(t * 60.0))
+	while t > 0.0:
+		await get_tree().process_frame
+		t -= minf(get_process_delta_time(), 0.05)
 
 func tap(p: Vector2) -> void:
 	touch(0, p, true)
@@ -105,19 +115,18 @@ func tap_button(root: Node, text: String) -> bool:
 	return true
 
 func until(cond: Callable, limit: float) -> bool:
-	var n := ceili(limit / 0.05) if slow or OS.has_feature("mobile") else ceili(limit * 60.0)
-	for i in n:
+	while limit > 0.0:
 		if cond.call():
 			return true
 		await get_tree().process_frame
+		limit -= minf(get_process_delta_time(), 0.05)
 	return cond.call()
 
 func shot(n: String, world := true) -> void:
 	if not shots:
 		return
 	get_viewport().disable_3d = not world
-	await frame(2)
-	await RenderingServer.frame_post_draw
+	await frame(3)
 	var im := get_viewport().get_texture().get_image()
 	if im:
 		im.save_png(out.path_join("touch_%s.png" % n))
@@ -137,7 +146,6 @@ func _run() -> void:
 	hud = main.get("hud")
 	await until(func() -> bool: return not (main.get("_cover") as Control).visible, 30.0)
 	check("title is showing", hud.title.visible)
-	say("frame %.0f ms" % (1000.0 / maxf(Engine.get_frames_per_second(), 0.01)))
 	await shot("title")
 	if not await tap_button(hud.title, "NEW"):
 		return finish()

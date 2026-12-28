@@ -15,6 +15,9 @@ uniform int layers = 4;
 uniform float opacity = 1.0;
 uniform float near_fade = 1.0;
 uniform float hole = 0.0;                             // radius served by the cumulus sprites
+uniform float fair = 0.62;                            // fair-weather cumulus in the gaps of the map
+uniform vec2 comb = vec2(1.0);                        // draws the billows out into streaks
+uniform vec2 light = vec2(1.0);                       // gain of sun and sky light
 
 varying vec3 v_dir;       // body direction of the shell point
 varying vec3 v_rd;        // render-space view ray
@@ -66,6 +69,9 @@ void vertex() {
 
 float noise_at(vec2 m, vec2 dx, vec2 dy, float cov) {
 	vec2 w = vec2(sh_time * 3.0, sh_time * 1.2);
+	m *= comb;
+	dx *= comb;
+	dy *= comb;
 	vec4 a = textureGrad(noise, (m + w) / 5200.0, dx / 5200.0, dy / 5200.0);
 	vec4 b = textureGrad(noise, (m + w * 1.6) / 1150.0, dx / 1150.0, dy / 1150.0);
 	float base = a.r * 0.72 + a.a * 0.28;
@@ -89,7 +95,7 @@ void fragment() {
 	// the map is coarse: scatter fair-weather cumulus through its gaps
 	vec3 cd = d * (sh_radius / 26000.0);
 	vec4 big = texture(noise, cd.xz + cd.y * 0.37);
-	cov = max(cov * 1.1, (big.a * 0.75 + big.r * 0.25) * 0.62 - 0.06);
+	cov = max(cov * 1.1, (big.a * 0.75 + big.r * 0.25) * fair - 0.06);
 	cov = clamp(cov, 0.0, 1.0);
 	if (cov < 0.02) {
 		discard;
@@ -109,13 +115,14 @@ void fragment() {
 	vec3 rd = anchor * normalize(v_rd);
 	vec3 sdir = anchor * sh_sun_dir;
 	vec3 tang = rd - d * dot(rd, d);
-	float slant = 1.0 / max(v_misc.y, 0.20);
+	float slant = 1.0 / max(v_misc.y, 0.30);
 	float tau = 0.0;
 	float lit = 0.0;
 	float wsum = 0.0;
 	float step_k = thickness / float(layers) * slant / sh_radius;
 	float trans = 1.0;
-	float jit = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	// a wide jitter would comb the edges: just enough to hide the slices
+	float jit = 0.35 + 0.3 * fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	for (int i = 0; i < layers; i++) {
 		// each layer sits a little deeper along the view ray; thin at bottom and top
 		float f = (float(i) + jit) / float(layers);
@@ -139,7 +146,7 @@ void fragment() {
 	float c = dot(normalize(v_rd), sh_sun_dir);
 	float ph = 0.62 + 0.38 * pow(max(c, 0.0), 6.0) * 2.4;       // silver lining towards the sun
 	float powder = mix(1.0, 0.72, alpha);
-	vec3 col = v_sun * (0.20 + 0.80 * lit) * ph * powder * 0.30 + v_sky * 0.34;
+	vec3 col = v_sun * (0.20 + 0.80 * lit) * ph * powder * 0.30 * light.x + v_sky * 0.34 * light.y;
 	float fade = clamp(v_misc.x / 700.0, 0.0, 1.0) * near_fade * ring;
 	ALBEDO = col * v_tr + v_ins;
 	ALPHA = alpha * opacity * fade;

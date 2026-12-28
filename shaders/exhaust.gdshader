@@ -6,11 +6,12 @@ global uniform float sh_time;
 uniform float power = 0.0;             // 0..1 throttle, up to 2 with boost
 uniform float r0 = 0.5;                // nozzle radius
 uniform float len = 6.0;               // length at full throttle
+uniform float dense = 1.0;             // thin little jets need more to show in daylight
 uniform vec3 tint : source_color = vec3(0.16, 0.42, 1.0);
 uniform vec3 hot : source_color = vec3(1.0, 0.90, 0.78);
 uniform sampler2D tex_noise : filter_linear_mipmap, repeat_enable;
 const float TUBE = 2.3;                // tube radius in nozzle radii (Ship.tube)
-const int STEPS = 10;
+const int STEPS = 12;
 varying vec3 v_p;
 varying flat vec3 v_ro;
 
@@ -44,7 +45,7 @@ void fragment() {
 		discard;
 	}
 	float dt = (t1 - t0) / float(STEPS);
-	float t = t0 + dt * fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	float t = t0 + dt * (0.25 + 0.5 * fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))));
 	vec3 sum = vec3(0.0);
 	float shock = smoothstep(0.45, 1.3, power);
 	for (int i = 0; i < STEPS; i++) {
@@ -61,6 +62,6 @@ void fragment() {
 		sum += tint * sheath + mix(tint, hot, 0.55 * end) * core * 0.9 + hot * disc * 1.8;
 		t += dt;
 	}
-	sum *= dt / r0 * (0.16 + 0.34 * min(power, 1.6));
+	sum *= dt / r0 * (0.16 + 0.34 * min(power, 1.6)) * dense;
 	ALBEDO = (1.0 - exp(-sum)) * 1.7;
 }

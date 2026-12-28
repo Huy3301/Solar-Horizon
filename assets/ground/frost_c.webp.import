@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dlxe3yddyh3l6"
-path.bptc="res://.godot/imported/snow_n.webp-2c59f43229ee172d7e0a8e9d2728343d.bptc.ctex"
-path.astc="res://.godot/imported/snow_n.webp-2c59f43229ee172d7e0a8e9d2728343d.astc.ctex"
+uid="uid://dkv7dle2tehs6"
+path.s3tc="res://.godot/imported/frost_c.webp-5deb7e4e9124f99a0d1ce7bb8edb3360.s3tc.ctex"
+path.etc2="res://.godot/imported/frost_c.webp-5deb7e4e9124f99a0d1ce7bb8edb3360.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,13 +12,13 @@ metadata={
 
 [deps]
 
-source_file="res://assets/ground/snow_n.webp"
-dest_files=["res://.godot/imported/snow_n.webp-2c59f43229ee172d7e0a8e9d2728343d.bptc.ctex", "res://.godot/imported/snow_n.webp-2c59f43229ee172d7e0a8e9d2728343d.astc.ctex"]
+source_file="res://assets/ground/frost_c.webp"
+dest_files=["res://.godot/imported/frost_c.webp-5deb7e4e9124f99a0d1ce7bb8edb3360.s3tc.ctex", "res://.godot/imported/frost_c.webp-5deb7e4e9124f99a0d1ce7bb8edb3360.etc2.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

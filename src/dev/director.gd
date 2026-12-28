@@ -84,6 +84,18 @@ func perform(c: Dictionary) -> void:
 			game.cam.aim = (n.rotated(up2, -deg_to_rad(float(c.get("yaw", 0)))) + up2 * tan(deg_to_rad(float(c.get("pitch", -6))))).normalized()
 			game.hero.face = (game.cam.aim - up2 * game.cam.aim.dot(up2)).normalized()
 			game.cam.snap()
+		"hover":                                    # ship at a height, nose at yaw / pitch degrees
+			var u := game.world.up_at(game.ship.position)
+			game.ship.position += u * (float(c["alt"]) - game.world.altitude(game.ship.position))
+			game.world.rebase(game.ship.position)
+			u = game.world.up_at(game.ship.position)
+			var f := game.world.north_at(game.ship.position).rotated(u, -deg_to_rad(float(c.get("yaw", 0))))
+			f = (f + u * tan(deg_to_rad(float(c.get("pitch", -8))))).normalized()
+			game.ship.basis = Basis.looking_at(f, u)
+			game.ship.phase = Ship.Phase.FLY
+			game.ship.speed = float(c.get("speed", 60.0))
+			game.cam.switch(CameraRig.Mode.SHIP, 0.0)
+			game.cam.snap()
 		"orbit":
 			game.cam.orbit_target = game.ship.position + game.world.up_at(game.ship.position) * float(c.get("up", 1.2))
 			game.cam.orbit_dist = c.get("dist", 25.0)

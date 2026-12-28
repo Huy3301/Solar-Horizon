@@ -88,9 +88,12 @@
       "goal": "Wake the relay", "hint": "The lights are moving this time.",
       "say": [["h", "Careful. These ones move."]],
       "after": [["h", "Three. The next one is just next door, under all that ice."]]},
+    {"id": "io_sulfur", "ch": 3, "kind": "mine", "body": "io", "need": {"sulfur": 12}, "goal": "Mine sulfur for the next drive", "hint": "SCAN shows where the yellow crystals are.",
+      "say": [["h", "One errand before we leave. The next drive burns sulfur, and there is none under the ice."]],
+      "after": [["h", "That will do. It smells terrible, I am told."]]},
     {"id": "to_europa", "ch": 3, "kind": "travel", "body": "europa",
       "goal": "Fly to Europa", "hint": "Take off and tap DRIVE.",
-      "say": [["h", "Collect some sulfur before we go. I will want it for the next drive."]]},
+      "say": [["h", "Europa is a short hop from here. Mind the radiation, and enjoy the view."]]},
 
     {"id": "europa_land", "ch": 4, "kind": "land", "body": "europa",
       "goal": "Land on the ice", "hint": "Tap LAND. The ship will find the beacon.",

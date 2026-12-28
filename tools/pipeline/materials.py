@@ -19,7 +19,6 @@ MATS = {
     'strata': ('cliff_side', 0.9),
     'rock': ('rock_face_03', 0.9),
     'crust': ('rock_boulder_dry', 0.9),
-    'snow': ('snow_02', 1.2),
     'grass': ('leafy_grass', 0.8),
     'stony': ('rock_ground_02', 0.9),
     'drymud': ('dry_ground_01', 0.9),

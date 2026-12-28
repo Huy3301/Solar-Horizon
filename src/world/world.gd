@@ -76,8 +76,8 @@ func _ready() -> void:
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun_light.directional_shadow_max_distance = 170.0
 	sun_light.directional_shadow_split_1 = 0.11
-	sun_light.shadow_bias = 0.04
-	sun_light.shadow_normal_bias = 1.6
+	sun_light.shadow_bias = 0.06
+	sun_light.shadow_normal_bias = 3.4
 	sun_light.shadow_blur = 0.45
 	add_child(sun_light)
 	var we := WorldEnvironment.new()
@@ -502,7 +502,7 @@ func update_view(cam: Vector3, dt: float) -> void:
 	sun_light.light_color = Color(sc.x / m, sc.y / m, sc.z / m).linear_to_srgb()
 	sun_light.light_energy = m * e0 * ex / PI * _shade * cumulus.shade
 	sun_light.visible = sun_light.light_energy > 0.002
-	sun_light.shadow_blur = 0.55 if air else 0.30      # sharper where nothing scatters the light
+	sun_light.shadow_blur = 1.25 if air else 1.0
 	var ref_up := Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.RIGHT
 	sun_light.basis = Basis.looking_at(-sun_dir, ref_up)
 	# ---- terrain

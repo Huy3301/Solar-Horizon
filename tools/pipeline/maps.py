@@ -300,6 +300,9 @@ def do_earth():
     # a little more light and saturation than the raw composite: it was made very dark
     g = lum(filled)[..., None]
     filled = np.clip(g + (filled - g) * 1.18, 0, 1) * 1.28
+    # red deserts turn pink behind blue air: lean them towards ochre
+    dry = smooth(0.10, 0.42, (filled[..., 0] - filled[..., 1]) / (filled.sum(-1) + 1e-4))[..., None]
+    filled = filled * (1 + dry * (np.array([0.84, 1.12, 0.80], np.float32) - 1))
     rgba = np.concatenate([filled, cov[..., None]], -1).astype(np.float32)
     n = 2048
     faces = cm.equirect_to_cube(rgba, n, lon0, -180, ss=2)
@@ -466,6 +469,20 @@ def do_titan():
     nrm = normals(dem.astype(np.float32) * k, R, 512, lon0, 0)
     save_cube('titan', 'normal', nrm * .5 + .5, 'jpg', 93)
     globe_preview('titan', lin2srgb(f), nrm, lon0=lon0)
+
+
+def do_titan_clouds():
+    """Methane cirrus: long streaks along the winds, with clear lanes between them."""
+    n = 512
+    faces = []
+    for i in range(6):
+        d = cm.face_dirs(i, n)
+        q = d * np.array([1.0, 3.4, 1.0])                         # winds blow east-west
+        q = q + 0.10 * np.stack([fbm(d, 5, 3, 61), fbm(d, 5, 3, 71), fbm(d, 5, 3, 81)], -1)
+        streak = fbm(q, 9, 6, 91, 0.58)
+        field = fbm(d * np.array([1.0, 2.0, 1.0]), 3.0, 3, 101)
+        faces.append(np.clip(smooth(-0.12, 0.42, streak) * smooth(-0.35, 0.25, field), 0, 1))
+    save_cube('titan', 'clouds', np.stack(faces, 0), 'jpg', 92)
 
 
 def do_pluto():

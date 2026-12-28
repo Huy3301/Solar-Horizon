@@ -175,6 +175,8 @@ func _run() -> void:
 	get_viewport().disable_3d = true
 	await until(func() -> bool: return not (main.get("_cover") as Control).visible, 30.0)
 	check("title is showing", hud.title.visible)
+	await until(func() -> bool: return not Stock.kept.is_empty(), 60.0)
+	check("sounds, icons and models are read ahead", Stock.kept.size() > 150 and null not in Stock.kept, "%d files" % Stock.kept.size())
 	await shot("title")
 	if not await tap_button(hud.title, "NEW"):
 		return finish()

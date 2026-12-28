@@ -5,7 +5,7 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "smooth", "trial", "layout"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "smooth", "ahead", "sound", "trial", "layout"]
 
 var passed := 0
 var failed := 0
@@ -1084,6 +1084,112 @@ func test_smooth() -> void:
 	watch.call("arrived", 3.0, 0, nothing, never)
 	h.queue_free()
 	g.queue_free()
+	await process_frame
+
+## Nothing is read from storage in the middle of play, and what grows and lies about is there before the player is.
+func test_ahead() -> void:
+	var stock := Stock.new()
+	root.add_child(stock)
+	while is_instance_valid(stock):
+		await process_frame
+	check(Stock.kept.size() > 150 and null not in Stock.kept, "sounds, icons, models and plants are read while the title is showing (%d files)" % Stock.kept.size())
+	var ready := {"res://assets/sky/milkyway.jpg": true}         # the sky has it from the start
+	for f in Stock.wanted():
+		ready[f] = true
+	var g := Game.new()
+	g.set_process(false)
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	for body: String in Db.table("sites"):
+		g._on_reference(body)
+		g._enter(body, Db.site(body)["lon"], Db.site(body)["lat"])
+		var here := ready.duplicate()
+		for f in World.paints(body):
+			here[f] = true
+		var late := {}
+		var look := func(m: Material) -> void:
+			if m is ShaderMaterial and m.shader:
+				for u: Dictionary in m.shader.get_shader_uniform_list():
+					var t: Variant = m.get_shader_parameter(u["name"])
+					if t is Texture and t.resource_path != "" and not here.has(t.resource_path):
+						late[t.resource_path] = true
+		look.call(g.world.terrain_mat)
+		g.scatter.fill_now(g.cam.position)
+		for n: Node in g.site.find_children("*", "", true, false) + g.scatter.get_children():
+			if n.scene_file_path != "" and not here.has(n.scene_file_path):
+				late[n.scene_file_path] = true
+			if n is GeometryInstance3D:
+				look.call(n.material_override)
+				var mesh: Mesh = n.mesh if n is MeshInstance3D else n.multimesh.mesh if n is MultiMeshInstance3D and n.multimesh else null
+				for k in mesh.get_surface_count() if mesh else 0:
+					look.call(mesh.surface_get_material(k))
+		check(late.is_empty(), "%s: all pictures and models are there on arrival, except %s" % [body, late.keys()])
+	# low and fast over the base
+	g._on_reference("earth")
+	g._enter("earth", Db.site("earth")["lon"], Db.site("earth")["lat"])
+	g._set_foot(false)
+	g.locked = 0.0
+	g.ship.place_flying(g.world.surface_point(Vector3.ZERO) + Vector3.UP * 60.0, Basis(Vector3.UP, 1.2), Ship.LOCAL_SPEED, 1.0)
+	g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+	g.step(1.0 / 60.0)
+	g.scatter.fill_now(g.cam.position)
+	var empty := 0
+	var all := 0
+	for i in 240:
+		g.controls.clear()
+		g.controls.throttle = 1.0
+		g.controls.steer = Vector2(0.0, clampf((60.0 - g.ship.ground) * 0.02, -0.6, 0.6))
+		g.step(1.0 / 60.0)
+		var since := Time.get_ticks_msec()     # on a phone the other threads have a whole frame for it
+		while g.scatter._done.size() < g.scatter._jobs.size() and Time.get_ticks_msec() - since < 300:
+			OS.delay_msec(1)
+		if i > 60 and i % 12 == 0:
+			for y in g.scatter._layers:
+				if y.reach < g.ship.speed:
+					continue
+				for key: Vector4i in y.want:
+					if y.want[key] < y.reach * y.reach * 0.3:
+						all += 1
+						empty += int(not g.scatter._cells.has(key))
+	check(g.ship.speed > 200.0 and all > 1000 and empty < all * 0.05, "at %.0f m/s trees and rocks are there in time: %d of %d places near the ship are still empty" % [g.ship.speed, empty, all])
+	g.queue_free()
+	await process_frame
+
+## Every sound that loops, played over its seam by the game's own decoder. A jump there would tick each time round.
+func test_sound() -> void:
+	var loops := {}
+	for f: String in ["res://src/audio/sfx.gd", "res://src/play/game.gd"]:
+		for m in RegEx.create_from_string("loop\\(\"(\\w+)\"").search_all(FileAccess.get_file_as_string(f)):
+			loops[m.get_string(1)] = true
+	for f in DirAccess.get_files_at(Sfx.DIR):
+		if f.begins_with("music_") and f.ends_with(".ogg"):
+			loops[f.get_basename()] = true
+	check(loops.size() > 20, "found the sounds that loop: %d" % loops.size())
+	for n: String in loops:
+		var s := load(Sfx.DIR + n + ".ogg").duplicate() as AudioStreamOggVorbis
+		if not check(s != null, n + ".ogg is there"):
+			continue
+		s.loop = true
+		var p := s.instantiate_playback()
+		var second := int(AudioServer.get_mix_rate())
+		p.start(s.get_length() - 1.0)
+		var w := p.mix_audio(1.0, second * 2)
+		var bends: PackedFloat32Array = []        # how far each step is off the mean of its neighbours
+		var tick := 0.0
+		for i in range(2, w.size() - 1):
+			var d := w[i] * 1.5 - w[i - 1] * 1.5 + w[i - 2] * 0.5 - w[i + 1] * 0.5
+			var bend := maxf(absf(d.x), absf(d.y))
+			bends.append(bend)
+			if absi(i - second) < 8:
+				tick = maxf(tick, bend)
+		bends.sort()
+		check(tick < maxf(bends[int(bends.size() * 0.999)] * 1.5, 0.0015), "%s does not tick where it starts again (%.4f, usually up to %.4f)" % [n, tick, bends[int(bends.size() * 0.999)]])
+	var fx := Sfx.new()
+	root.add_child(fx)
+	check(AudioServer.get_bus_effect_count(0) > 0 and AudioServer.get_bus_effect(0, 0) is AudioEffectHardLimiter, "many loud sounds at once are held back before they crackle")
+	fx.queue_free()
 	await process_frame
 
 ## Opens every screen at the shapes phones and tablets come in. Buttons must be reachable and big

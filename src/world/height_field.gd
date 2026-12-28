@@ -32,6 +32,7 @@ var flats: Array[PackedFloat64Array] = []
 
 var dem_texture: ImageTexture
 var tile_textures: Array[ImageTexture] = []
+var paints: Array[Resource] = []       ## what the ground is painted with, held in memory
 
 static func exists(body_id: String) -> bool:
 	return ResourceLoader.exists("res://assets/planets/%s/height.webp" % body_id)

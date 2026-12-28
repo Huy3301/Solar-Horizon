@@ -32,6 +32,10 @@ func _ready() -> void:
 		if AudioServer.get_bus_index(b) < 0:
 			AudioServer.add_bus()
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, b)
+	if AudioServer.get_bus_effect_count(0) == 0:          # engines, wind, music and a crash at once must not crackle
+		var limit := AudioEffectHardLimiter.new()
+		limit.ceiling_db = -0.5
+		AudioServer.add_bus_effect(0, limit)
 	for i in 12:
 		var p := AudioStreamPlayer.new()
 		p.bus = "Fx"

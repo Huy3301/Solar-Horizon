@@ -397,6 +397,21 @@ def hum_ice():
     return level(y, -24)
 
 
+def encode(p, y, q):
+    ch = 2 if y.ndim == 2 else 1
+    raw = (np.clip(y, -1, 1).astype('<f4')).tobytes()
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'f32le', '-ar', str(SR), '-ac', str(ch), '-i', '-', '-c:a', 'libvorbis', '-q:a', str(q), '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact', p], input=raw, check=True)
+
+
+def seam(p, ch):
+    """How far the signal jumps where the encoded loop starts again, over the 99.9th percentile of such steps inside.
+    Steps below 1/2000 of full scale cannot be heard in any sound."""
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', p, '-f', 'f32le', '-'], capture_output=True, check=True).stdout
+    y = np.frombuffer(raw, '<f4').reshape(-1, ch)
+    bend = lambda a: np.abs(a[2:-1] - a[1:-2] - (a[1:-2] - a[:-3] + a[3:] - a[2:-1]) / 2).max(1)
+    return float(bend(np.concatenate([y[-2:], y[:2]]))[0] / max(np.quantile(bend(y), .999), .001))
+
+
 def write(name, y, q, loop):
     os.makedirs(OUT, exist_ok=True)
     y = np.asarray(y)
@@ -404,12 +419,21 @@ def write(name, y, q, loop):
         y = fade(y, .0006, min(.03, len(y) / SR * .2))
     y = y - y.mean(0)
     ch = 2 if y.ndim == 2 else 1
-    raw = (np.clip(y, -1, 1).astype('<f4')).tobytes()
     p = os.path.join(OUT, name + '.ogg')
-    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'f32le', '-ar', str(SR), '-ac', str(ch), '-i', '-', '-c:a', 'libvorbis', '-q:a', str(q), '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact', p], input=raw, check=True)
+    encode(p, y, q)
+    j = back = 0
+    if loop:
+        # The encoder treats end and start each on its own, and that can click. The sound is a perfect loop, so
+        # the file may start anywhere: a little earlier, until both ends meet.
+        tries = [(seam(p, ch), 0)]
+        while tries[-1][0] > .5 and len(tries) < 400:
+            encode(p, np.roll(y, secs(len(tries) * .013), axis=0), q)
+            tries.append((seam(p, ch), len(tries)))
+        j, back = min(tries)
+        if back != tries[-1][1]:
+            encode(p, np.roll(y, secs(back * .013), axis=0), q)
     r = np.sqrt(np.mean(y ** 2))
-    j = np.abs(y[0] - y[-1]).max() if loop else 0
-    print('%-14s %5.2f s  %d ch  rms %5.1f dB  peak %4.2f  %s %4d kB' % (name, len(y) / SR, ch, 20 * np.log10(r + 1e-9), np.abs(y).max(), 'seam %.3f' % j if loop else '          ', os.path.getsize(p) // 1024), flush=True)
+    print('%-14s %5.2f s  %d ch  rms %5.1f dB  peak %4.2f  %s %4d kB' % (name, len(y) / SR, ch, 20 * np.log10(r + 1e-9), np.abs(y).max(), 'seam %.2f, %3d ms earlier' % (j, back * 13) if loop else '', os.path.getsize(p) // 1024), flush=True)
 
 
 if __name__ == '__main__':

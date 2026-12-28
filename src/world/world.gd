@@ -383,15 +383,28 @@ func _load_async(b: SolarSystem.Body) -> void:
 	if _loading != "" or _fields.has(b.id):
 		return
 	_loading = b.id
+	var pictures := paints(b.id)
 	_loader = Thread.new()
 	_loader.start(func() -> HeightField:
 		var f := HeightField.load_body(b)
-		for n: String in ["albedo.webp", "albedo.jpg", "normal.jpg"]:
-			var p := "res://assets/planets/%s/%s" % [b.id, n]
-			if ResourceLoader.exists(p):
-				f.style["_" + n] = load(p)
+		for p in pictures:
+			f.paints.append(load(p))
 		_loaded.call_deferred(b.id)
 		return f, Thread.PRIORITY_LOW)
+
+## The pictures the ground of a world is painted with: some 25 MB. _bind_field() finds them in memory.
+static func paints(id: String) -> PackedStringArray:
+	var all: Array = ["albedo.webp", "albedo.jpg", "normal.jpg", "clouds.jpg", "night.jpg"].map(func(f: String) -> String: return "planets/%s/%s" % [id, f])
+	var s: Dictionary = Db.table("terrain")[id]
+	for t: String in s["tiles"]:
+		all.append("tiles/%s.png" % t)
+	for g: String in s["ground"]:
+		all.append_array(["ground/%s_c.webp" % g, "ground/%s_n.webp" % g])
+	var out := PackedStringArray()
+	for f: String in all:
+		if ResourceLoader.exists("res://assets/" + f):
+			out.append("res://assets/" + f)
+	return out
 
 ## Takes over what the loader has read, waiting for it if need be.
 func _loaded(which := "") -> void:

@@ -13,6 +13,8 @@ class Layer:
 	var cell := 10.0
 	var reach := 50.0
 	var count := 10
+	var want: Dictionary = {}          ## cells in reach -> square of the distance
+	var at := PackedFloat64Array()     ## where the camera was when they were found
 
 class Cell:
 	var node: MultiMeshInstance3D
@@ -24,6 +26,7 @@ class Cell:
 	var mesh: Array
 
 const MAX_JOBS := 3
+const PLACES := 200                    ## how many places around the camera are looked at in one frame
 
 var world: World
 var solids: Array = []                 ## [Transform3D, Colliders] of cells close to the player
@@ -38,6 +41,12 @@ var _done: Array = []
 var _lock := Mutex.new()
 var _gen := 0
 var _clock := 0.0
+var _li := 0                           # the search for cells in reach goes on here in the next frame: layer, row,
+var _row := 0                          # and what was found in it so far
+var _found: Dictionary = {}
+var _todo: Array = []                  # cells still to be filled, the most urgent last
+var _was := PackedFloat64Array()       # where the camera was when that list was made, and how long ago
+var _since := 0.0
 var _avoid: Array[PackedFloat64Array] = []   # x y z radius (body space)
 static var _lib: Dictionary = {}
 
@@ -57,6 +66,9 @@ func clear() -> void:
 		(_cells[k] as Cell).node.queue_free()
 	_cells.clear()
 	_layers.clear()
+	_todo.clear()
+	_li = 0
+	_row = 0
 	solids.clear()
 	body = ""
 
@@ -177,57 +189,96 @@ static func _direction(face: int, u: float, v: float, r: float) -> PackedFloat64
 func update(cam: Vector3, dt: float) -> void:
 	_collect()
 	_clock -= dt
-	if _clock > 0.0 or body == "" or world.field == null or body != world.ref.id:
+	_since += dt
+	if body == "" or world.field == null or body != world.ref.id:
 		return
-	_clock = 0.2
+	if _li < _layers.size():
+		_look_around(cam)
+	elif _clock <= 0.0:
+		_clock = 0.2
+		_li = 0
+		_tend(cam)
+	_fill_next(MAX_JOBS)
+
+## Finds the cells in reach, a few rows at a time: all at once would be felt on a phone, five times a second.
+func _look_around(cam: Vector3) -> void:
 	var over := world.camera_alt - world.camera_ground
 	var r := world.ref.radius
-	var here := world.to_body(cam)
-	var want: Dictionary = {}
-	var todo: Array = []
-	var dirc := D3.normalized(here)
-	var fr := D3.tangent_frame(dirc)
-	solids = []
-	for li in _layers.size():
-		var y := _layers[li]
-		if over > y.reach * 0.85:
-			continue
+	var left := PLACES
+	while _li < _layers.size() and left > 0:
+		var y := _layers[_li]
+		if _row == 0:
+			if over > y.reach * 0.85:
+				y.want = {}
+				y.at = PackedFloat64Array()
+				_li += 1
+				continue
+			var here := world.to_body(cam)
+			if not y.at.is_empty() and D3.length(D3.sub(here, y.at)) < y.cell * 0.1:       # still the same ones
+				_li += 1
+				continue
+			y.at = here
+			_found = {}
+		var dirc := D3.normalized(y.at)
+		var fr := D3.tangent_frame(dirc)
+		var mid := D3.mul(dirc, r)
 		var st := y.cell * 0.72
 		var k := ceili(y.reach / st)
-		for i in range(-k, k + 1):
-			for j in range(-k, k + 1):
-				var px := i * st
-				var pz := j * st
-				if px * px + pz * pz > y.reach * y.reach * 1.1:
-					continue
-				var q := D3.normalized(D3.add(D3.mul(dirc, r), D3.xform(fr, PackedFloat64Array([px, 0.0, pz]))))
-				var a := _address(q, r)
-				var key := Vector4i(li * 8 + int(a[0]), floori(a[1] / y.cell), floori(a[2] / y.cell), 0)
-				if want.has(key):
-					continue
-				want[key] = true
-				if not _cells.has(key) and not _jobs.has(key):
-					todo.append([px * px + pz * pz + li * 10.0, key])
+		var px := (_row - k) * st
+		for j in range(-k, k + 1):
+			var pz := j * st
+			var d2 := px * px + pz * pz
+			if d2 > y.reach * y.reach * 1.1:
+				continue
+			left -= 1
+			var a := _address(D3.normalized(D3.add(mid, D3.xform(fr, PackedFloat64Array([px, 0.0, pz])))), r)
+			var key := Vector4i(_li * 8 + int(a[0]), floori(a[1] / y.cell), floori(a[2] / y.cell), 0)
+			if not _found.has(key):
+				_found[key] = d2
+		_row += 1
+		if _row > 2 * k:
+			y.want = _found
+			_row = 0
+			_li += 1
+
+## Clears away what is out of reach, picks the meshes for the distance, and notes what is missing.
+func _tend(cam: Vector3) -> void:
+	var over := world.camera_alt - world.camera_ground
+	solids = []
 	for key: Vector4i in _cells.keys():
 		var c: Cell = _cells[key]
-		if not want.has(key):
+		var y := _layers[c.layer]
+		if not y.want.has(key):
 			c.node.queue_free()
 			_cells.erase(key)
 			continue
 		if c.node.multimesh == null:
 			continue
 		var dist := c.node.position.distance_to(cam)
-		var near := dist < _layers[c.layer].reach * 0.45
+		var near := dist < y.reach * 0.45
 		if near != c.near:
 			c.near = near
 			c.node.multimesh.mesh = c.mesh[0 if near else 1]
-		if c.solids and dist < _layers[c.layer].cell * 1.2 + 12.0 and over < 40.0:
+		if c.solids and dist < y.cell * 1.2 + 12.0 and over < 40.0:
 			solids.append([c.node.transform, c.solids])
-	todo.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	for t: Array in todo:
-		if _jobs.size() >= MAX_JOBS:
-			break
-		_start(t[1])
+	var here := world.to_body(cam)
+	var pace := D3.length(D3.sub(here, _was)) / _since if _since > 0.0 and not _was.is_empty() else 0.0
+	_was = here
+	_since = 0.0
+	_todo.clear()
+	for y in _layers:
+		if pace > y.reach:                         # gone again within a second; the big ones need the time
+			continue
+		for key: Vector4i in y.want:
+			if not _cells.has(key) and not _jobs.has(key):
+				_todo.append([y.want[key] / (y.reach * y.reach), key])
+	_todo.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+
+func _fill_next(jobs: int) -> void:
+	while _jobs.size() < jobs and not _todo.is_empty():
+		var key: Vector4i = _todo.pop_back()[1]
+		if not _cells.has(key) and not _jobs.has(key):
+			_start(key)
 
 ## Middle of the closest trunk, or INF.
 func nearest_tree(p: Vector3, limit: float) -> Vector3:
@@ -258,15 +309,21 @@ func _start(key: Vector4i) -> void:
 
 ## Fills everything around the camera before the first frame is shown.
 func fill_now(cam: Vector3) -> void:
-	for i in 400:
-		_clock = 0.0
-		update(cam, 0.0)
-		if _jobs.is_empty():
-			break
+	if body == "" or world.field == null or body != world.ref.id:
+		return
+	_li = 0
+	_row = 0
+	while _li < _layers.size():
+		_look_around(cam)
+	_since = 0.0
+	_tend(cam)
+	while not _todo.is_empty() or not _jobs.is_empty():
+		_fill_next(16)
 		for k: Vector4i in _jobs.keys():
 			WorkerThreadPool.wait_for_task_completion(_jobs[k])
 			_jobs[k] = -1
 		_collect()
+	_tend(cam)
 
 func _collect() -> void:
 	if _done.is_empty():

@@ -83,6 +83,7 @@ func _start_up() -> void:
 			game.scatter.fill_now(game.cam.position)
 			Sfx.music("title")
 			Warmup.start(game.world)
+			add_child(Stock.new())
 
 func _to_title_scene() -> void:
 	game.new_game()

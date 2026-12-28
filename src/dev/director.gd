@@ -190,6 +190,7 @@ func simulate(c: Dictionary) -> void:
 		game.step(DT)
 		if ui and ui.has_method("tick"):
 			ui.call("tick", DT)
+		OS.delay_msec(int(c.get("rest", 0)))      # what a frame leaves the other threads, in milliseconds
 		if film != "":
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [out, film, i], 0.93)
@@ -228,7 +229,8 @@ func trip(c: Dictionary) -> void:
 		status("down")
 
 func shot(c: Dictionary) -> void:
-	game.scatter.fill_now(game.cam.position)
+	if not c.has("asis"):                       # else: with the rocks and plants that are there by now
+		game.scatter.fill_now(game.cam.position)
 	for i in int(c.get("warm", 2)):
 		game.step(DT * float(c.get("dt", 0.2)))
 		if ui and ui.has_method("tick"):

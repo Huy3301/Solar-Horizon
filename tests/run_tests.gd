@@ -10,7 +10,7 @@ const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy",
 var passed := 0
 var failed := 0
 var group := ""
-var _other_game := -1
+var _others: Array[int] = []
 
 func _initialize() -> void:
 	_main.call_deferred()
@@ -21,8 +21,9 @@ func _main() -> void:
 		if a.begins_with("only="):
 			only = a.substr(5)
 	GameState.use_folder(("tests_" + only).trim_suffix("_"))
-	if only in ["", "leave"]:             # has the whole time of the others to come to its end
-		_other_game = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--script", "res://tests/leave.gd"])
+	if only in ["", "leave"]:             # they have the whole time of the other tests to come to their end
+		for how: Array in [[], ["--", "early"]]:
+			_others.append(OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--script", "res://tests/leave.gd"] + how))
 	for g: String in GROUPS:
 		if only != "" and g != only:
 			continue
@@ -1424,9 +1425,11 @@ func _inspect(h: Node, view: Vector2, where: String) -> void:
 ## See Warmup.quit() and tests/leave.gd.
 func test_leave() -> void:
 	var until := Time.get_ticks_msec() + 60000
-	while OS.is_process_running(_other_game) and Time.get_ticks_msec() < until:
-		await create_timer(0.1).timeout
-	if check(not OS.is_process_running(_other_game), "whoever leaves while shaders are still being built is not kept waiting for ever"):
-		check(OS.get_process_exit_code(_other_game) == 0, "and the game comes to a proper end, code %d" % OS.get_process_exit_code(_other_game))
-	else:
-		OS.kill(_other_game)
+	for i in _others.size():
+		var when: String = ["at the title", "while the game is loading"][i]
+		while OS.is_process_running(_others[i]) and Time.get_ticks_msec() < until:
+			await create_timer(0.1).timeout
+		if check(not OS.is_process_running(_others[i]), "whoever leaves %s is not kept waiting for ever, even if shaders are still being built" % when):
+			check(OS.get_process_exit_code(_others[i]) == 0, "and the game comes to a proper end, code %d" % OS.get_process_exit_code(_others[i]))
+		else:
+			OS.kill(_others[i])

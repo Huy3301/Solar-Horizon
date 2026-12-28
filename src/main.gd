@@ -158,9 +158,11 @@ func _swapping(dt: float) -> void:
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
-			if not is_processing():                  # see _no_vulkan()
+			if _leaving:
+				return                                   # it is on its way
+			elif not is_processing():                    # see _no_vulkan()
 				get_tree().quit()
-			elif hud and not _leaving and not hud.back():
+			elif hud == null or not hud.back():
 				_leave()
 		NOTIFICATION_WM_CLOSE_REQUEST:
 			_leave()

@@ -15,6 +15,7 @@ const TERRAIN_RANGE := 2.0                 ## in radii: beyond this the globe ta
 const LOAD_RANGE := 45.0
 const SLIP_START := 0.18                   ## altitude (radii) where the frame stops co-rotating
 const SLIP_END := 0.9
+const GLARE := 0.35                        ## exposure left when looking straight into a low sun
 
 var sol := SolarSystem.new()
 var ref: SolarSystem.Body
@@ -468,7 +469,7 @@ func advance(dt: float) -> void:
 	_slip(dt)
 
 ## Call once per frame after the camera has moved.
-func update_view(cam: Vector3, dt: float) -> void:
+func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	camera_alt = altitude(cam)
 	sun_dir = sun_dir_at(ref)
 	var up := up_at(cam)
@@ -494,6 +495,9 @@ func update_view(cam: Vector3, dt: float) -> void:
 		level = maxf(level, 0.85)
 	var key := lerpf(float(field.style.get("key", 1.0)) if field else 1.3, 1.3, smoothstep(0.02, 0.6, camera_alt / ref.radius))
 	var target := clampf(key / pow(maxf(level, 0.004) + 0.02, 0.42), 0.6, 9.0)
+	# looking into a low sun the eye closes a little, and the colours around it come out
+	if air and camera_alt < air.top:
+		target *= lerpf(1.0, GLARE, pow(maxf(look.dot(sun_dir), 0.0), 6.0) * smoothstep(-0.12, -0.02, mu) * smoothstep(0.40, 0.10, mu))
 	exposure = lerpf(exposure, target, 1.0 - exp(-dt * 1.6)) if dt > 0.0 else target
 	var ex := exposure * exposure_bias
 	RenderingServer.global_shader_parameter_set("sh_sun_dir", sun_dir)

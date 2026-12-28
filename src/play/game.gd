@@ -30,6 +30,7 @@ var warp: Warp
 var site: Site
 var run: SurveyRun
 var scatter: Scatter
+var prints: Footprints
 
 var on_foot := true
 var playing := false                   ## false while the main menu is up
@@ -75,6 +76,8 @@ func _ready() -> void:
 	add_child(beam)
 	warp = Warp.new()
 	cam.add_child(warp)
+	prints = Footprints.new()
+	add_child(prints)
 	scatter = Scatter.new()
 	scatter.name = "Scatter"
 	scatter.world = world
@@ -104,6 +107,7 @@ func _ready() -> void:
 			cam.shake(clampf(v / 40.0, 0.05, 0.5))
 			Settings.buzz(25, 0.5))
 	hero.footstep.connect(func(k: float) -> void: Sfx.step(world.ref.id, k))
+	hero.printed.connect(_on_printed)
 	hero.hurt.connect(func(a: float) -> void:
 		if a > 0.03:
 			cam.shake(0.3 + a)
@@ -267,7 +271,7 @@ func step(dt: float) -> void:
 	# ---- camera, sky, ground
 	cam.solids = _solids()
 	cam.update(dt, controls.look)
-	world.update_view(cam.position, dt)
+	world.update_view(cam.position, dt, -cam.basis.z)
 	scatter.update(cam.position, dt)
 	_atmospherics(dt)
 	if playing:
@@ -378,6 +382,8 @@ func _fly(dt: float) -> void:
 		interact()
 	if controls.take("land") and ship.phase != Ship.Phase.DRIVE:
 		land_or_launch()
+	if controls.take("drive"):
+		drive()
 	if controls.take("scan"):
 		scan()
 	var c := controls
@@ -599,12 +605,19 @@ func _on_rebased(xf: Transform3D) -> void:
 	hero.on_rebased(xf)
 	cam.on_rebased(xf)
 	scanner.on_rebased(xf)
+	prints.on_rebased(xf)
 	_last_ship = xf * _last_ship
 	if site:
 		site.refresh()
 	scatter.refresh()
 
+func _on_printed(at: Vector3, side: float) -> void:
+	if site and at.distance_to(site.point("pad")) < site.pad_radius:
+		return
+	prints.add(world, at, hero.face, side)
+
 func _on_reference(_id: String) -> void:
+	prints.clear()
 	_drop_site()
 	arrived_at = ""
 	objective_changed.emit()

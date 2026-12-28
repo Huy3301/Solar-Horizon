@@ -45,7 +45,7 @@ func poll_devices(flying: bool, dt: float) -> void:
 		var t := Input.get_axis("sh_throttle_down", "sh_throttle_up")
 		if absf(t) > 0.05:
 			throttle_delta = t * dt * 0.8
-	for a: String in ["interact", "scan", "map", "menu", "land", "light"]:
+	for a: String in ["interact", "scan", "map", "menu", "land", "drive"]:
 		if Input.is_action_just_pressed("sh_" + a):
 			tap(a)
 
@@ -59,7 +59,7 @@ static func register_actions() -> void:
 		"sh_look_up": [KEY_I, [JOY_AXIS_RIGHT_Y, -1.0]], "sh_look_down": [KEY_K, [JOY_AXIS_RIGHT_Y, 1.0]],
 		"sh_boost": [KEY_SHIFT, JOY_BUTTON_LEFT_STICK, JOY_BUTTON_LEFT_SHOULDER], "sh_jump": [KEY_SPACE, JOY_BUTTON_A],
 		"sh_use": [KEY_F, [JOY_AXIS_TRIGGER_RIGHT, 1.0]], "sh_interact": [KEY_E, JOY_BUTTON_X], "sh_scan": [KEY_C, JOY_BUTTON_Y],
-		"sh_map": [KEY_M, JOY_BUTTON_BACK], "sh_menu": [KEY_ESCAPE, JOY_BUTTON_START], "sh_land": [KEY_G, JOY_BUTTON_B], "sh_light": [KEY_T, JOY_BUTTON_DPAD_UP],
+		"sh_map": [KEY_M, JOY_BUTTON_BACK], "sh_menu": [KEY_ESCAPE, JOY_BUTTON_START], "sh_land": [KEY_G, JOY_BUTTON_B], "sh_drive": [KEY_T, JOY_BUTTON_DPAD_UP],
 		"sh_throttle_up": [KEY_R, [JOY_AXIS_TRIGGER_RIGHT, 1.0]], "sh_throttle_down": [KEY_V, [JOY_AXIS_TRIGGER_LEFT, 1.0]]}
 	for a: String in keys:
 		if InputMap.has_action(a):

@@ -5,6 +5,7 @@ extends Node3D
 ## speed, slope and gravity.
 
 signal footstep(hard: float)
+signal printed(at: Vector3, side: float)     ## a boot stands on open ground here: -1 left, 1 right
 signal touched(speed: float)
 signal hurt(amount: float)
 signal fainted
@@ -65,7 +66,7 @@ var _aim_w := 0.0
 var _scan_w := 0.0
 var scanning := false
 var _lean := Vector2.ZERO
-var _step_side := 0
+var _on_solid := false                  ## on a floor or a rock, not on the ground
 
 func _ready() -> void:
 	_model = (load("res://assets/models/astronaut.glb") as PackedScene).instantiate()
@@ -263,6 +264,7 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 				on_solid = true
 	var gap := alt - floor_alt
 	_gap = gap
+	_on_solid = on_solid
 	var snap := 0.45 if grounded else 0.0
 	if gap <= snap and vs <= 0.5:
 		if not grounded:
@@ -300,9 +302,15 @@ func _orient(up: Vector3) -> void:
 func _touchdown(v: float) -> void:
 	_land_squash = clampf(v / 9.0, 0.1, 1.0)
 	touched.emit(v)
+	_print(-1.0)
+	_print(1.0)
 	var safe := 13.0
 	if v > safe:
 		damage(clampf((v - safe) / 16.0, 0.05, 0.7))
+
+func _print(side: float) -> void:
+	if not _on_solid and in_water <= 0.0:
+		printed.emit(position + basis.x * side * 0.11, side)
 
 func damage(a: float) -> void:
 	if a <= 0.0 or health <= 0.0:
@@ -351,8 +359,8 @@ func _animate(dt: float, up: Vector3, _mag: float) -> void:
 	var old := _phase
 	_phase += v * dt * TAU / stride if grounded else 0.0
 	if grounded and v > 0.5 and floorf(old / PI) != floorf(_phase / PI):
-		_step_side = 1 - _step_side
 		footstep.emit(run * 0.7 + 0.2)
+		_print(1.0 if posmod(floori(_phase / PI), 2) == 0 else -1.0)      # the leg that is straight right now
 	_idle += dt
 	_land_squash = lerpf(_land_squash, 0.0, 1.0 - exp(-dt * 7.0))
 	_jet = lerpf(_jet, 1.0 if jetting else 0.0, 1.0 - exp(-dt * 12.0))

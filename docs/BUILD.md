@@ -1,0 +1,137 @@
+# Building Solar Horizon
+
+## What you need
+
+| For | You need |
+|---|---|
+| Playing on a computer, changing the game | [Godot 4.7.2](https://godotengine.org/download/archive/4.7.2-stable/), standard edition |
+| Building the APK | Godot's Android export template, JDK 17 or later, Android SDK with build-tools 35, and a Vulkan driver |
+| Remaking the assets | Python 3.11 or later and `ffmpeg`, see [below](#remaking-the-assets) |
+
+The scripts are for Linux and macOS. On Windows run them in WSL or Git Bash, or press the buttons in the editor.
+
+The first import turns every texture into the compressed formats phones and computers use. That takes a few minutes, once.
+
+## Check
+
+```bash
+GODOT=/path/to/godot tools/check.sh
+```
+
+This runs without a screen. It imports the project and stops at any script or import error. Then it runs these side by
+side:
+
+* **Test suite** (`tests/run_tests.gd`): about 850 checks. Data files fit together. Planets stand where they stood on
+  known dates, such as the eclipse of 2017. The ground you see is the one you stand on. Every world can be reached. A
+  save file that was cut off is survived. No button is too small and no text is cut off on a long phone, an old phone
+  and a tablet.
+* **Story bot** (`src/dev/autoplay.gd`): plays the whole story in three parts with the same controls a player has.
+
+`tools/check.sh import` and `tools/check.sh play` do one half each. Logs are in `build/check/`.
+
+One group of tests alone: `godot --headless --path . --script res://tests/run_tests.gd -- only=drive`
+
+## Build the APK
+
+Tell Godot once where the JDK and the Android SDK are (*Editor Settings → Export → Android*), and install the export
+templates (*Editor → Manage Export Templates*). Or let the CI script do both:
+
+```bash
+export GODOT=$HOME/godot/godot JAVA_HOME=/path/to/jdk ANDROID_HOME=/path/to/android-sdk
+tools/ci/get_godot.sh templates
+```
+
+Then:
+
+```bash
+tools/build_apk.sh            # build/SolarHorizon.apk, about 250 MB
+adb install -r build/SolarHorizon.apk
+```
+
+The script does not trust the export. It fails if scripts have errors, if the shaders were not compiled into the APK
+(that needs a Vulkan driver, and without them the game stutters at every new sight), if a library is not ready for
+phones with 16 KB memory pages, if test or developer files slipped in, or if the signature is not valid.
+
+No graphics card? Mesa's software driver is enough: `sudo apt install mesa-vulkan-drivers xvfb`
+
+## Signing
+
+Android installs an update only if it is signed with the same key as the version on the phone.
+
+* Without settings, the script makes a debug key in `build/debug.keystore`. Good for your own phone. Keep the file if you
+  want to install later builds over earlier ones.
+* For a release, make a key once and keep it safe. If it is lost, nobody can update the game any more.
+
+  ```bash
+  keytool -genkeypair -keystore release.keystore -alias solarhorizon -keyalg RSA -keysize 4096 -validity 10000
+  KEYSTORE=$PWD/release.keystore KEYSTORE_USER=solarhorizon KEYSTORE_PASS=... tools/build_apk.sh
+  ```
+
+Google Play wants an app bundle (AAB) instead of an APK, with big files split off into asset packs. That needs Godot's
+Gradle build and is not set up here.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on pull requests to `main`, on pushes to `main`, and by hand (*Actions → CI → Run
+workflow*). It runs everything under *Check*, builds the APK and keeps it as the artifact `SolarHorizon-apk`.
+
+To sign those builds with your own key, add three repository secrets: `KEYSTORE_BASE64` (`base64 -w0 release.keystore`),
+`KEYSTORE_USER` and `KEYSTORE_PASS`. Without them every build gets a new throwaway key, and has to be uninstalled before
+the next one goes on.
+
+## Developer scenes
+
+They are in `src/dev/` and never end up in the APK.
+
+| Scene | What it does | Example |
+|---|---|---|
+| `autoplay.tscn` | Bot that plays the story | `godot --headless --path . res://src/dev/autoplay.tscn -- from=wake to=to_io` |
+| `touchtest.tscn` | Taps and drags like a player, checks what happens | `godot --path . res://src/dev/touchtest.tscn -- part=1` |
+| `director.tscn` | Plays a small script and takes pictures | `godot --path . res://src/dev/director.tscn -- script=scene.json out=pictures` |
+| `viewer.tscn` | Takes pictures of any place on any world at any hour | `godot --path . res://src/dev/viewer.tscn -- shots=list.json out=pictures` |
+
+A director script is a JSON list. This one flies over Tokyo at dusk:
+
+```json
+[{"do": "new"}, {"do": "story", "step": "free"},
+ {"do": "place", "body": "earth", "lon": 139.9, "lat": 34.35, "hour": 110},
+ {"do": "hover", "alt": 1500, "yaw": -14, "pitch": -9, "speed": 200},
+ {"do": "run", "t": 1.2, "throttle": 0.6}, {"do": "shot", "name": "tokyo"}]
+```
+
+## Changing the game
+
+Most of it is data. Steps of the story, lines and hints are in `data/story.json`, upgrades and prices in
+`data/upgrades.json`, landing sites in `data/sites.json`, the look of each world in `data/worlds.json`,
+`data/terrain.json` and `data/atmospheres.json`. The tests check that they still fit together.
+
+## Remaking the assets
+
+The finished assets are in the repository, so this is only for changing them.
+
+```bash
+python3 -m venv venv && . venv/bin/activate
+pip install numpy scipy numba opencv-python-headless pillow tifffile imagecodecs bpy
+```
+
+`bpy` is Blender as a Python module. It exists only for certain Python versions, see [its page](https://pypi.org/project/bpy/).
+
+| What | Command |
+|---|---|
+| Planet maps, 3 GB of downloads | `tools/pipeline/get_maps.sh maps` |
+| Colour, relief and height of a world | `python tools/pipeline/maps.py maps assets/planets previews earth moon mars …` |
+| Terrain smaller than the maps show | `python tools/pipeline/tiles.py assets/tiles previews` |
+| Pack the heights, after both of these | `python tools/pipeline/pack_heights.py` |
+| Air | `python tools/pipeline/atmosphere.py assets/atmo previews` |
+| Milky Way and stars | `python tools/pipeline/sky.py maps assets/sky` |
+| Clouds | `python tools/pipeline/cumulus.py`, `python tools/pipeline/noise.py assets/noise` |
+| Ground scans | `python tools/pipeline/materials.py downloads assets/ground`, `python tools/pipeline/frost.py assets/ground` |
+| Rocks | `python tools/models/rocks.py downloads assets/scatter work` |
+| Plants | `python tools/models/plants.py assets/scatter work` |
+| Ship, astronaut | `python tools/models/ship.py assets/models work bake`, the same with `astronaut.py` |
+| Base, relics, relays, crystals | `python tools/models/props.py assets/models work all` |
+| Sounds and music | `python tools/audio/sfx.py`, `python tools/audio/music.py` |
+| App icon | `python tools/make_icon.py` |
+| Godot's import settings, after adding files | `python tools/setup_imports.py` |
+
+Where the originals come from, and under which terms: [assets/LICENSES.md](../assets/LICENSES.md).

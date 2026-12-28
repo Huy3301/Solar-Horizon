@@ -24,6 +24,30 @@ vec2 wave_slope(vec2 p, float dist) {
 	return s;
 }
 
+// From high up the lights are a satellite picture. Closer it breaks up into street lamps, and those go out
+// around the camera, because the ground the player stands on is open country.
+vec3 city_lights(vec3 d, float dist) {
+	const float BLOCK = 27.0;
+	float nl = texture(tex_night, d).r;
+	float far = smoothstep(6000.0, 24000.0, dist);
+	vec3 sum = vec3(1.0, 0.70, 0.38) * nl * nl * 1.6 * far;
+	if (far < 1.0) {
+		// fixed to the planet: the face of a cube, in metres
+		vec3 a = abs(d);
+		vec2 p = (a.y > max(a.x, a.z) ? d.xz / a.y : (a.x > a.z ? d.yz / a.x : d.xy / a.z)) * body_radius / BLOCK;
+		vec2 c = floor(p);
+		vec3 r = fract(c.xyx * vec3(0.1031, 0.1030, 0.0973));
+		r += dot(r, r.yzx + 33.33);
+		r = fract((r.xxy + r.yzz) * r.zyx);
+		vec2 q = (p - c - 0.5 - (r.xy - 0.5) * 0.75) * BLOCK;
+		// a lamp smaller than a pixel is drawn a pixel wide and dimmer, so it never flickers
+		float wide = clamp(length(fwidth(d)) * body_radius * 0.6, 1.7, 9.0);
+		float lamp = exp(-dot(q, q) / (wide * wide)) * 2.9 / (wide * wide) * step(r.z, nl * 1.3);
+		sum += mix(vec3(1.0, 0.66, 0.32), vec3(0.95, 0.95, 1.0), step(0.8, r.x)) * mix(4.0, 14.0, r.y * r.y) * lamp * (1.0 - far) * smoothstep(120.0, 700.0, dist);
+	}
+	return sum;
+}
+
 void fragment() {
 	vec3 d = normalize(v_dir);
 	vec4 mt = texture(tex_albedo, d);
@@ -105,7 +129,9 @@ void fragment() {
 	v_gloss = spec * shade;
 	float upk = dot(nw, up) * 0.5 + 0.5;
 	EMISSION += al * v_sky * ao * mix(0.35, 1.0, upk) / A_PI * v_trans * mix(0.8, 1.0, shade) + v_inscatter;
-	float nl = texture(tex_night, d).r;
-	EMISSION += vec3(1.0, 0.70, 0.38) * nl * nl * 1.6 * smoothstep(0.05, -0.10, mus) * v_trans;
+	float night = smoothstep(0.05, -0.10, mus);
+	if (night > 0.0) {
+		EMISSION += city_lights(d, dist) * night * land * v_trans;
+	}
 	EMISSION += scan_ring((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }

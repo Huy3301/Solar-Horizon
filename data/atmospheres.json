@@ -5,7 +5,7 @@
             "g": [0.78, 0.78, 0.78], "ground_albedo": [0.10, 0.12, 0.14]},
   "mars":  {"height": 6500, "h_rayleigh": 1100, "h_mie": 1000,
             "rayleigh": [2.4, 1.9, 1.4], "mie_scatter": [205, 172, 128], "mie_absorb": [3, 20, 50],
-            "g": [0.62, 0.70, 0.80], "ground_albedo": [0.32, 0.17, 0.09]},
+            "g": [0.56, 0.66, 0.79], "ground_albedo": [0.32, 0.17, 0.09]},
   "titan": {"height": 9000, "h_rayleigh": 1500, "h_mie": 1300,
             "rayleigh": [6, 10, 16], "mie_scatter": [640, 400, 150], "mie_absorb": [14, 185, 460],
             "g": [0.62, 0.62, 0.62], "ground_albedo": [0.16, 0.10, 0.05], "preview_gain": 2.0},

@@ -353,6 +353,7 @@ func test_sites() -> void:
 			check(absf(h) < 60.0, "%s: '%s' is near the ground (%.1f m)" % [body, tag, h])
 		for high: float in [9.0, 60.0]:
 			_drop(g, high, body)
+		_walk(g, body)
 		if body == "earth":
 			_scan(g, g.ship.position + g.ship.basis.x * 7.0, "horizon")
 			g.scatter.fill_now(g.hero.position)
@@ -379,6 +380,22 @@ func _drop(g: Game, high: float, body: String) -> void:
 		t += 1.0 / 30.0
 	g.hero.touched.disconnect(seen)
 	check(hit[0] >= 0.0 and hit[0] < 9.0 and g.hero.health > 0.99, "%s: a fall from %d m ends softly (%.1f m/s after %.1f s, health %.2f)" % [body, high, hit[0], t, g.hero.health])
+
+## Boots leave prints in dust and ice, and the prints stay in place when the origin moves.
+func _walk(g: Game, body: String) -> void:
+	g.prints.clear()
+	g.controls.steer = Vector2(0.0, 1.0)
+	for i in 100:
+		g.step(1.0 / 30.0)
+	g.controls.steer = Vector2.ZERO
+	var n := g.prints._at.size()
+	if not Footprints.CONTRAST.has(body):
+		check(n == 0, "%s: no boot prints in grass" % body)
+	elif check(n >= 4, "%s: boots leave prints (%d)" % [body, n]):
+		var first: float = g.prints._at[0].origin.distance_to(g.hero.position)
+		g.world.rebase(g.hero.position)
+		var after: float = g.prints._at[0].origin.distance_to(g.hero.position)
+		check(first > 3.0 and absf(first - after) < 0.05, "%s: and they stay there (%.2f m away, then %.2f m)" % [body, first, after])
 
 func _scan(g: Game, from: Vector3, want: String) -> void:
 	g.hero.place(g.world.surface_point(from), Vector3.FORWARD)
@@ -428,7 +445,9 @@ func test_drive() -> void:
 	_fly(g, 3.0, func() -> bool: return g.ship.ground > 60.0)
 	# a slow phone: the ground of the Moon is still being read when the ship gets there
 	g.set_course("moon")
-	g.drive()
+	g.controls.tap("drive")
+	_fly(g, 0.1, func() -> bool: return false)
+	check(g.ship.phase == Ship.Phase.DRIVE, "a gamepad can start the drive")
 	g.world._loading = "held back by the test"
 	_fly(g, 60.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
 	check(g.ship.phase == Ship.Phase.DRIVE and g.ship.altitude > g.world.ref.radius * 0.1 and g.ship.speed < 50.0, "waits above a world whose ground is not there yet (%.0f m up)" % g.ship.altitude)

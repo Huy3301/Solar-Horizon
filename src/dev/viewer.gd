@@ -65,7 +65,7 @@ func shoot(s: Dictionary, out: String) -> void:
 		if not s.has("pitch"):
 			pitch = asin(clampf(d.y, -1, 1)) + deg_to_rad(float(s.get("dpitch", 0.0)))
 	cam.basis = Basis(Vector3.UP, -yaw) * Basis(Vector3.RIGHT, pitch)
-	world.update_view(cam.global_position, 0.0)
+	world.update_view(cam.global_position, 0.0, -cam.global_basis.z)
 	for i in 3:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw

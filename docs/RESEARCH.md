@@ -64,13 +64,21 @@ steps, and every ground vertex does 4 to 8 for the haze in front of it. ([slides
 check details)
 
 What that buys: noon, sunset, the thin blue line from orbit and the colour of the light on the ship all come from the
-same tables. Mars gets its butterscotch day and its blue sunset, Titan its orange murk, from their own dust and haze
-values. (`shaders/lib/atmo.gdshaderinc`, `tools/pipeline/atmosphere.py`, `data/atmospheres.json`)
+same tables. Mars gets its butterscotch day and the pale blue glow round its setting sun, Titan its orange murk, from
+their own dust and haze values. (`shaders/lib/atmo.gdshaderinc`, `tools/pipeline/atmosphere.py`,
+`data/atmospheres.json`)
+
+**Exposure works like an eye.** It opens in the dark, and closes a little when the player looks into a low sun, because
+otherwise the best part of a sunset burns out to white. (`World.update_view`)
 
 **Clouds.** Volumetric clouds are out of reach for a phone that should not get hot. Instead each cumulus is grown on a
 computer, lit from six sides and saved as a sprite. The game mixes the six light maps by the direction of the sun, so
 the same sprite works at noon, at dusk and against the light. From high up a flat layer made from a real cloud map
 takes over. (`tools/pipeline/cumulus.py`)
+
+**Night on Earth.** From orbit the city lights are a satellite picture. Closer, where one pixel of it would cover a
+whole field, it breaks up into street lamps that are worked out in the shader. A lamp smaller than a screen pixel is
+drawn a pixel wide and dimmer, so nothing flickers. (`city_lights()` in `shaders/terrain_earth.gdshader`)
 
 **Dusty worlds without air** use the Lommel-Seeliger law and a small opposition surge instead of plain Lambert
 shading. That is why the full Moon looks flat like a disc and not like a ball. (`light()` in

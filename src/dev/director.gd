@@ -71,18 +71,29 @@ func perform(c: Dictionary) -> void:
 			await get_tree().process_frame
 		"visit":
 			visit(c)
+		"place":                                    # the ship over any place at any time of day; "hover" sets its height
+			var b := game.world.sol.get_body(c["body"])
+			if c.has("hour"):                       # degrees after noon: 90 is sunset
+				game.world.sol.set_local_time(b, c["lon"], c["hour"])
+			game._enter(c["body"], c["lon"], c["lat"])
+			game._set_foot(false)
+			game.locked = 0.0
+			game.ship.position = Vector3.ZERO
+			game.ship.phase = Ship.Phase.FLY
 		"tag":
 			var p := game.site.point(c["tag"])
 			var up := game.world.up_at(p)
 			var off := game.site.transform.basis * Vector3(c.get("x", 0.0), 0, c.get("z", 5.0))
 			game.hero.place(game.world.surface_point(p + off), -off)
-			game.cam.aim = (-off.normalized() - up * float(c.get("down", 0.12))).normalized()
+			game.cam.aim = (-off.normalized().rotated(up, deg_to_rad(float(c.get("turn", 0.0)))) - up * float(c.get("down", 0.12))).normalized()
 			game.cam.snap()
 		"aim":
 			var up2 := game.world.up_at(game.player_position())
 			var n := game.world.north_at(game.player_position())
-			game.cam.aim = (n.rotated(up2, -deg_to_rad(float(c.get("yaw", 0)))) + up2 * tan(deg_to_rad(float(c.get("pitch", -6))))).normalized()
-			game.hero.face = (game.cam.aim - up2 * game.cam.aim.dot(up2)).normalized()
+			var way := -game.hero.face if c.has("back") else n.rotated(up2, -deg_to_rad(float(c.get("yaw", 0))))
+			game.cam.aim = (way + up2 * tan(deg_to_rad(float(c.get("pitch", -6))))).normalized()
+			if not c.has("back"):
+				game.hero.face = (game.cam.aim - up2 * game.cam.aim.dot(up2)).normalized()
 			game.cam.snap()
 		"hover":                                    # ship at a height, nose at yaw / pitch degrees
 			var u := game.world.up_at(game.ship.position)

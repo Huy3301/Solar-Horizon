@@ -62,7 +62,7 @@ orange marker always shows where to go next, and if you wander off to other worl
 * Seven colours for ship and suit.
 
 You cannot lose what you have collected. Running out of oxygen or hitting a mountain takes you back to the ship or the
-pad, and that is all. The game saves by itself.
+pad, and that is all. The game saves by itself, and when a call or another app comes in between, it waits in its menu.
 
 ## Controls
 

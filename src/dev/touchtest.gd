@@ -361,11 +361,12 @@ func _ship(s: Vector2) -> void:
 	await shot("landed")
 	# ---- the phone interrupts: save, title, continue
 	var before := game.player_position()
+	GameState.erase()
 	main.notification(NOTIFICATION_APPLICATION_PAUSED)
 	main.notification(NOTIFICATION_APPLICATION_RESUMED)
 	check("leaving the app saves", GameState.read() != null)
+	check("and the game waits in its menu", hud.paused())
 	var where := game.world.dir_at(before)
-	await tap_pad("menu")
 	await seconds(0.3)
 	if await tap_button(hud.tablet, "TITLE"):
 		check("back at the title", await until(func() -> bool: return hud.title.visible and not game.playing, 15.0))

@@ -169,6 +169,7 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_PAUSED:
 			if game and game.playing:
 				game.save_now()
+				hud.open("menu")                         # a call, another app: the game waits until its player is back
 			Quality.survived()
 			AudioServer.set_bus_mute(0, true)
 		NOTIFICATION_APPLICATION_RESUMED:
@@ -181,6 +182,8 @@ func _leave() -> void:
 	if _leaving:
 		return
 	_leaving = true
+	if game and game.playing:
+		game.save_now()                                  # a window can be closed in the middle of a flight
 	Quality.survived()
 	set_process(false)
 	Sfx.stop()

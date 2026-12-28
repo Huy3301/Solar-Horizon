@@ -959,11 +959,6 @@ func save_now() -> void:
 		state.spins[id] = world.sol.get_body(id).spin0
 	state.write()
 
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if world and world.ref:
-			save_now()
-
 # ---------------------------------------------------------------- for the interface
 
 class Mark:

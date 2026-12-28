@@ -6,12 +6,20 @@ const DIR := "res://assets/audio/"
 static var me: Sfx
 static var hushed := false
 
+## The Signal: five notes, in semitones above the first. The relay lights play it as you catch them.
+const MOTIF := [0, 7, 14, 11, 16]
+## Music plays for a while, then leaves you alone with the wind.
+const PLAY := 150.0
+const REST := 75.0
+const TRACKS := {"earth": "earth", "moon": "ice", "mars": "dust", "io": "dust", "europa": "ice", "titan": "dust", "pluto": "ice"}
+
 var _pool: Array[AudioStreamPlayer] = []
 var _loops: Dictionary = {}            ## name -> {player, level, goal, pitch}
 var _music: Array[AudioStreamPlayer] = []
 var _track := ""
 var _streams: Dictionary = {}
 var _m := 0
+var _since := 0.0
 var _next := 0
 
 func _init() -> void:
@@ -96,7 +104,11 @@ func _loop(n: String, level: float, pitch: float) -> void:
 	_loops[n]["goal"] = level
 	_loops[n]["pitch"] = pitch
 
+func _resting() -> bool:
+	return _track not in ["title", "relay", "ending"] and fmod(_since, PLAY + REST) > PLAY
+
 func _process(dt: float) -> void:
+	_since += dt
 	for n: String in _loops:
 		var l: Dictionary = _loops[n]
 		var goal_v: float = 0.0 if hushed else l["goal"]
@@ -112,13 +124,18 @@ func _process(dt: float) -> void:
 		p.pitch_scale = clampf(lerpf(p.pitch_scale, l["pitch"], 1.0 - exp(-dt * 6.0)), 0.1, 4.0)
 	for i in 2:
 		var goal := (-7.0 if hushed else 0.0) if i == _m and _track != "" else -60.0
-		_music[i].volume_db = move_toward(_music[i].volume_db, goal, dt * (18.0 if goal < -1.0 else 24.0))
-		if _music[i].volume_db <= -59.0 and _music[i].playing and i != _m:
+		if _resting() and goal > -30.0:
+			goal = -58.0
+		var v := db_to_linear(_music[i].volume_db)
+		var g := db_to_linear(goal)
+		_music[i].volume_db = linear_to_db(maxf(move_toward(v, g, dt * (0.45 if g < v else 0.35)), 0.0001))
+		if _music[i].volume_db <= -56.0 and _music[i].playing and i != _m:
 			_music[i].stop()
 
 static func music(n: String) -> void:
 	if me and n != me._track:
 		me._track = n
+		me._since = 0.0
 		var s := me._stream("music_" + n) if n != "" else null
 		if s == null:
 			return
@@ -127,12 +144,12 @@ static func music(n: String) -> void:
 		me._m = 1 - me._m
 		var p := me._music[me._m]
 		p.stream = s
-		p.volume_db = -40.0
+		p.volume_db = -50.0
 		p.play()
 
 static func step(body: String, k: float) -> void:
 	var n := {"earth": "step_grass", "europa": "step_ice", "pluto": "step_ice", "titan": "step_wet"}.get(body, "step_dust") as String
-	play(n, linear_to_db(clampf(0.25 + k * 0.6, 0.1, 1.0)), randf_range(0.88, 1.12))
+	play(n + str(randi() % 3), linear_to_db(clampf(0.25 + k * 0.6, 0.1, 1.0)), randf_range(0.88, 1.12))
 
 ## Hushes the world while a menu is open.
 static func quiet(on: bool) -> void:
@@ -142,6 +159,8 @@ static func quiet(on: bool) -> void:
 static func ambience(g: Game, _dt: float) -> void:
 	if me == null:
 		return
+	if g.playing and me._track != "ending":
+		music(_pick(g))
 	var inside := not g.on_foot
 	var w := g.world
 	var air := w.air.density(maxf(w.camera_alt, 0.0)) if w.air else 0.0
@@ -169,3 +188,14 @@ static func ambience(g: Game, _dt: float) -> void:
 	if g.site and g.site.gate and w.ref.id == "pluto":
 		relay = maxf(relay, clampf(1.0 - g.player_position().distance_to(g.site.point("gate")) / 160.0, 0.0, 1.0) * (0.3 + 0.7 * g.site.gate.open))
 	loop("relay_hum", relay)
+
+## One light caught: the next note of the Signal.
+static func note(i: int) -> void:
+	play("node", 0.0, pow(2.0, float(MOTIF[i % MOTIF.size()]) / 12.0))
+
+static func _pick(g: Game) -> String:
+	if g.site and g.site.relay and g.on_foot and g.site.relay.state == Relay.State.RUNNING:
+		return "relay"
+	if g.world.camera_alt > g.world.ref.radius * 0.06 or not HeightField.exists(g.world.ref.id):
+		return "space"
+	return TRACKS.get(g.world.ref.id, "space")

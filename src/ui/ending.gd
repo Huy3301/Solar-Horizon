@@ -64,7 +64,7 @@ func tick(dt: float) -> void:
 		tw.tween_property(_text, "modulate:a", 1.0, 0.7)
 		tw.tween_interval(maxf(_next - 1.5, 0.4))
 		tw.tween_property(_text, "modulate:a", 0.0, 0.7)
-		Sfx.play("node", -6.0, 0.7 + 0.1 * _i)
+		Sfx.play("node", -8.0, 0.5 * pow(2.0, float(Sfx.MOTIF[_i % 5]) / 12.0))
 
 func _show_roll() -> void:
 	_text.visible = false

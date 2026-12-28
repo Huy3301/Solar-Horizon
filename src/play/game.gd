@@ -627,7 +627,7 @@ func _ensure_site() -> void:
 	scatter.set_body(world.ref.id, site)
 	if site.relay:
 		site.relay.node_caught.connect(func(left: int) -> void:
-			Sfx.play("node", 0.0, 1.0 + 0.12 * (site.relay.count - left))
+			Sfx.note(site.relay.count - left - 1)
 			Settings.buzz(40, 0.8))
 		site.relay.failed.connect(func() -> void:
 			Sfx.play("fail")

@@ -1,6 +1,6 @@
 extends Node
 ## Plays the opening through real touch events only, exactly as a phone delivers them, and checks
-## what happened. Runs on the desktop (touchtest.tscn) or as an autoload inside a test APK.
+## what happened. Runs on the desktop (touchtest.tscn), there also without a screen, or as an autoload inside a test APK.
 ## Args after "--": out=<folder for screenshots>, noshots, part=1 (on foot, menus), part=2 (ship, saving)
 ## part=3 (to the Moon and out onto it) or part=5 (a look at every landing site). Without a part it plays all of these.
 ## part=4 only listens: it reports real fingers and Back swipes, for example from "adb shell input swipe".
@@ -40,6 +40,8 @@ func _ready() -> void:
 			Quality.plain_shadows = true
 	if out == "":
 		out = "user://"
+	if DisplayServer.get_name() == "headless":
+		shots = false
 	_t0 = Time.get_ticks_msec()
 	say("start on %s, %s, screen %s" % [OS.get_name(), RenderingServer.get_video_adapter_name(), DisplayServer.window_get_size()])
 	# Software renderers need seconds for one frame of the world, so it is drawn for screenshots
@@ -299,6 +301,8 @@ func _foot(s: Vector2) -> void:
 
 ## The orange mark has to be on the goal in the picture itself.
 func _look_for_mark() -> void:
+	if not shots:
+		return
 	var goal := game.story.marker()
 	game.cam.aim = (goal - game.hero.position).normalized()
 	game.cam.snap()
@@ -390,17 +394,19 @@ func _moon(s: Vector2) -> void:
 	await shot("drive")
 	# ---- far out in space the phone rings: title, continue, and on
 	await until(func() -> bool: return game.ship.altitude > game.world.ref.radius * 2.0, 20.0)
-	var height := game.ship.altitude
-	var near := game.world.ref.id
 	await tap_pad("menu")
 	await seconds(0.3)
+	# The menu has stopped the clock. ship.altitude is one frame old, and one frame of the drive is 3 km out here.
+	var height := game.world.altitude(game.ship.position)
+	var near := game.world.ref.id
 	await tap_button(hud.tablet, "TITLE")
 	check("the title shows the base again", await until(func() -> bool: return hud.title.visible and not game.playing, 15.0) and game.world.ref.id == "earth" and game.site != null and game.ship.phase == Ship.Phase.LANDED)
 	await seconds(1.5)
 	await shot("title_again")
 	await tap_button(hud.title, "CONTINUE")
 	check("continue brings back the ship in space", await until(func() -> bool: return game.playing and game.locked <= 0.0, 20.0) and game.ship.phase == Ship.Phase.FLY and not game.on_foot)
-	check("where it was", game.world.ref.id == near and absf(game.ship.altitude - height) < height * 0.02 + 100.0, "%.0f km over %s, was %.0f km over %s" % [game.ship.altitude / 1000.0, game.world.ref.id, height / 1000.0, near])
+	var now := game.world.altitude(game.ship.position)
+	check("where it was", game.world.ref.id == near and absf(now - height) < 100.0, "%.2f km over %s, was %.2f km over %s" % [now / 1000.0, game.world.ref.id, height / 1000.0, near])
 	await shot("in_space")
 	check("DRIVE is offered again", await until(func() -> bool: return hud.touch.pads["drive"].shown, 20.0), hud.touch.pads["drive"].text)
 	await tap_pad("drive")

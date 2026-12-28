@@ -43,9 +43,10 @@ fi
 
 # None of these depends on another, so they run side by side.
 n=${2:-1}
-rm -f "$LOG"/tests.log "$LOG"/story*.log "$LOG"/restless*.log
+rm -f "$LOG"/tests.log "$LOG"/touch.log "$LOG"/story*.log "$LOG"/restless*.log
 xargs -L 1 -P "$(getconf _NPROCESSORS_ONLN)" tools/check.sh job <<JOBS
 tests --script res://tests/run_tests.gd
+touch --fixed-fps 60 res://src/dev/touchtest.tscn
 story_1 $BOT from=wake to=to_io
 story_2 $BOT from=to_io to=to_titan
 story_3 $BOT from=to_titan to=free
@@ -60,6 +61,9 @@ bad=0
 echo "== test suite"
 grep -E "^ *(FAIL|not ok)|FAILED|^TESTS" "$LOG/tests.log"
 grep -q "^TESTS OK" "$LOG/tests.log" && grep -q "^exit code 0" "$LOG/tests.log" || bad=1
+echo "== fingers"
+grep -oE "(FAIL|DONE) .*" "$LOG/touch.log"
+grep -qE "DONE .* 0 failed" "$LOG/touch.log" && grep -q "^exit code 0" "$LOG/touch.log" || bad=1
 for who in story restless; do
 	echo "== $who bot"
 	for f in "$LOG/$who"_*.log; do
@@ -71,7 +75,7 @@ for who in story restless; do
 		fi
 	done
 done
-if grep -nE "SCRIPT ERROR|USER ERROR" "$LOG"/tests.log "$LOG"/story_*.log "$LOG"/restless_*.log; then
+if grep -nE "SCRIPT ERROR|USER ERROR" "$LOG"/tests.log "$LOG"/touch.log "$LOG"/story_*.log "$LOG"/restless_*.log; then
 	bad=1
 fi
 if [ $bad = 0 ]; then echo "ALL CHECKS PASSED"; else echo "CHECKS FAILED: see $LOG"; fi

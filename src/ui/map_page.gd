@@ -108,17 +108,11 @@ func _draw_top() -> void:
 		_top.draw_arc(p, _radius(here) + 7.0 + 12.0 * k, 0, TAU, 48, Color(Look.CYAN, 0.5 * (1.0 - k)), 2.0, true)
 	if picked != "" and picked != here and picked != "sun":
 		_top.draw_arc(_where(picked), _radius(picked) + 7.0, 0, TAU, 48, Look.ORANGE, 2.4, true)
-	var goal := _goal()
+	var goal := game.way_back()
 	if goal != "" and PLACES.has(goal):
 		var q := _where(goal) - Vector2(0, _radius(goal) + 24.0 + 3.0 * sin(_t * 4.0))
 		_top.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -8), q + Vector2(8, 0), q + Vector2(0, 8), q + Vector2(-8, 0)]), Look.ORANGE)
 	_top.draw_string(Look.font("text"), Vector2(size.x - INFO_W - 24.0 - 190.0, size.y - 2.0), "Sizes and gaps are not to scale", HORIZONTAL_ALIGNMENT_RIGHT, 190, 13, Look.FAINT)
-
-func _goal() -> String:
-	var s := game.story.current()
-	if s.has("body") and s["body"] != game.world.ref.id:
-		return s["body"]
-	return ""
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:

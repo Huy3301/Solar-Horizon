@@ -27,8 +27,12 @@ side:
   save file that was cut off is survived. No button is too small and no text is cut off on a long phone, an old phone
   and a tablet.
 * **Story bot** (`src/dev/autoplay.gd`): plays the whole story in three parts with the same controls a player has.
+* **Restless bot** (the same file): a player who does things in the wrong order. At every step it may fly off to another
+  world, quit and continue, faint, lose the ship, or spend what the story needs on something else. After that it only
+  follows what the game shows. If the game does not lead it back to the story, the check fails.
 
-`tools/check.sh import` and `tools/check.sh play` do one half each. Logs are in `build/check/`.
+`tools/check.sh import` and `tools/check.sh play` do one half each. `tools/check.sh play 7` sends out another restless
+player: every number is a different one. Logs are in `build/check/`.
 
 One group of tests alone: `godot --headless --path . --script res://tests/run_tests.gd -- only=drive`
 

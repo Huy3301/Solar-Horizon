@@ -3,7 +3,8 @@ extends Node3D
 ## A lump of something useful. Shrinks and cracks as the beam eats it.
 
 const YIELD := 4                       ## units in a full deposit
-const REGROW := 900.0                  ## seconds of play until it fills up again
+const REGROW := 300.0                  ## seconds of play until it fills up again
+const SOON := 20.0                     ## the same, when the story needs it and nothing is left
 
 var item := ""
 var key := ""
@@ -60,3 +61,9 @@ func animate(dt: float) -> void:
 func vanish() -> void:
 	left = 0.0
 	visible = false
+
+func refill() -> void:
+	left = 1.0
+	_paid = 0
+	_visual.scale = Vector3.ONE * size * 0.02
+	visible = true

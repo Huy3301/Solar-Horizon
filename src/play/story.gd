@@ -31,6 +31,13 @@ func begin(resume := false) -> void:
 		_lines.append(l)
 	step_started.emit(s)
 
+## Nothing half said, nothing half begun.
+func forget() -> void:
+	_lines.clear()
+	_line_wait = 0.0
+	waiting = 0.0
+	_started = false
+
 func speaking() -> bool:
 	return not _lines.is_empty() or _line_wait > 0.0
 
@@ -138,18 +145,13 @@ func marker() -> Vector3:
 			if s["kind"] == "relay" and game.site.relay and game.site.relay.state == Relay.State.RUNNING:
 				return game.site.transform * game.site.relay.transform * game.site.relay.nearest(game.site.relay.global_transform.affine_inverse() * game.hero.chest())
 			return game.site.point(tag) + up * (26.0 if s["kind"] == "gate_fly" else 3.0)
-		"mine":
-			for k: String in s["need"]:
-				if game.state.count(k) < int(s["need"][k]):
-					return _deposit(k)
-		"craft":
-			var up2 := Db.upgrade(s["upgrade"])
-			var cost: Dictionary = up2["tiers"][int(s["tier"])]["cost"]
-			for k: String in cost:
-				if game.state.count(k) < int(cost[k]):
-					var p := _deposit(k)
-					if p != Vector3.INF:
-						return p
+		"mine", "craft":
+			for k in lacking():
+				var p := _deposit(k)
+				if p != Vector3.INF:
+					return p
+			if s["kind"] == "mine":
+				return Vector3.INF
 			return game.ship.position + game.world.up_at(game.ship.position) * 3.0 if game.on_foot else Vector3.INF
 		"board":
 			return game.ship.position + game.world.up_at(game.ship.position) * 3.0
@@ -158,6 +160,40 @@ func marker() -> Vector3:
 		"rings":
 			return game.run.current() if game.run else Vector3.INF
 	return Vector3.INF
+
+## What the current step still needs from the ground.
+func lacking() -> Array[String]:
+	var s := current()
+	var need: Dictionary = {}
+	if s["kind"] == "mine":
+		need = s["need"]
+	elif s["kind"] == "craft" and game.state.tier(s["upgrade"]) < int(s["tier"]):
+		need = Db.upgrade(s["upgrade"])["tiers"][int(s["tier"])]["cost"]
+	var out: Array[String] = []
+	for k: String in need:
+		if game.state.count(k) < int(need[k]):
+			out.append(k)
+	return out
+
+## The world where the current step goes on, or "" if any will do.
+func place() -> String:
+	if current().has("body"):
+		return current()["body"]
+	var need := lacking()
+	if need.is_empty():
+		return ""
+	# this one if something is left to do here, then where the story was last, then any other
+	var ids: Array = [game.world.ref.id]
+	for i in range(game.state.step, -1, -1):
+		if steps[i].has("body"):
+			ids.append(steps[i]["body"])
+			break
+	ids.append_array(Db.table("sites").keys())
+	for id: String in ids:
+		for q: Array in Db.site(id).get("deposits", []):
+			if q[0] in need:
+				return id
+	return ""
 
 func _deposit(item: String) -> Vector3:
 	if game.site == null:

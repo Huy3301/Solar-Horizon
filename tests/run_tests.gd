@@ -4,7 +4,7 @@ extends SceneTree
 ## The long check, a bot that plays the whole story, is src/dev/autoplay.tscn.
 
 const J2000 := 2451545.0
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "layout"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "layout"]
 
 var passed := 0
 var failed := 0
@@ -18,6 +18,7 @@ func _main() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("only="):
 			only = a.substr(5)
+	GameState.use_folder("tests")
 	for g: String in GROUPS:
 		if only != "" and g != only:
 			continue
@@ -199,10 +200,6 @@ func test_upgrades() -> void:
 	check(st.learn("moon") and not st.learn("moon") and not st.learn("no such thing"), "codex entries are learnt once")
 
 func test_saves() -> void:
-	var mine := {}                       # the developer's own journey is put back afterwards
-	for p: String in [GameState.PATH, GameState.LAST]:
-		if FileAccess.file_exists(p):
-			mine[p] = FileAccess.get_file_as_string(p)
 	GameState.erase()
 	check(GameState.read() == null, "no save, nothing to read")
 	var a := GameState.new()
@@ -228,21 +225,19 @@ func test_saves() -> void:
 	a.play_time = 2000.0
 	a.write()
 	for junk: String in ["", "{", "[1,2]", "{\"step\":\"mars\"}"]:
-		_put(GameState.PATH, junk)
+		_put(GameState.path(), junk)
 		var c := GameState.read()
 		check(c != null and c.play_time == 1234.5, "a damaged save falls back to the one before (%s)" % junk)
 	b = GameState.read()
 	b.play_time = 3000.0
 	b.write()
 	check(GameState.read().play_time == 3000.0, "and the next save is good again")
-	_put(GameState.PATH, "{")
+	_put(GameState.path(), "{")
 	check(GameState.read().play_time == 1234.5, "a damaged file never replaces the good one")
-	_put(GameState.LAST, "}")
+	_put(GameState.last(), "}")
 	check(GameState.read() == null, "two damaged files are refused, not loaded")
 	GameState.erase()
 	check(not GameState.exists(), "erased")
-	for p: String in mine:
-		_put(p, mine[p])
 
 func _put(path: String, text: String) -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -535,6 +530,112 @@ func test_drive() -> void:
 		_new_flight(g)
 	g.queue_free()
 	await process_frame
+
+## A player who does things in the wrong order, or leaves in the middle, always has a way to go on.
+func test_astray() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	# leaves in the middle of the flying lesson: the way back is offered, and the rings are still there
+	_new_flight(g)
+	g.story.jump_to("rings")
+	check(g.run != null and not g.run.timed, "the flying lesson has its rings")
+	g.set_course("moon")
+	g.drive()
+	_fly(g, 90.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	_fly(g, 1.0, func() -> bool: return false)
+	check(g.world.ref.id == "moon" and g.run == null and g.course == "earth" and g.can_drive(), "from the Moon, DRIVE leads back to the lesson")
+	g.save_now()
+	g.new_game()
+	g.load_game(GameState.read())
+	g.begin(true)
+	_fly(g, 2.0, func() -> bool: return false)
+	check(g.world.ref.id == "moon" and g.course == "earth", "also after a break")
+	g.drive()
+	_fly(g, 90.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	_fly(g, 1.0, func() -> bool: return false)
+	check(g.world.ref.id == "earth" and g.run != null and not g.run.timed and g.story.marker() != Vector3.INF, "and the rings are back")
+	# the player quits while the astronaut is fainting: none of that may reach the main menu or the next journey
+	g.set_course("saturn")
+	g.story.queue([["h", "Something left to say."]])
+	g.hero.oxygen = 0.0
+	g.hero.fuel = 0.0
+	g.ship.hull = 0.1
+	g._on_fainted()
+	g.new_game()
+	g.menu_scene()
+	_fly(g, 3.0, func() -> bool: return false)
+	check(g.cam.mode == CameraRig.Mode.ORBIT and not g.dead, "the main menu keeps its view after a faint")
+	check(g.course == "" and not g.story.speaking(), "no old course, no old lines")
+	check(g.hero.oxygen == 1.0 and g.hero.health == 1.0 and g.hero.fuel == 1.0 and g.ship.hull == 1.0, "and everyone is well again")
+	# stops high above the Moon, where no landing site is in reach
+	g.new_game()
+	g.begin(false)
+	var moon := Db.site("moon")
+	g._on_reference("moon")
+	g._enter("moon", moon["lon"], moon["lat"])
+	g._park_on_pad()
+	g.story.jump_to("moon_land")
+	g.ship.position += g.world.up_at(g.ship.position) * g.world.ref.radius * 1.5
+	g.ship.phase = Ship.Phase.FLY
+	g._set_foot(false)
+	g.save_now()
+	g.new_game()
+	g.load_game(GameState.read())
+	g.begin(true)
+	_fly(g, 1.0, func() -> bool: return false)
+	check(g.world.ref.id == "moon" and g.site == null and g.course == "moon" and g.can_drive(), "high above the Moon, DRIVE leads down")
+	g.drive()
+	_fly(g, 90.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	check(g.site != null and g.near_site(6000.0) and g.course == "", "to the landing site")
+	# spends everything on other things: the Moon grows new titanium, sooner if the next drive waits for it
+	g.new_game()
+	g.begin(false)
+	g._on_reference("moon")
+	g._enter("moon", moon["lon"], moon["lat"])
+	g._park_on_pad()
+	g.hero.place(g.site.point("pad"), g.ship.basis.x)
+	g.story.jump_to("drive2")
+	_fly(g, 2.0, func() -> bool: return false)
+	_empty(g, "titanium")
+	_empty(g, "helium")
+	check(g.story.marker().distance_to(g.ship.position) < 10.0, "nothing left to mine")
+	_fly(g, 30.0, func() -> bool: return false)
+	check(_full(g, "titanium") == 5 and _full(g, "helium") == 4, "what the drive needs grows back in half a minute")
+	check(g.story.marker().distance_to(g.ship.position) > 15.0, "and is marked again")
+	for i in 60:
+		g.state.add("titanium", 1)
+		g.state.add("helium", 1)
+	_empty(g, "titanium")
+	_fly(g, 30.0, func() -> bool: return false)
+	check(_full(g, "titanium") == 0, "what nobody waits for takes its time")
+	g.state.play_time += Deposit.REGROW
+	_fly(g, 2.0, func() -> bool: return false)
+	check(_full(g, "titanium") == 5, "but comes back too, while the player is still there")
+	# is on the wrong world for it
+	g.state.items = {}
+	g.new_game()
+	g.begin(false)
+	g.story.jump_to("drive2")
+	check(g.way_back() == "moon", "titanium for the drive: to the Moon")
+	g.state.tiers["drive"] = 1
+	g.story.jump_to("drive3")
+	check(g.way_back() == "", "iron and carbon are here as well")
+	g.state.add("iron", 12)
+	g.state.add("carbon", 12)
+	check(g.way_back() == "", "and once everything is there, nobody has to go anywhere")
+	g.queue_free()
+	await process_frame
+
+func _empty(g: Game, item: String) -> void:
+	for d in g.site.deposits:
+		if d.item == item and d.alive():
+			g.state.mined[d.key] = g.state.play_time
+			d.vanish()
+			g.site.solids.remove(d.shape)
+
+func _full(g: Game, item: String) -> int:
+	return g.site.deposits.filter(func(d: Deposit) -> bool: return d.item == item and d.alive()).size()
 
 ## From the main menu to a hundred steps above the pad, able to go anywhere.
 func _new_flight(g: Game) -> void:

@@ -368,13 +368,14 @@ func _tick_card(dt: float) -> void:
 	_ch.text = "%s  %s" % [Look.roman(int(s["ch"])), (ch[int(s["ch"])] as String).to_upper()]
 	var goal: String = s["goal"]
 	var hint: String = s["hint"]
-	if s.has("body") and s["kind"] != "travel" and s["body"] != game.world.ref.id:
+	var away: bool = s.has("body") and s["kind"] != "travel" and game.way_back() != ""
+	if away:
 		goal = "Return to " + (Db.codex(s["body"])["name"] as String)
-		hint = "Tap DRIVE to go there."
+		hint = "Tap DRIVE to go there." if game.can_drive() else "Take off, then tap DRIVE."
 	if _goal.text != goal:
 		_goal.text = goal
-	var pr := game.story.progress_text()
-	var t := pr if pr != "" else (hint if _hint_t > 0.0 or game.story.kind() in ["takeoff", "travel", "land", "board"] else "")
+	var pr := game.story.progress_text() if not away else ""
+	var t := pr if pr != "" else (hint if away or _hint_t > 0.0 or game.story.kind() in ["takeoff", "travel", "land", "board"] else "")
 	if s["kind"] == "craft" and pr != "" and game.state.can_afford(Db.upgrade(s["upgrade"])["tiers"][int(s["tier"])]["cost"]):
 		t = "Ready to build. Open the workshop."
 	if game.run and game.run.timed and game.run.running:

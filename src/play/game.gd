@@ -44,6 +44,7 @@ var dead := false
 
 var _save_in := -1.0
 var _autosave := 60.0
+var _regrow_in := 0.0
 var _last_ship := Vector3.ZERO
 var _prev_low := false
 var _pulse := 0.0
@@ -122,7 +123,24 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- starting
 
+## The last journey may have been left at any moment, even in the middle of a faint.
+func _forget() -> void:
+	dead = false
+	locked = 0.0
+	course = ""
+	_fade_t = -1.0
+	_save_in = -1.0
+	_prev_low = false
+	hero.health = 1.0
+	hero.oxygen = 1.0
+	hero.fuel = 1.0
+	ship.hull = 1.0
+	ship.shield = 1.0
+	ship.boost_energy = 1.0
+	story.forget()
+
 func new_game() -> void:
+	_forget()
 	state = GameState.new()
 	_wire_state()
 	var d := Db.site("earth")
@@ -141,6 +159,7 @@ func new_game() -> void:
 	state.learn("earth")
 
 func load_game(s: GameState) -> void:
+	_forget()
 	state = s
 	_wire_state()
 	world.sol.time = s.sol_time
@@ -165,7 +184,6 @@ func load_game(s: GameState) -> void:
 		ship.park(world.from_body(p), -ba.z)
 	else:
 		ship.place_flying(world.from_body(p), ba, 0.0, 0.0)
-	ship.hull = 1.0
 	if s.on_foot and s.foot.has("bp") and world.field:
 		hero.place(world.from_body(PackedFloat64Array(s.foot["bp"])), -ship.basis.z)
 		cam.aim = hero.face
@@ -277,9 +295,12 @@ func step(dt: float) -> void:
 	if playing:
 		scanner.tick(dt)
 		story.tick(dt)
+		if course == "":
+			course = way_back()
 		if run:
 			run.tick(_last_ship, ship.position, dt)
 		_low_supplies()
+		_regrow(dt)
 		_saving(dt)
 	_fading(dt)
 	controls.end_frame()
@@ -357,6 +378,12 @@ func _mine(dt: float) -> void:
 		Settings.buzz(45, 0.8)
 		cam.shake(0.18)
 		save_soon()
+
+func _regrow(dt: float) -> void:
+	_regrow_in -= dt
+	if _regrow_in <= 0.0 and site:
+		_regrow_in = 1.0
+		site.regrow(state, story.lacking(), player_position())
 
 func near_deposit() -> Deposit:
 	if site == null or not on_foot:
@@ -539,6 +566,11 @@ func set_course(id: String) -> bool:
 	objective_changed.emit()
 	return true
 
+## The world the story goes on in, for a player who has strayed from it, if only high above it.
+func way_back() -> String:
+	var id := story.place()
+	return "" if id == "" or (id == world.ref.id and site) or not state.can_reach(id) else id
+
 func can_drive() -> bool:
 	if on_foot or course == "" or not (ship.phase == Ship.Phase.FLY or ship.phase == Ship.Phase.DRIVE):
 		return false
@@ -658,17 +690,29 @@ func _ensure_site() -> void:
 		site.relay.taken.connect(_on_shard)
 	if site.gate and state.step > Db.step_index("gate_key"):
 		site.gate.set_open()
-	var seen: bool = site.relay.state == Relay.State.DONE if site.relay else state.step > Db.step_index("to_moon" if site.body_id == "earth" else "gate_fly")
-	if seen or state.finished:
-		_make_run()
+	_make_run()
 
+## The rings of the flying lesson, or the survey run of a place that has given up its secret.
 func _make_run() -> void:
-	if run or site == null or not site.data.has("run") or story.kind() == "rings":
+	if run or site == null:
 		return
-	var d: Dictionary = site.data["run"]
-	run = SurveyRun.new()
-	site.add_child(run)
-	run.setup(site, Vector2(d["start"][0], d["start"][1]), d["dir"], d["n"], d["alt"], d["gap"], d["turn"], true)
+	var s := story.current()
+	if s["kind"] == "rings":
+		if s["body"] != site.body_id:
+			return
+		var a := float(site.data["heading"])
+		var p := Vector2(site.pad.x, site.pad.z) + Vector2(sin(deg_to_rad(a)), -cos(deg_to_rad(a))) * 190.0
+		run = SurveyRun.new()
+		site.add_child(run)
+		run.setup(site, p, a, int(s["count"]), 42.0, 230.0, 9.0, false)
+	else:
+		var seen: bool = site.body_id in state.shards if site.relay else state.step > Db.step_index("to_moon" if site.body_id == "earth" else "gate_fly")
+		if not site.data.has("run") or not (seen or state.finished):
+			return
+		var d: Dictionary = site.data["run"]
+		run = SurveyRun.new()
+		site.add_child(run)
+		run.setup(site, Vector2(d["start"][0], d["start"][1]), d["dir"], d["n"], d["alt"], d["gap"], d["turn"], true)
 	_wire_run()
 
 func _wire_run() -> void:
@@ -755,18 +799,11 @@ func _on_step(s: Dictionary) -> void:
 	match str(s["kind"]):
 		"rings":
 			_drop_run()
-			run = SurveyRun.new()
-			site.add_child(run)
-			var a := float(site.data["heading"])
-			var p := Vector2(site.pad.x, site.pad.z) + Vector2(sin(deg_to_rad(a)), -cos(deg_to_rad(a))) * 190.0
-			run.setup(site, p, a, int(s["count"]), 42.0, 230.0, 9.0, false)
-			_wire_run()
+			_make_run()
 		"travel":
 			course = s["body"]
 		"free":
 			_make_run()
-	if s.has("body") and s["kind"] != "travel" and s["body"] != world.ref.id and state.can_reach(s["body"]):
-		course = s["body"]
 
 func _on_step_done(_s: Dictionary) -> void:
 	Sfx.play("objective")

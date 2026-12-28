@@ -1,7 +1,9 @@
 extends Node
 ## Plays the whole story like a player would: stick, look, buttons and menus, nothing else.
-##   godot --headless --path . res://src/dev/autoplay.tscn -- from=<step> to=<step> [limit=<seconds per step>] [saves=1]
+##   godot --headless --path . res://src/dev/autoplay.tscn -- from=<step> to=<step> [limit=<seconds per step>] [restless=<number>]
 ## Prints how long each step took, and exits with 1 if it gets stuck.
+## A restless player strays at every step: flies to other worlds, quits and continues, faints, loses the
+## ship, spends what the story needs on something else. The number picks what happens when.
 
 const DT := 1.0 / 30.0
 
@@ -14,18 +16,24 @@ var limit := 240.0
 var last := ""
 var stuck := 0.0
 var hop := 0.0
+var _lined_up := false
 var _was := Vector3.ZERO
 var _best := INF
 var _cool := 0.0
 var report: Array = []
 var failed := false
 var side := 1.0
+var rng := RandomNumberGenerator.new()
+var ideas: Array = []                  ## what the restless player does before going on: [what, where]
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		var kv := a.split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
-	limit = float(args.get("limit", "240"))
+	limit = float(args.get("limit", "900" if args.has("restless") else "240"))
+	rng.seed = int(args.get("restless", "0"))
+	GameState.use_folder("bot_%s_%s" % [args.get("from", "wake"), args.get("restless", "")])
+	GameState.erase()
 	add_child(Sfx.new())
 	game = Game.new()
 	game.set_process(false)
@@ -95,7 +103,9 @@ func play(to: String) -> void:
 			step_t = 0.0
 			_best = INF
 			stuck = 0.0
-		if not game.dead:
+			if args.has("restless") and ideas.is_empty():
+				have_ideas()
+		if not game.dead and not astray():
 			act()
 		game.step(DT)
 		hud.tick(DT)
@@ -124,14 +134,21 @@ func where() -> String:
 func goal() -> Vector3:
 	return game.story.marker()
 
-func act() -> void:
+func let_go() -> void:
 	var c := game.controls
 	c.steer = Vector2.ZERO
 	c.jump = false
 	c.use = false
 	c.boost = false
 	c.throttle = -1.0
+
+func act() -> void:
+	var c := game.controls
+	let_go()
 	if game.story.waiting > 0.0 or game.locked > 0.0:
+		return
+	if game.way_back() != "":
+		follow()
 		return
 	var s := game.story.current()
 	match str(s["kind"]):
@@ -156,7 +173,8 @@ func act() -> void:
 			launch()
 		"rings":
 			if launch() and game.run:
-				fly_to(game.run.current(), 0.62)
+				var ring := game.run.ring()
+				thread(ring.origin, ring.basis.y.normalized(), 0.62)
 		"travel":
 			travel(s["body"])
 		"land":
@@ -178,6 +196,80 @@ func act() -> void:
 				_cool = 1.0
 		"gate_fly":
 			gate()
+
+# ---------------------------------------------------------------- the restless player
+
+func have_ideas() -> void:
+	var worlds: Array = []
+	for id: String in game.world.sol.order:
+		if id != "sun" and game.state.can_reach(id):
+			worlds.append(id)
+	for i in rng.randi_range(1, 2):
+		var what: String = ["quit", "halfway", "faint", "wreck", "spend", "fly", "visit", "visit"][rng.randi_range(0, 7)]
+		ideas.append([what, worlds[rng.randi_range(0, worlds.size() - 1)]])
+
+## True while the bot is busy with something other than the story.
+func astray() -> bool:
+	if ideas.is_empty():
+		return false
+	let_go()
+	if game.story.waiting > 0.0 or game.locked > 0.0:
+		return true
+	var what: String = ideas[0][0]
+	var to: String = ideas[0][1]
+	var over := true
+	match what:
+		"quit":
+			quit_and_continue()
+		"faint":
+			if game.on_foot:
+				game.hero.fainted.emit()
+		"wreck":
+			if not game.on_foot and game.ship.phase == Ship.Phase.FLY:
+				game.ship.hull = 0.0
+		"spend":
+			for id: String in Db.table("upgrades"):
+				if rng.randf() < 0.5:
+					game.state.buy(id)
+		"halfway":
+			if game.ship.phase == Ship.Phase.DRIVE and game.ship.altitude > game.world.ref.radius * 1.5:
+				quit_and_continue()
+			elif game.world.ref.id != to or game.ship.phase == Ship.Phase.DRIVE:
+				travel(to)
+				over = false
+		"fly", "visit":
+			var there := game.world.ref.id == to and game.arrived_at == to and game.ship.phase != Ship.Phase.DRIVE
+			if not there:
+				travel(to)
+				over = false
+			elif what == "visit" and game.site and not on_foot():
+				over = false
+	if over:
+		print("      (strayed: %s %s)" % [what, to if what in ["fly", "visit", "halfway"] else ""])
+		ideas.pop_front()
+	return true
+
+func quit_and_continue() -> void:
+	game.save_now()
+	game.new_game()
+	game.menu_scene()
+	for i in 30:
+		game.step(DT)
+		hud.tick(DT)
+	game.load_game(GameState.read())
+	game.begin(true)
+
+## Goes where the DRIVE button leads. If the game does not offer the way back to the story, the bot is stuck.
+func follow() -> void:
+	if not launch():
+		return
+	if game.can_drive():
+		if game.ship.phase != Ship.Phase.DRIVE and _cool <= 0.0:
+			game.drive()
+			_cool = 4.0
+	else:
+		game.controls.steer = Vector2(0, 0.5)
+		game.controls.throttle = 0.6
 
 ## Walks or flies out of the ship if needed. True once on foot.
 func on_foot() -> bool:
@@ -283,16 +375,22 @@ func gate() -> void:
 	if not launch():
 		return
 	var g := game.site.gate.global_transform
-	var c := g * Gate.CENTER
-	var ax := g.basis.z.normalized()
+	thread(g * Gate.CENTER, g.basis.z.normalized(), 0.42)
+
+## Through an opening around c: line up with it on the side the ship is on, then straight on.
+func thread(c: Vector3, axis: Vector3, throttle: float) -> void:
 	var to := game.ship.position - c
-	var s := signf(to.dot(ax))
-	var off := (to - ax * to.dot(ax)).length()
-	var along := absf(to.dot(ax))
-	if off > 14.0 + along * 0.12 or along < 40.0 and off > 8.0:
-		fly_to(c + ax * s * 420.0, 0.45)
+	var out_ := axis * signf(to.dot(axis))
+	var along := to.dot(out_)
+	var off := (to - out_ * along).length()
+	if off < 14.0 + along * 0.12 or to.distance_to(out_ * 420.0) < 140.0:
+		_lined_up = true
+	if along < 40.0 and off > 8.0 or along > 1500.0:
+		_lined_up = false
+	if not _lined_up:
+		fly_to(c + out_ * 420.0, throttle)
 	else:
-		fly_to(c - ax * s * 60.0, 0.4)
+		fly_to(c - out_ * (60.0 if along < 60.0 else 0.0), throttle)
 
 ## Turns the ship towards p the way a thumb would.
 func fly_to(p: Vector3, throttle: float) -> void:

@@ -20,6 +20,8 @@ var _t0 := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	GameState.use_folder("touch")
+	GameState.erase()
 	var words := OS.get_cmdline_user_args()
 	if FileAccess.file_exists("user://touch_args.txt"):
 		words.append_array(FileAccess.get_file_as_string("user://touch_args.txt").split(" ", false))
@@ -367,6 +369,23 @@ func _moon(s: Vector2) -> void:
 	check("DRIVE engages", await until(func() -> bool: return game.ship.phase == Ship.Phase.DRIVE, 5.0))
 	await seconds(9.0)
 	await shot("drive")
+	# ---- far out in space the phone rings: title, continue, and on
+	await until(func() -> bool: return game.ship.altitude > game.world.ref.radius * 2.0, 20.0)
+	var height := game.ship.altitude
+	var near := game.world.ref.id
+	await tap_pad("menu")
+	await seconds(0.3)
+	await tap_button(hud.tablet, "TITLE")
+	check("the title shows the base again", await until(func() -> bool: return hud.title.visible and not game.playing, 15.0) and game.world.ref.id == "earth" and game.site != null and game.ship.phase == Ship.Phase.LANDED)
+	await seconds(1.5)
+	await shot("title_again")
+	await tap_button(hud.title, "CONTINUE")
+	check("continue brings back the ship in space", await until(func() -> bool: return game.playing and game.locked <= 0.0, 20.0) and game.ship.phase == Ship.Phase.FLY and not game.on_foot)
+	check("where it was", game.world.ref.id == near and absf(game.ship.altitude - height) < height * 0.02 + 100.0, "%.0f km over %s, was %.0f km over %s" % [game.ship.altitude / 1000.0, game.world.ref.id, height / 1000.0, near])
+	await shot("in_space")
+	check("DRIVE is offered again", await until(func() -> bool: return hud.touch.pads["drive"].shown, 20.0), hud.touch.pads["drive"].text)
+	await tap_pad("drive")
+	check("and goes on", await until(func() -> bool: return game.ship.phase == Ship.Phase.DRIVE, 5.0))
 	check("the Moon's ground loads on the way", await until(func() -> bool: return game.world.ref.id == "moon" and game.world.field != null, 90.0))
 	check("arrives", await until(func() -> bool: return game.ship.phase == Ship.Phase.FLY, 90.0), "%.0f m up, %.0f m/s" % [game.ship.ground, game.ship.speed])
 	await shot("arrival")

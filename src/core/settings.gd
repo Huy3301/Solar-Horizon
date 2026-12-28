@@ -1,7 +1,6 @@
 class_name Settings
 ## Player preferences, kept in user://settings.cfg.
 
-const PATH := "user://settings.cfg"
 
 static var quality := "auto"           ## auto, low, medium, high, ultra
 static var fps := 60
@@ -58,7 +57,7 @@ static func load_all() -> void:
 		return
 	_loaded = true
 	var c := ConfigFile.new()
-	if c.load(PATH) != OK:
+	if c.load(GameState.folder + "settings.cfg") != OK:
 		return
 	for k: String in KEYS:
 		if c.has_section_key("s", k):
@@ -73,7 +72,7 @@ static func save() -> void:
 	var c := ConfigFile.new()
 	for k: String in KEYS:
 		c.set_value("s", k, get_value(k))
-	c.save(PATH)
+	c.save(GameState.folder + "settings.cfg")
 
 ## One short tap, if the player likes that.
 static func buzz(ms: int, strength := 0.5) -> void:

@@ -70,13 +70,17 @@ func _style() -> void:
 func current() -> Vector3:
 	return site.transform * points[next] if next < points.size() else Vector3.INF
 
+## Where the next ring stands. Its Y axis is the way through.
+func ring() -> Transform3D:
+	return site.transform * _rings[mini(next, _rings.size() - 1)].transform
+
 ## a, b: ship positions before and after this frame, render space.
 func tick(a: Vector3, b: Vector3, dt: float) -> void:
 	if next >= points.size():
 		return
 	if running:
 		clock += dt
-	var inv := (site.transform * _rings[next].transform).affine_inverse()
+	var inv := ring().affine_inverse()
 	var p := inv * a
 	var q := inv * b
 	if signf(p.y) != signf(q.y) and absf(p.y - q.y) > 1e-5:

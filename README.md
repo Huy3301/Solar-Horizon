@@ -126,7 +126,7 @@ tools/      checks, APK build, and everything that made the assets
 ## Work on it
 
 ```bash
-GODOT=/path/to/godot tools/check.sh       # import, test suite, and the whole story played by a bot
+GODOT=/path/to/godot tools/check.sh       # import, test suite, and the whole story played by two bots
 GODOT=/path/to/godot tools/build_apk.sh   # makes and checks build/SolarHorizon.apk
 ```
 
@@ -135,15 +135,16 @@ Or open `project.godot` in Godot 4.7.2 and press F5. Signing, CI and the asset s
 
 ## What has been tested, and what has not
 
-* The test suite passes, and a bot plays the story from the first step to the last.
+* The test suite passes, and a bot plays the story from the first step to the last. So does a restless one that flies off
+  to other worlds, quits and continues, faints, and spends its materials on the wrong things.
 * A touch test plays the game with fake fingers inside an Android 13 emulator: title, walking, jumping, scanning, menus,
   boarding, take-off, flight, saving, the trip to the Moon, landing, stepping out, and a look at all seven landing sites.
   Everything the graphics driver has to prepare is ready before play starts.
 * **It has not run on a real phone yet.** The emulator draws in software, so it says nothing about speed. What I can say is
   the load: about 200 draw calls and 200,000 triangles in a typical picture, 530 and 370,000 at worst. If it stutters or
   gets hot on yours, that is worth an issue with the model name.
-* The newest Snapdragon phones (Galaxy S25 and S26, for example) have a driver fault that makes the ground flicker in
-  other games made with this engine. This one is built to avoid it, but that too still has to be seen on a real phone.
+* The newest Snapdragon phones (Galaxy S25 and S26, for example) have a driver fault that made the ground flicker in
+  another game with this engine. This game is built to avoid it, but that, too, still has to be seen on a real phone.
 
 ## Credits
 

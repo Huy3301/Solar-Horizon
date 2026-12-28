@@ -140,13 +140,32 @@ func _deposit(q: Array, key: String, state: GameState, dust: Vector3) -> void:
 	d.basis = Basis(Quaternion(Vector3.UP, normal_of(q[1], q[2]))) * Basis(Vector3.UP, float(key.hash() % 628) * 0.01)
 	add_child(d)
 	d.solids = solids
-	d.shape = solids.drum(Transform3D(Basis.IDENTITY, d.position - Vector3(0, 0.5, 0)), 0.75 * s, 1.1 * s)
 	deposits.append(d)
 	var gone: Variant = state.mined.get(key)
 	if gone != null and state.play_time - float(gone) < Deposit.REGROW:
 		d.vanish()
-		solids.remove(d.shape)
+	else:
+		_harden(d)
 	_thing(Db.item(q[0])["codex"], "", d.position + Vector3(0, 0.6, 0), 1.2, d, q[0])
+
+func _harden(d: Deposit) -> void:
+	d.shape = solids.drum(Transform3D(Basis.IDENTITY, d.position - Vector3(0, 0.5, 0)), 0.75 * d.size, 1.1 * d.size)
+
+## Emptied deposits fill up again, though never under the player's feet. What the story needs is there
+## again soon: whoever spends it on something else must not be left waiting.
+func regrow(state: GameState, needed: Array, me: Vector3) -> void:
+	var here := {}
+	for d in deposits:
+		if d.alive():
+			here[d.item] = true
+	for d in deposits:
+		if d.alive() or (transform * d.position).distance_to(me) < 5.0:
+			continue
+		var gone := state.play_time - float(state.mined.get(d.key, -INF))
+		if gone > Deposit.REGROW or (gone > Deposit.SOON and d.item in needed and not here.has(d.item)):
+			state.mined.erase(d.key)
+			d.refill()
+			_harden(d)
 
 func _make_lava(l: Array) -> void:
 	lava = on_ground(l[0], l[1], 0.55)

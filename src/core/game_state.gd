@@ -6,9 +6,9 @@ signal inventory_changed(id: String, delta: int)
 signal upgraded(id: String, tier: int)
 signal discovered(id: String)
 
-const PATH := "user://save.json"
-const LAST := "user://save_previous.json"
 const VERSION := 1
+
+static var folder := "user://"         ## tests and developer tools have their own, see use_folder()
 
 var step := 0                          ## index into the story
 var step_progress := 0.0
@@ -71,11 +71,24 @@ func learn(id: String) -> bool:
 	discovered.emit(id)
 	return true
 
+static func path() -> String:
+	return folder + "save.json"
+
+## The save before that one.
+static func last() -> String:
+	return folder + "save_previous.json"
+
+## Keeps a test away from the journey and the settings of whoever runs it, and from other tests running
+## at the same time. Call it before anything is read.
+static func use_folder(name: String) -> void:
+	folder = "user://%s/" % name
+	DirAccess.make_dir_recursive_absolute(folder)
+
 static func exists() -> bool:
-	return FileAccess.file_exists(PATH) or FileAccess.file_exists(LAST)
+	return FileAccess.file_exists(path()) or FileAccess.file_exists(last())
 
 static func erase() -> void:
-	for p: String in [PATH, LAST]:
+	for p: String in [path(), last()]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 
@@ -108,19 +121,19 @@ func from_dict(d: Dictionary) -> void:
 ## Written to a side file first, and the save before it is kept: neither a crash nor a flat battery
 ## in the middle of writing can cost the journey.
 func write() -> bool:
-	var tmp := PATH + ".tmp"
+	var tmp := path() + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_string(JSON.stringify(to_dict()))
 	f.close()
-	var path := ProjectSettings.globalize_path(PATH)
-	if _parse(PATH) != null:
-		DirAccess.rename_absolute(path, ProjectSettings.globalize_path(LAST))
-	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), path) == OK
+	var good := ProjectSettings.globalize_path(path())
+	if _parse(path()) != null:
+		DirAccess.rename_absolute(good, ProjectSettings.globalize_path(last()))
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), good) == OK
 
 static func read() -> GameState:
-	for p: String in [PATH, LAST]:
+	for p: String in [path(), last()]:
 		var d: Variant = _parse(p)
 		if d != null:
 			var s := GameState.new()

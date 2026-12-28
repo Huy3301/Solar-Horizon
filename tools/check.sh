@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
-# Everything that can be checked without a phone: import, test suite, and the whole story played by a bot.
-#   GODOT=/path/to/godot tools/check.sh           all of it
-#   GODOT=/path/to/godot tools/check.sh import    only the import (slow the first time: it compresses every texture)
-#   GODOT=/path/to/godot tools/check.sh play      only the tests and the bot
+# Everything that can be checked without a phone: import, test suite, and the whole story played by two bots.
+#   GODOT=/path/to/godot tools/check.sh             all of it
+#   GODOT=/path/to/godot tools/check.sh import      only the import (slow the first time: it compresses every texture)
+#   GODOT=/path/to/godot tools/check.sh play [n]    only the tests and the bots; n picks what the restless one is up to
 # Logs go to build/check/. Exits with 1 if anything fails.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-GODOT=${GODOT:-godot}
+export GODOT=${GODOT:-godot}
 WHAT=${1:-all}
 LOG=build/check
+BOT="res://src/dev/autoplay.tscn --"
+
+if [ "$WHAT" = job ]; then              # used below: job <name> <what to run>
+	name=$2; shift 2
+	"$GODOT" --headless --path . "$@" > "$LOG/$name.log" 2>&1
+	echo "exit code $?" >> "$LOG/$name.log"
+	exit 0
+fi
 mkdir -p "$LOG"
 
 if [ "$WHAT" != play ]; then
@@ -26,28 +34,36 @@ if [ "$WHAT" != play ]; then
 fi
 
 # None of these depends on another, so they run side by side.
-bad=0
-rm -f "$LOG"/tests.log "$LOG"/story_*.log
-"$GODOT" --headless --path . --script res://tests/run_tests.gd > "$LOG/tests.log" 2>&1 &
-suite=$!
-declare -A part
-for leg in "wake to_io" "to_io to_titan" "to_titan free"; do
-	set -- $leg
-	"$GODOT" --headless --path . res://src/dev/autoplay.tscn -- from=$1 to=$2 > "$LOG/story_$1.log" 2>&1 &
-	part[$1]=$!
-done
+n=${2:-1}
+rm -f "$LOG"/tests.log "$LOG"/story*.log "$LOG"/restless*.log
+xargs -L 1 -P "$(getconf _NPROCESSORS_ONLN)" tools/check.sh job <<JOBS
+tests --script res://tests/run_tests.gd
+story_1 $BOT from=wake to=to_io
+story_2 $BOT from=to_io to=to_titan
+story_3 $BOT from=to_titan to=free
+restless_1 $BOT from=wake to=to_mars restless=$n
+restless_2 $BOT from=to_mars to=to_io restless=$n
+restless_3 $BOT from=to_io to=to_europa restless=$n
+restless_4 $BOT from=to_europa to=to_titan restless=$n
+restless_5 $BOT from=to_titan to=free restless=$n
+JOBS
 
-wait $suite || bad=1
+bad=0
 echo "== test suite"
 grep -E "^ *(FAIL|not ok)|FAILED|^TESTS" "$LOG/tests.log"
-grep -q "^TESTS OK" "$LOG/tests.log" || bad=1
-for p in wake to_io to_titan; do
-	wait ${part[$p]} || bad=1
-	echo "== story from $p"
-	grep -E "STUCK|^RESULT" "$LOG/story_$p.log"
-	grep -q "^RESULT OK" "$LOG/story_$p.log" || bad=1
+grep -q "^TESTS OK" "$LOG/tests.log" && grep -q "^exit code 0" "$LOG/tests.log" || bad=1
+for who in story restless; do
+	echo "== $who bot"
+	for f in "$LOG/$who"_*.log; do
+		grep -E "STUCK" "$f"
+		if grep -q "^RESULT OK" "$f" && grep -q "^exit code 0" "$f"; then
+			echo "$(basename "$f" .log): $(grep "^total" "$f")"
+		else
+			echo "$(basename "$f" .log): FAILED"; bad=1
+		fi
+	done
 done
-if grep -nE "SCRIPT ERROR|USER ERROR" "$LOG"/tests.log "$LOG"/story_*.log; then
+if grep -nE "SCRIPT ERROR|USER ERROR" "$LOG"/tests.log "$LOG"/story_*.log "$LOG"/restless_*.log; then
 	bad=1
 fi
 if [ $bad = 0 ]; then echo "ALL CHECKS PASSED"; else echo "CHECKS FAILED: see $LOG"; fi

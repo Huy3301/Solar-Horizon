@@ -2,8 +2,9 @@ extends Node
 ## Plays the opening through real touch events only, exactly as a phone delivers them, and checks
 ## what happened. Runs on the desktop (touchtest.tscn) or as an autoload inside a test APK.
 ## Args after "--": out=<folder for screenshots>, noshots, part=1 (on foot, menus), part=2 (ship, saving)
-## or part=3 (to the Moon and out onto it). Without a part it plays all three. part=4 only listens: it reports real
-## fingers and Back swipes, for example from "adb shell input swipe". On a phone the words come from user://touch_args.txt.
+## part=3 (to the Moon and out onto it) or part=5 (a look at every landing site). Without a part it plays all of these.
+## part=4 only listens: it reports real fingers and Back swipes, for example from "adb shell input swipe".
+## On a phone the words come from user://touch_args.txt.
 
 var main: Node
 var game: Game
@@ -169,6 +170,8 @@ func _run() -> void:
 		await _ship(s)
 	if part in [0, 3]:
 		await _moon(s)
+	if part in [0, 5]:
+		await _tour()
 	if part == 4:
 		await _listen()
 	finish()
@@ -340,6 +343,30 @@ func _moon(s: Vector2) -> void:
 	check("steps out", await until(func() -> bool: return game.on_foot and game.locked <= 0.0, 10.0))
 	await seconds(1.0)
 	await shot("moon")
+
+## Everything a world needs has to be in the APK and has to work on the phone's graphics chip.
+func _tour() -> void:
+	game.story.jump_to("free")
+	for id: String in Db.table("sites"):
+		var d := Db.site(id)
+		var t0 := Time.get_ticks_msec()
+		if game.site:
+			game._on_reference(id)
+		game._enter(id, d["lon"], d["lat"])
+		game._park_on_pad()
+		game._set_foot(true)
+		game.leave_ship()
+		game.locked = 0.0
+		var look := "gate" if game.site.gate else "relay"
+		if game.site.tags.has(look) or game.site.gate:
+			var p: Vector3 = game.site.gate.global_position if game.site.gate else game.site.point(look)
+			game.cam.aim = (p - game.hero.position).normalized()
+		game.cam.switch(CameraRig.Mode.FOOT, 0.0)
+		game.cam.snap()
+		await seconds(1.5)
+		var gap := game.world.altitude(game.hero.position) - game.world.ground_height(game.hero.position)
+		check("%s is there to stand on" % id, game.world.ref.id == id and game.site != null and absf(gap) < 2.5, "%.2f m, %.1f s" % [gap, (Time.get_ticks_msec() - t0) / 1000.0])
+		await shot("tour_" + id)
 
 func finish() -> void:
 	say("DONE  %d passed, %d failed" % [passed, fails])

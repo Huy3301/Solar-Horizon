@@ -1,0 +1,541 @@
+class_name World
+extends Node3D
+## The universe around the player.
+##
+## Render space is always a small neighbourhood of the player. It is glued to the surface of the
+## current reference world (so terrain never moves), its +Y axis points away from that world's
+## centre at the anchor, and it is quietly re-centred whenever the player strays too far. Planetary
+## distances live in doubles; only small offsets ever reach the 32-bit GPU.
+
+signal rebased(xf: Transform3D)            ## old render space -> new render space
+signal reference_changed(id: String)
+signal surface_ready(id: String)
+
+const TERRAIN_RANGE := 2.0                 ## in radii: beyond this the globe takes over
+const LOAD_RANGE := 45.0
+const SLIP_START := 0.18                   ## altitude (radii) where the frame stops co-rotating
+const SLIP_END := 0.9
+
+var sol := SolarSystem.new()
+var ref: SolarSystem.Body
+var frame := PackedFloat64Array([1, 0, 0, 0, 1, 0, 0, 0, 1])   ## render axes in body coordinates
+var origin_alt := 0.0                      ## altitude of the render origin
+var field: HeightField
+var air: Air
+var terrain_visible := false
+var camera_alt := 0.0
+var camera_ground := 0.0                   ## height of the ground under the camera
+var sun_dir := Vector3.UP
+var sun_visible := 1.0                     ## 0..1, hidden by terrain or a planet
+var sun_color := Vector3.ONE               ## at the camera, after the air
+var sky_light := Vector3.ZERO
+var exposure := 1.0
+var exposure_bias := 1.0
+
+var clip: Clipmap
+var terrain_mat: ShaderMaterial
+var sky: Celestial
+var dome: MeshInstance3D
+var clouds: CloudLayer
+var sun_light: DirectionalLight3D
+var env: Environment
+var quality: Dictionary = {}
+
+var _fields: Dictionary = {}               # id -> HeightField, kept for the session
+var _loading := ""
+var _task := -1
+var _ground_off := Vector2.ZERO
+var _airs: Dictionary = {}
+var _shade := 1.0
+var _shade_clock := 0.0
+
+func _ready() -> void:
+	sky = Celestial.new()
+	sky.name = "Sky"
+	add_child(sky)
+	sky.setup(sol)
+	dome = MeshInstance3D.new()
+	dome.name = "Air"
+	dome.mesh = _dome_mesh(72, 44)
+	var dm := ShaderMaterial.new()
+	dm.shader = load("res://shaders/sky_dome.gdshader")
+	dm.render_priority = -50
+	dome.material_override = dm
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dome.custom_aabb = AABB(Vector3(-1e7, -1e7, -1e7), Vector3(2e7, 2e7, 2e7))
+	add_child(dome)
+	sun_light = DirectionalLight3D.new()
+	sun_light.name = "SunLight"
+	sun_light.shadow_enabled = true
+	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun_light.directional_shadow_max_distance = 220.0
+	sun_light.directional_shadow_split_1 = 0.16
+	sun_light.shadow_bias = 0.04
+	sun_light.shadow_normal_bias = 1.6
+	sun_light.shadow_blur = 1.0
+	add_child(sun_light)
+	var we := WorldEnvironment.new()
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.BLACK
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color.BLACK
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_white = 6.0
+	env.glow_enabled = true
+	env.glow_intensity = 0.55
+	env.glow_bloom = 0.02
+	env.glow_hdr_threshold = 1.0
+	env.glow_hdr_scale = 1.6
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	we.environment = env
+	add_child(we)
+
+func _exit_tree() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+# ---------------------------------------------------------------- coordinates
+
+## Render position -> body-fixed position from the centre of the reference world.
+func to_body(p: Vector3) -> PackedFloat64Array:
+	return D3.xform(frame, PackedFloat64Array([p.x, p.y + ref.radius + origin_alt, p.z]))
+
+func from_body(bp: PackedFloat64Array) -> Vector3:
+	var v := D3.xform_inv(frame, bp)
+	return Vector3(v[0], v[1] - ref.radius - origin_alt, v[2])
+
+func dir_at(p: Vector3) -> PackedFloat64Array:
+	return D3.normalized(to_body(p))
+
+func up_at(p: Vector3) -> Vector3:
+	var y := float(p.y) + ref.radius + origin_alt
+	return Vector3(p.x, y, p.z).normalized()
+
+func altitude(p: Vector3) -> float:
+	var y := float(p.y) + ref.radius + origin_alt
+	return sqrt(float(p.x) * p.x + y * y + float(p.z) * p.z) - ref.radius
+
+func center() -> Vector3:
+	return Vector3(0, -(ref.radius + origin_alt), 0)
+
+## Height of solid ground (or the sea floor) above the datum below p.
+func ground_height(p: Vector3) -> float:
+	if field == null:
+		return 0.0
+	var d := dir_at(p)
+	return field.height(d[0], d[1], d[2])
+
+## Like ground_height, but the sea surface counts.
+func surface_height(p: Vector3) -> float:
+	var h := ground_height(p)
+	return maxf(h, 0.0) if field and field.sea else h
+
+func surface_point(p: Vector3, above := 0.0) -> Vector3:
+	var d := dir_at(p)
+	var h := field.height(d[0], d[1], d[2]) if field else 0.0
+	if field and field.sea:
+		h = maxf(h, 0.0)
+	return from_body(D3.mul(d, ref.radius + h + above))
+
+func surface_normal(p: Vector3, e := 1.5) -> Vector3:
+	var up := up_at(p)
+	var t := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
+	var b := up.cross(t)
+	var h0 := surface_height(p + t * e) - surface_height(p - t * e)
+	var h1 := surface_height(p + b * e) - surface_height(p - b * e)
+	return (up * (2.0 * e) - t * h0 - b * h1).normalized()
+
+func place(lon: float, lat: float, above := 0.0) -> Vector3:
+	var d := SolarSystem.dir_from_lonlat(ref, lon, lat)
+	var h := field.height(d[0], d[1], d[2]) if field else 0.0
+	if field and field.sea:
+		h = maxf(h, 0.0)
+	return from_body(D3.mul(d, ref.radius + h + above))
+
+func lonlat(p: Vector3) -> Vector2:
+	return SolarSystem.lonlat_from_dir(ref, dir_at(p))
+
+func north_at(p: Vector3) -> Vector3:
+	var pole := Vector3(frame[1], frame[4], frame[7])
+	var up := up_at(p)
+	var n := pole - up * pole.dot(up)
+	return n.normalized() if n.length() > 1e-4 else Vector3.FORWARD
+
+## Doubles: vector from a render position to a body's centre, in render axes.
+func body_offset(b: SolarSystem.Body, p: Vector3) -> PackedFloat64Array:
+	var here := to_body(p)
+	if b == ref:
+		var c := D3.xform_inv(frame, here)
+		return PackedFloat64Array([-c[0], -c[1], -c[2]])
+	var rel := D3.xform_inv(ref.frame, D3.sub(b.pos, ref.pos))
+	return D3.xform_inv(frame, D3.sub(rel, here))
+
+func body_distance(id: String, p: Vector3) -> float:
+	var b := sol.get_body(id)
+	return D3.length(body_offset(b, p)) - b.radius
+
+func inertial_to_render(d: PackedFloat64Array) -> Vector3:
+	return D3.to3(D3.xform_inv(frame, D3.xform_inv(ref.frame, d)))
+
+func body_basis(b: SolarSystem.Body) -> Basis:
+	var f := b.frame
+	return Basis(
+		inertial_to_render(PackedFloat64Array([f[0], f[1], f[2]])),
+		inertial_to_render(PackedFloat64Array([f[3], f[4], f[5]])),
+		inertial_to_render(PackedFloat64Array([f[6], f[7], f[8]])))
+
+func sun_dir_at(b: SolarSystem.Body) -> Vector3:
+	return inertial_to_render(D3.normalized(D3.mul(b.pos, -1.0)))
+
+## Sunlight fades far more gently than 1/d^2 here: eyes and cameras adapt.
+func sun_strength(b: SolarSystem.Body) -> float:
+	var au := D3.length(b.pos) / (SolarSystem.AU_KM * SolarSystem.KM)
+	return PI * 1.15 * pow(maxf(au, 0.3), -0.16)
+
+# ---------------------------------------------------------------- frames
+
+## Puts the player on a world. p becomes the new render origin.
+func enter(id: String, lon: float, lat: float, alt: float) -> void:
+	ref = sol.get_body(id)
+	frame = D3.tangent_frame(SolarSystem.dir_from_lonlat(ref, lon, lat))
+	origin_alt = alt
+	_ground_off = Vector2.ZERO
+	_use_body()
+
+## Moves the render origin to p, keeping everything else where it is.
+func rebase(p: Vector3) -> Transform3D:
+	var bp := to_body(p)
+	var r := D3.length(bp)
+	var up := D3.mul(bp, 1.0 / r)
+	var nf := _transport(frame, up)
+	var q := _relative(nf, frame)
+	if r - ref.radius > 1500.0:
+		_ground_off = Vector2.ZERO
+	else:
+		_ground_off += Vector2(p.x, p.z)
+	frame = nf
+	origin_alt = r - ref.radius
+	var xf := Transform3D(q, q * -p)
+	if clip:
+		clip.invalidate()
+	rebased.emit(xf)
+	return xf
+
+## Smallest rotation of the axes that makes Y = up.
+static func _transport(f: PackedFloat64Array, up: PackedFloat64Array) -> PackedFloat64Array:
+	var e := PackedFloat64Array([f[0], f[1], f[2]])
+	var k := D3.dot(e, up)
+	e = D3.sub(e, D3.mul(up, k))
+	if D3.length(e) < 0.05:
+		e = PackedFloat64Array([f[6], f[7], f[8]])
+		e = D3.sub(e, D3.mul(up, D3.dot(e, up)))
+		var s := D3.normalized(e)
+		return D3.frame(D3.cross(up, s), up, s)
+	e = D3.normalized(e)
+	return D3.frame(e, up, D3.cross(e, up))
+
+## Rotation taking coordinates in frame b to coordinates in frame a (both given in one parent).
+static func _relative(a: PackedFloat64Array, b: PackedFloat64Array) -> Basis:
+	var x := D3.xform_inv(a, PackedFloat64Array([b[0], b[1], b[2]]))
+	var y := D3.xform_inv(a, PackedFloat64Array([b[3], b[4], b[5]]))
+	var z := D3.xform_inv(a, PackedFloat64Array([b[6], b[7], b[8]]))
+	return Basis(D3.to3(x), D3.to3(y), D3.to3(z)).orthonormalized()
+
+## Teleports the origin by a displacement too large for 32 bits (cruise flight).
+func shift_origin(p: Vector3, dir: Vector3, dist: float) -> Transform3D:
+	var bp := to_body(p)
+	var dv := D3.xform(frame, D3.mul(D3.from3(dir), dist))
+	bp = D3.add(bp, dv)
+	var r := D3.length(bp)
+	var nf := _transport(frame, D3.mul(bp, 1.0 / r))
+	var q := _relative(nf, frame)
+	frame = nf
+	origin_alt = r - ref.radius
+	_ground_off = Vector2.ZERO
+	if clip:
+		clip.invalidate()
+	var xf := Transform3D(q, q * -p)
+	rebased.emit(xf)
+	return xf
+
+## The world whose surface is nearest becomes the reference.
+func update_reference(p: Vector3) -> void:
+	var best := ref
+	var best_d := maxf(altitude(p), 1.0) * 0.88
+	for id in sol.order:
+		var b := sol.get_body(id)
+		if b == ref or id == "sun":
+			continue
+		var d := D3.length(body_offset(b, p)) - b.radius
+		if d < best_d:
+			best_d = d
+			best = b
+	if best != ref:
+		_switch(best, p)
+
+func _switch(b: SolarSystem.Body, p: Vector3) -> void:
+	var inertial := D3.add(ref.pos, D3.xform(ref.frame, to_body(p)))
+	# current render axes in inertial space
+	var ax := PackedFloat64Array()
+	for i in 3:
+		ax.append_array(D3.xform(ref.frame, PackedFloat64Array([frame[i * 3], frame[i * 3 + 1], frame[i * 3 + 2]])))
+	var old_axes := ax
+	ref = b
+	var bp := D3.xform_inv(b.frame, D3.sub(inertial, b.pos))
+	var r := D3.length(bp)
+	# the same axes in the new body's coordinates, then tilt Y onto the new vertical
+	var f := PackedFloat64Array()
+	for i in 3:
+		f.append_array(D3.xform_inv(b.frame, PackedFloat64Array([old_axes[i * 3], old_axes[i * 3 + 1], old_axes[i * 3 + 2]])))
+	var nf := _transport(f, D3.mul(bp, 1.0 / r))
+	var q := _relative(nf, f)
+	frame = nf
+	origin_alt = r - b.radius
+	_ground_off = Vector2.ZERO
+	_use_body()
+	rebased.emit(Transform3D(q, q * -p))
+	reference_changed.emit(b.id)
+
+## Spin of the inertial sky relative to the co-rotating ground, fading in with altitude.
+## Returns the angular velocity (render axes) with which free objects seem to drift.
+func frame_slip(p: Vector3) -> Vector3:
+	if ref.spin_rate == 0.0:
+		return Vector3.ZERO
+	var k := smoothstep(SLIP_START, SLIP_END, altitude(p) / ref.radius)
+	if k <= 0.0:
+		return Vector3.ZERO
+	return Vector3(frame[1], frame[4], frame[7]) * (-ref.spin_rate * k)
+
+# ---------------------------------------------------------------- loading
+
+func _use_body() -> void:
+	for id: String in _airs:
+		pass
+	if Air.has(ref.id):
+		if not _airs.has(ref.id):
+			_airs[ref.id] = Air.load_body(ref)
+		air = _airs[ref.id]
+		air.apply_globals()
+	else:
+		air = null
+		RenderingServer.global_shader_parameter_set("sh_atm_top", 0.0)
+	RenderingServer.global_shader_parameter_set("sh_radius", ref.radius)
+	field = _fields.get(ref.id)
+	if field:
+		_bind_field()
+	elif clip:
+		clip.hide_all()
+		terrain_visible = false
+	for id: String in sky.globes:
+		if id != ref.id:
+			sky.set_detail(id, false)
+
+func ensure_loaded_blocking() -> void:
+	if field == null and HeightField.exists(ref.id):
+		_fields[ref.id] = HeightField.load_body(ref)
+		field = _fields[ref.id]
+		_bind_field()
+	sky.set_detail(ref.id, true)
+
+func _load_async(b: SolarSystem.Body) -> void:
+	if _loading != "" or _fields.has(b.id):
+		return
+	_loading = b.id
+	_task = WorkerThreadPool.add_task(func() -> void:
+		var f := HeightField.load_body(b)
+		for n: String in ["albedo.webp", "albedo.jpg", "normal.jpg"]:
+			var p := "res://assets/planets/%s/%s" % [b.id, n]
+			if ResourceLoader.exists(p):
+				f.style["_" + n] = load(p)
+		_loaded.call_deferred(b.id, f), false, "load " + b.id)
+
+func _loaded(id: String, f: HeightField) -> void:
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
+	_loading = ""
+	# keep at most two worlds in memory
+	for k: String in _fields.keys():
+		if k != ref.id and _fields.size() > 1:
+			_fields.erase(k)
+	_fields[id] = f
+	if ref.id == id:
+		field = f
+		_bind_field()
+		surface_ready.emit(id)
+
+func _bind_field() -> void:
+	var s := field.style
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/terrain_earth.gdshader" if ref.id == "earth" else "res://shaders/terrain_rock.gdshader")
+	field.apply_to(mat)
+	var alb := Celestial._tex(ref.id, ["albedo.webp", "albedo.jpg"])
+	mat.set_shader_parameter("tex_albedo", alb)
+	mat.set_shader_parameter("tex_normal", Celestial._tex(ref.id, ["normal.jpg"]))
+	for i in 3:
+		mat.set_shader_parameter(["tile0_m", "tile1_m", "tileb_m"][i], load("res://assets/tiles/%s.png" % s["tiles"][i]))
+		var g: String = s["ground"][i]
+		var k: String = ["ga", "gb", "gc"][i]
+		mat.set_shader_parameter(k + "_c", load("res://assets/ground/%s_c.webp" % g))
+		mat.set_shader_parameter(k + "_n", load("res://assets/ground/%s_n.webp" % g))
+		var t: Array = s[["tint_a", "tint_b", "tint_c"][i]]
+		mat.set_shader_parameter(["tint_a", "tint_b", "tint_c"][i], Color(t[0], t[1], t[2]))
+	var gs: Array = s["size"]
+	mat.set_shader_parameter("g_size", Vector3(gs[0], gs[1], gs[2]))
+	var bl: Array = s["blend"]
+	mat.set_shader_parameter("blend_k", Vector4(bl[0], bl[1], bl[2], bl[3]))
+	mat.set_shader_parameter("detail_strength", s["detail"])
+	mat.set_shader_parameter("lunar", s["lunar"])
+	mat.set_shader_parameter("haze_steps", int(quality.get("haze_steps", 6)))
+	mat.set_shader_parameter("shadow_steps", int(quality.get("terrain_shadow_steps", 6)))
+	if ref.id == "earth":
+		mat.set_shader_parameter("tex_clouds", load("res://assets/planets/earth/clouds.jpg"))
+		mat.set_shader_parameter("tex_night", load("res://assets/planets/earth/night.jpg"))
+	terrain_mat = mat
+	if clip:
+		clip.queue_free()
+	clip = Clipmap.new()
+	clip.name = "Terrain"
+	clip.radius = ref.radius
+	clip.bounds = field.bounds()
+	add_child(clip)
+	clip.setup(int(quality.get("terrain_quads", 96)), mat)
+	sky.set_detail(ref.id, true)
+
+func refresh_flats() -> void:
+	if field and terrain_mat:
+		field.apply_flats(terrain_mat)
+
+# ---------------------------------------------------------------- per frame
+
+func advance(dt: float) -> void:
+	sol.advance(dt)
+
+## Call once per frame after the camera has moved.
+func update_view(cam: Vector3, dt: float) -> void:
+	camera_alt = altitude(cam)
+	sun_dir = sun_dir_at(ref)
+	var up := up_at(cam)
+	var mu := sun_dir.dot(up)
+	camera_ground = surface_height(cam) if field and camera_alt < 20000.0 else 0.0
+	var over := maxf(camera_alt - camera_ground, 0.3)
+	if HeightField.exists(ref.id) and field == null and camera_alt < ref.radius * LOAD_RANGE:
+		_load_async(ref)
+	terrain_visible = field != null and camera_alt < ref.radius * TERRAIN_RANGE
+	# ---- light at the camera
+	var e0 := sun_strength(ref)
+	_update_sun_visibility(cam, mu, dt)
+	if air:
+		sun_color = air.sun_transmittance(camera_alt, mu)
+		sky_light = air.sky_irradiance(camera_alt, mu)
+	else:
+		sun_color = Vector3.ONE
+		sky_light = Vector3.ZERO
+	# eye adaptation: brighten towards night, never fully
+	var level := maxf(sun_color.x * 0.3 + sun_color.y * 0.6 + sun_color.z * 0.1, 0.0) * smoothstep(-0.05, 0.35, mu) * lerpf(0.5, 1.0, _shade)
+	level += (sky_light.x + sky_light.y + sky_light.z) * 1.3
+	if air == null or camera_alt > air.top:
+		level = maxf(level, 0.85)
+	var target := clampf(1.0 / pow(maxf(level, 0.004) + 0.02, 0.42), 0.85, 3.6)
+	exposure = lerpf(exposure, target, 1.0 - exp(-dt * 1.6)) if dt > 0.0 else target
+	var ex := exposure * exposure_bias
+	RenderingServer.global_shader_parameter_set("sh_sun_dir", sun_dir)
+	RenderingServer.global_shader_parameter_set("sh_sun_e", Vector3.ONE * e0 * ex)
+	RenderingServer.global_shader_parameter_set("sh_center", center())
+	RenderingServer.global_shader_parameter_set("sh_time", fmod(sol.time, 3600.0))
+	var b := Basis(inertial_to_render(D3.v(1, 0, 0)), inertial_to_render(D3.v(0, 1, 0)), inertial_to_render(D3.v(0, 0, 1)))
+	RenderingServer.global_shader_parameter_set("sh_inertial", Projection(Transform3D(b, Vector3.ZERO)))
+	var amb := sky_light * e0 * ex
+	var gnd := (sun_color * maxf(mu, 0.0) * _shade + sky_light) * e0 * ex
+	RenderingServer.global_shader_parameter_set("sh_amb_sky", amb + Vector3.ONE * 0.012 * ex)
+	RenderingServer.global_shader_parameter_set("sh_amb_ground", gnd)
+	RenderingServer.global_shader_parameter_set("sh_ground_k", 1.0 - smoothstep(0.02, 1.2, camera_alt / ref.radius))
+	var sc := sun_color
+	var m := maxf(sc.x, maxf(sc.y, maxf(sc.z, 1e-4)))
+	sun_light.light_color = Color(sc.x / m, sc.y / m, sc.z / m).linear_to_srgb()
+	sun_light.light_energy = m * e0 * ex / PI * _shade
+	sun_light.visible = sun_light.light_energy > 0.002
+	var ref_up := Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.RIGHT
+	sun_light.basis = Basis.looking_at(-sun_dir, ref_up)
+	# ---- terrain
+	if clip:
+		if terrain_visible:
+			var k := ref.radius / (cam.y + ref.radius + origin_alt)
+			var eye := Vector2(cam.x, cam.z) * k
+			terrain_mat.set_shader_parameter("anchor", D3.frame_basis(frame))
+			terrain_mat.set_shader_parameter("anchor_alt", origin_alt)
+			terrain_mat.set_shader_parameter("eye_plane", eye)
+			terrain_mat.set_shader_parameter("eye_height", over)
+			terrain_mat.set_shader_parameter("ground_xf", Vector4(1, 0, _ground_off.x, _ground_off.y))
+			clip.update(eye, over, camera_alt, origin_alt)
+		else:
+			clip.hide_all()
+	if clouds:
+		clouds.update(self, cam)
+	# ---- sky
+	dome.visible = air != null and camera_alt < ref.radius * 30.0
+	var sky_lum := (sky_light.x + sky_light.y + sky_light.z) * ex
+	var dark := clampf(1.0 - sky_lum * 7.0, 0.0, 1.0)
+	sky.stars.visible = dark > 0.01
+	sky.milky.visible = dark > 0.01
+	sky.stars_mat.set_shader_parameter("gain", dark * dark * 0.95)
+	sky.stars_mat.set_shader_parameter("twinkle", clampf(air.density(camera_alt), 0.0, 1.0) if air else 0.0)
+	sky.milky_mat.set_shader_parameter("gain", dark * dark * 0.34)
+	var au := D3.length(ref.pos) / (SolarSystem.AU_KM * SolarSystem.KM)
+	var sun_ang := sol.get_body("sun").radius / D3.length(ref.pos)
+	sky.sun_mat.set_shader_parameter("ang_radius", maxf(sun_ang, 0.0016) * 1.5)
+	sky.sun_mat.set_shader_parameter("color", sun_color * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))) if air else Vector3.ONE * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))))
+	sky.sun_mat.set_shader_parameter("glare", _shade)
+	sky.update(self, cam, ex)
+
+func _update_sun_visibility(cam: Vector3, mu: float, dt: float) -> void:
+	_shade_clock -= dt
+	if _shade_clock > 0.0 and dt > 0.0:
+		sun_visible = _shade
+		return
+	_shade_clock = 0.12
+	var target := 1.0
+	# the reference world itself
+	var r := ref.radius + maxf(camera_alt, 0.0)
+	var muh := -sqrt(maxf(0.0, 1.0 - (ref.radius / r) * (ref.radius / r)))
+	target *= smoothstep(-0.006, 0.006, mu - muh)
+	# hills towards the sun
+	if target > 0.0 and field and camera_alt < 3000.0 and mu < 0.8:
+		var t := 25.0
+		for i in 9:
+			var p := cam + sun_dir * t
+			var clear := altitude(p) - surface_height(p)
+			target = minf(target, clampf(0.5 + clear / (t * 0.03 + 0.5), 0.0, 1.0))
+			if target <= 0.0:
+				break
+			t *= 1.9
+	# other worlds (eclipses)
+	for id: String in sky.globes:
+		var g: Celestial.Globe = sky.globes[id]
+		if g.body != ref and g.ang > 0.004:
+			var sep := g.dir.angle_to(sun_dir)
+			target *= smoothstep(asin(minf(g.ang, 1.0)) - 0.004, asin(minf(g.ang, 1.0)) + 0.004, sep)
+	_shade = lerpf(_shade, target, 0.5) if dt > 0.0 else target
+	sun_visible = _shade
+
+static func _dome_mesh(cols: int, rows: int) -> ArrayMesh:
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for j in rows + 1:
+		for i in cols + 1:
+			v.append(Vector3(i, j, 0))
+			uv.append(Vector2(float(i) / cols, float(j) / rows))
+	for j in rows:
+		for i in cols:
+			var a := j * (cols + 1) + i
+			idx.append_array([a, a + 1, a + cols + 2, a, a + cols + 2, a + cols + 1])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m

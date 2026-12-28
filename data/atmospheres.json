@@ -1,0 +1,18 @@
+{
+  "earth": {"height": 8000, "h_rayleigh": 1000, "h_mie": 220,
+            "rayleigh": [46.4, 108.5, 264.8], "mie_scatter": [62, 62, 62], "mie_absorb": [7, 7, 7],
+            "ozone": [5.1, 14.8, 0.7], "ozone_center": 3100, "ozone_width": 1900,
+            "g": [0.78, 0.78, 0.78], "ground_albedo": [0.10, 0.12, 0.14]},
+  "mars":  {"height": 6500, "h_rayleigh": 1100, "h_mie": 1000,
+            "rayleigh": [2.4, 1.9, 1.4], "mie_scatter": [250, 178, 104], "mie_absorb": [6, 40, 98],
+            "g": [0.62, 0.70, 0.80], "ground_albedo": [0.32, 0.17, 0.09]},
+  "titan": {"height": 9000, "h_rayleigh": 1500, "h_mie": 1300,
+            "rayleigh": [6, 10, 16], "mie_scatter": [640, 440, 170], "mie_absorb": [14, 130, 400],
+            "g": [0.45, 0.45, 0.45], "ground_albedo": [0.16, 0.10, 0.05], "preview_gain": 2.0},
+  "venus": {"height": 5000, "h_rayleigh": 700, "h_mie": 700,
+            "rayleigh": [20, 30, 45], "mie_scatter": [420, 400, 330], "mie_absorb": [4, 14, 60],
+            "g": [0.6, 0.6, 0.6], "ground_albedo": [0.7, 0.62, 0.45]},
+  "pluto": {"height": 4200, "h_rayleigh": 900, "h_mie": 700,
+            "rayleigh": [7, 15, 31], "mie_scatter": [7, 10, 15], "mie_absorb": [0.4, 0.4, 0.4],
+            "g": [0.55, 0.55, 0.55], "ground_albedo": [0.55, 0.45, 0.36], "preview_gain": 5.0}
+}

@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://bqeejyn54h2es"
+path="res://.godot/imported/height.png-1cd92d56821db40d92304f34353c3881.image"
+
+[deps]
+
+source_file="res://assets/planets/io/height.png"
+dest_files=["res://.godot/imported/height.png-1cd92d56821db40d92304f34353c3881.image"]
+
+[params]
+

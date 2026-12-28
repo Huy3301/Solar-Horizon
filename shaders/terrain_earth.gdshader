@@ -1,0 +1,87 @@
+shader_type spatial;
+render_mode skip_vertex_transform, ambient_light_disabled, cull_back;
+// Earth: land cover from satellite colour, snow, beaches, ocean with depth colour and sun glint, city lights.
+#define HAS_OCEAN
+#define HAS_SPECULAR
+#include "res://shaders/lib/terrain.gdshaderinc"
+
+uniform samplerCube tex_clouds : filter_linear_mipmap, hint_default_black;
+uniform samplerCube tex_night : filter_linear_mipmap, hint_default_black;
+uniform float cloud_alt = 2000.0;
+global uniform float sh_time;
+
+vec2 wave_slope(vec2 p, float dist) {
+	// a few directional ripples plus the ripple tile, fading before they alias
+	vec2 s = vec2(0.0);
+	float t = sh_time;
+	vec4 a = texture(tileb_m, p / 41.0 + vec2(t * 0.011, t * 0.004)) * 2.0 - 1.0;
+	vec4 b = texture(tileb_m, vec2(-p.y, p.x) / 23.0 + vec2(-t * 0.013, t * 0.009)) * 2.0 - 1.0;
+	vec4 c = texture(tileb_m, p.yx / 190.0 + vec2(t * 0.003, -t * 0.002)) * 2.0 - 1.0;
+	s += (a.xy + b.xy) * 0.22 * (1.0 - smoothstep(200.0, 2600.0, dist));
+	s += c.xy * 0.20 * (1.0 - smoothstep(2000.0, 16000.0, dist));
+	return s;
+}
+
+void fragment() {
+	vec3 d = normalize(v_dir);
+	vec4 mt = texture(tex_albedo, d);
+	vec3 macro = mt.rgb;
+	float dist = v_misc.z;
+	float h = v_misc.x;
+	// shoreline: exact near the eye, satellite mask far away
+	float land = mix(smoothstep(-0.25, 0.25, h), smoothstep(0.35, 0.65, mt.a), smoothstep(2500.0, 9000.0, dist));
+	vec3 up = d * anchor;
+	vec3 sun = v_sun;
+	// cloud shadows
+	vec3 sdir = anchor * sh_sun_dir;
+	float mus = dot(d, sdir);
+	float cl = texture(tex_clouds, normalize(d * body_radius + sdir * (cloud_alt / max(mus, 0.12)))).r;
+	float shade = 1.0 - 0.72 * smoothstep(0.12, 0.75, cl);
+
+	vec3 al = vec3(0.0), nw = up;
+	float ro = 1.0, ao = 1.0;
+	if (land > 0.002) {
+		float lum = dot(macro, vec3(0.3, 0.6, 0.1));
+		float green = clamp((macro.g - max(macro.r, macro.b)) / max(lum, 0.01) * 3.0, 0.0, 1.0);
+		shade_ground(d, macro, vec3(1.0), 1.0, al, nw, ro, ao);
+		float flatness = dot(nw, up);
+		// wet, pale beach
+		float beach = (1.0 - smoothstep(1.2, 4.5, h)) * smoothstep(0.80, 0.95, flatness) * (1.0 - smoothstep(0.35, 0.6, lum)) * (1.0 - smoothstep(4000.0, 9000.0, dist));
+		al = mix(al, vec3(0.36, 0.29, 0.19) * mix(0.55, 1.0, smoothstep(0.1, 1.6, h)), beach);
+		// snow caps where the satellite saw none but the height says so
+		float snow = smoothstep(200.0, 300.0, h + (flatness - 0.8) * 90.0 - (1.0 - abs(d.y)) * 60.0 + abs(d.y) * 160.0) * smoothstep(0.55, 0.8, flatness);
+		al = mix(al, vec3(0.80, 0.83, 0.88), snow);
+		ro = mix(ro, 0.55, snow);
+	}
+	float spec = 0.35 * land;
+	if (land < 0.998) {
+		float depth = max(-h, 0.0);
+		float far = smoothstep(3000.0, 12000.0, dist);
+		vec2 ws = wave_slope(v_plane, dist);
+		vec3 wn = normalize(up - vec3(ws.x, 0.0, ws.y));
+		vec3 V = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+		float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(wn, V), 0.0, 1.0), 5.0);
+		// body colour: turquoise shallows to deep blue
+		vec3 absorb = exp(-depth * vec3(0.32, 0.075, 0.045));
+		vec3 deep = vec3(0.004, 0.017, 0.040);
+		vec3 bed = vec3(0.30, 0.26, 0.17);
+		vec3 wc = deep + bed * absorb * 0.75 * (1.0 - far);
+		float foam = (1.0 - smoothstep(0.0, 0.9, depth)) * (0.5 + 0.5 * sin(h * 7.0 + sh_time * 1.3 + ws.x * 14.0)) * (1.0 - far);
+		wc = mix(wc, vec3(0.72), foam * 0.7);
+		vec3 refl = v_sky / A_PI * mix(1.35, 0.8, clamp(reflect(-V, wn).y, 0.0, 1.0));
+		al = mix(wc * (1.0 - fr), al, land);
+		EMISSION = refl * fr * (1.0 - land) * v_trans;
+		nw = normalize(mix(wn, nw, land));
+		ro = mix(mix(0.13, 0.30, smoothstep(300.0, 9000.0, dist)), ro, land);
+		ao = mix(1.0, ao, land);
+		spec = mix(0.27, spec, land);
+	}
+	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	ALBEDO = al * v_trans * shade;
+	ROUGHNESS = clamp(ro, 0.08, 1.0);
+	SPECULAR = spec * shade;
+	float upk = dot(nw, up) * 0.5 + 0.5;
+	EMISSION += al * v_sky * ao * mix(0.35, 1.0, upk) / A_PI * v_trans * mix(0.8, 1.0, shade) + v_inscatter;
+	float nl = texture(tex_night, d).r;
+	EMISSION += vec3(1.0, 0.70, 0.38) * nl * nl * 1.6 * smoothstep(0.05, -0.10, mus) * v_trans;
+}

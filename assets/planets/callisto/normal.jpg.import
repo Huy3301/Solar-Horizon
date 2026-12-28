@@ -1,0 +1,29 @@
+[remap]
+
+importer="cubemap_texture"
+type="CompressedCubemap"
+uid="uid://bkgkqboooclsa"
+path.bptc="res://.godot/imported/normal.jpg-cfe16015010d75ce998e0f348d13cc66.bptc.ccube"
+path.astc="res://.godot/imported/normal.jpg-cfe16015010d75ce998e0f348d13cc66.astc.ccube"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://assets/planets/callisto/normal.jpg"
+dest_files=["res://.godot/imported/normal.jpg-cfe16015010d75ce998e0f348d13cc66.bptc.ccube", "res://.godot/imported/normal.jpg-cfe16015010d75ce998e0f348d13cc66.astc.ccube"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/arrangement=2

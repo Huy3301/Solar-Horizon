@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://bxde14t3jctut"
+path="res://.godot/imported/height.png-443fd58723f7d3e97e710f89b0a8c9c6.image"
+
+[deps]
+
+source_file="res://assets/planets/mars/height.png"
+dest_files=["res://.godot/imported/height.png-443fd58723f7d3e97e710f89b0a8c9c6.image"]
+
+[params]
+

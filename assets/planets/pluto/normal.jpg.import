@@ -1,0 +1,29 @@
+[remap]
+
+importer="cubemap_texture"
+type="CompressedCubemap"
+uid="uid://dftru1ffpp3o7"
+path.bptc="res://.godot/imported/normal.jpg-5c1b692a5dbb83773b0ea393066b1c20.bptc.ccube"
+path.astc="res://.godot/imported/normal.jpg-5c1b692a5dbb83773b0ea393066b1c20.astc.ccube"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://assets/planets/pluto/normal.jpg"
+dest_files=["res://.godot/imported/normal.jpg-5c1b692a5dbb83773b0ea393066b1c20.bptc.ccube", "res://.godot/imported/normal.jpg-5c1b692a5dbb83773b0ea393066b1c20.astc.ccube"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/arrangement=2

@@ -1,0 +1,21 @@
+shader_type spatial;
+render_mode skip_vertex_transform, ambient_light_disabled, cull_back;
+// Moon, Mars, Io, Europa, Titan, Pluto.
+#include "res://shaders/lib/terrain.gdshaderinc"
+
+uniform samplerCube tex_glow : filter_linear_mipmap, hint_default_black;
+uniform vec3 glow_color = vec3(0.0);
+
+void fragment() {
+	vec3 d = normalize(v_dir);
+	vec3 macro = texture(tex_albedo, d).rgb;
+	vec3 al, nw;
+	float ro, ao;
+	shade_ground(d, macro, vec3(1.0), 1.0, al, nw, ro, ao);
+	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	ALBEDO = al * v_trans;
+	ROUGHNESS = clamp(ro * rough_scale, 0.08, 1.0);
+	float up = dot(nw, normalize(d * anchor)) * 0.5 + 0.5;
+	EMISSION = al * v_sky * ao * mix(0.35, 1.0, up) / A_PI * v_trans + v_inscatter;
+	SPECULAR = 0.0;
+}

@@ -1,13 +1,11 @@
 .godot/
 /build/
 /exports/
+/android/
 *.tmp
-android/build/
+*.keystore
 .DS_Store
 Thumbs.db
-*.translation
 *.log
-import.log
 __pycache__/
 *.pyc
-*.pyo

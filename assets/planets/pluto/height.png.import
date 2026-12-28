@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://dftn40r7pw47k"
+path="res://.godot/imported/height.png-1978284687b7f29f89bcd4b7ba97f36f.image"
+
+[deps]
+
+source_file="res://assets/planets/pluto/height.png"
+dest_files=["res://.godot/imported/height.png-1978284687b7f29f89bcd4b7ba97f36f.image"]
+
+[params]
+

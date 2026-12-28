@@ -1,0 +1,177 @@
+# Research, and what the game does with it
+
+The brief was "the idea is there but the execution is not good". So before writing the new game I looked at how
+other people solve the hard parts: planets you can land on, a believable sky on a phone GPU, flying with two thumbs,
+and a first minute that makes somebody want a second one. This page lists what I found, what I did with it, and
+where to find it in the code.
+
+Where a source was only a blog or a forum post, it says so. Where I found nothing useful, it says that too.
+
+## 1. Drawing it on a phone
+
+| What the source says | What the game does | Where |
+|---|---|---|
+| Phone GPUs draw in small tiles that live in fast on-chip memory. Writing them out and reading them back is what costs. Reading the screen or depth texture forces exactly that. ([Godot, rendering architecture][arch]; [Vulkan guide][tbr]; [Qualcomm][qcom]) | One shadow pass, one main pass, glow and tone mapping. No shader reads the screen or the depth buffer. Heat, warp and white-out are drawn as geometry. | `shaders/` |
+| Clearing at the start of a pass is free, extra passes and barriers are not. ([Arm, load and store][armls]; [Arm at Vulkanised 2025][arm25]) | No per-frame compute, no render-to-texture effects, UI drawn straight over the scene. | `src/ui/` |
+| Vertices are cheap up to a point; very small triangles are not, because hidden-surface removal gets weaker. ([Arm 2025][arm25]; [Godot, GPU optimisation][gpuopt]) | The ground mesh keeps triangles about the same size on screen at every distance. Expensive light, haze and mountain shadows are worked out per vertex, not per pixel. A full view is 200 to 370 thousand triangles and 200 to 530 draw calls. | `src/world/clipmap.gd` |
+| Transparent layers are the classic way to run out of fill rate. ([Godot, GPU optimisation][gpuopt]) | Plants are alpha-tested. Clouds near the ground are a few hundred small sprites with a cap per quality level, not a volume. | `src/world/cloud_field.gd` |
+| Shader compilation causes stutter. Since 4.4 the engine has ubershaders, and since 4.5 shaders can be compiled into the app. ([Godot, pipelines][pipe]; [Godot 4.5][g45]) | Shader baking is on. The build script fails if the shaders did not make it into the APK. | `tools/build_apk.sh` |
+| Games that ignore heat get throttled by the phone. Android can say how close it is. Lower the load early and gently, and let people turn that off. ([ADPF][adpf]; [best practices][adpfbp]) | A governor watches frame time and Android's thermal headroom. Render resolution gives way first, in small steps, then the quality level. Picking a level in the settings switches the automatic part off. | `src/core/quality.gd` |
+| New apps for Android 15 and later must support 16 KB memory pages. ([Godot 4.5][g45]; [Android export][gexp]) | The build script checks the alignment. | `tools/build_apk.sh` |
+
+Two costs I took on purpose: glow and resolution scaling each stop the last pass from being merged with the main one.
+Glow is what makes the sun and the engines feel hot, and scaling is the strongest lever for heat.
+
+I found no solid numbers for how many vertices or how much overdraw a 2026 phone can take, so those budgets are
+conservative guesses. They need measuring on real phones.
+
+## 2. Planets you can land on
+
+**One mesh from walking to orbit.** [Geometry clipmaps][gems] (Losasso and Hoppe; the GPU version by Asirvatham and
+Hoppe) keep a set of nested grids centred on the viewer. [Spherical clipmaps][sclip] (Clasen and Hege) bend the idea
+round a globe. Here up to 16 nested rings, from 0.5 m between vertices outwards, are laid on the plane under the
+camera and projected onto the sphere. Every vertex works out its own height in the vertex shader, and slides onto the
+coarser grid before a ring ends, so nothing pops. The CPU only moves nine blocks per ring. Nothing is streamed and no
+mesh is ever rebuilt.
+
+**Real maps first, simulation below that.** The large shapes are measured: laser altimetry of the Moon and Mars,
+ETOPO for Earth, New Horizons for Pluto and so on. Such maps stop at roughly 200 m per sample at the game's scale.
+Below that, three layers of tiling terrain take over. Those tiles are simulated, not just noise: valleys cut by a
+stream-power erosion solver, crater populations with the right mix of sizes, wind-blown dunes, ice ridges, lava lobes,
+convection cells. (`tools/pipeline/tiles.py`)
+
+**The ground you see is the ground you stand on.** The height function exists twice, once in GLSL and once in
+GDScript, and a test keeps them honest. No physics engine: worlds are thousands of kilometres of data, and a capsule
+against a few dozen boxes is all the collision this game needs. (`src/world/height_field.gd`, `src/world/colliders.gd`)
+
+**Close-up texture.** Triplanar mapping is the usual cure for stretched cliffs and costs three texture reads per map.
+Inigo Quilez shows that [two are enough][iq]. The game uses that thought: the ground from above plus one side
+projection, and the second one only where the ground is steep enough. Repetition is hidden by reading every scan at two
+scales 6.7 times apart, the larger one turned by a quarter, and by large patches of noise. I found nothing published
+on the cost of these tricks on phones.
+
+**Numbers that big.** A 32-bit float cannot hold "two metres from the ship" and "two hundred thousand kilometres from
+the sun" together. Positions are doubles (`src/astro/d3.gd`), and what is drawn is always measured from a point near
+the camera. (`World.rebase`)
+
+## 3. Air, sun and clouds
+
+**The sky is computed, not painted.** [Hillaire's 2020 method][hill] (used in Unreal Engine, and shown running from an
+iPhone 6s up) replaces big look-up tables with a few tiny ones: how much sunlight gets through, and a good
+approximation of light that scatters many times. The air of a world never changes during a game, so I bake those
+tables on a computer, a few kilobytes per world. On the phone each vertex of a sky dome marches through the air in 20
+steps, and every ground vertex does 4 to 8 for the haze in front of it. ([slides][hills]; [pl-sky][plsky] helped to
+check details)
+
+What that buys: noon, sunset, the thin blue line from orbit and the colour of the light on the ship all come from the
+same tables. Mars gets its butterscotch day and its blue sunset, Titan its orange murk, from their own dust and haze
+values. (`shaders/lib/atmo.gdshaderinc`, `tools/pipeline/atmosphere.py`, `data/atmospheres.json`)
+
+**Clouds.** Volumetric clouds are out of reach for a phone that should not get hot. Instead each cumulus is grown on a
+computer, lit from six sides and saved as a sprite. The game mixes the six light maps by the direction of the sun, so
+the same sprite works at noon, at dusk and against the light. From high up a flat layer made from a real cloud map
+takes over. (`tools/pipeline/cumulus.py`)
+
+**Dusty worlds without air** use the Lommel-Seeliger law and a small opposition surge instead of plain Lambert
+shading. That is why the full Moon looks flat like a disc and not like a ball. (`light()` in
+`shaders/lib/terrain.gdshaderinc`)
+
+## 4. Two thumbs
+
+| What the source says | What the game does |
+|---|---|
+| A floating stick is more comfortable, a fixed one easier to find. A mix of both is common: it rests in one place and jumps to wherever the thumb lands. Keep it to the left part of the screen. ([joystick design][joy], blog; [usability of dual sticks][dual], 2010) | Exactly that mix, on the left 45 %. The right side is for looking around. |
+| Use a dead zone and start from zero behind it, so there is no jump. ([joystick design][joy], blog) | Yes, 13 %. |
+| Apple asks for controls near the thumbs, and for sound and touch feedback with a visible pressed state. ([Apple][applectl]) | The action buttons sit in a fan around the right thumb and react a little beyond their edge. Every one covers at least 48 dp, Android's own minimum, on a 6.7-inch phone. Every press moves, clicks and buzzes. A test measures every button on every screen. |
+| Lifting a thumb must not throw the view around. ([Android][padpit]) | A lifted finger ends the movement. No momentum. |
+
+Every button shows only when it can do something. What the story needs next glows orange.
+
+## 5. Flying and landing
+
+I found no talk or article by Hello Games about how the ship in No Man's Sky is steered, so this part rests on player
+guides, forum threads, and one prototype.
+
+* Players like the [one-button landing][nms] and that they stay in the ship afterwards to look around. They complain
+  that a landing cannot be called off, and that the ship cannot hover.
+  So: LAND brings the ship down by itself, to the pad if there is one near. On the way down the same button says STOP,
+  and a push on the stick or the lever takes the ship back too. With the lever at zero the ship simply hangs there.
+* A [landing prototype][star] levels the ship when the stick is let go. So does this one, and it can be switched off.
+* DRIVE is one tap: the ship turns, speeds up, crosses the solar system in 10 to 60 seconds and slows down in front of
+  the destination. Tap again to stop anywhere on the way.
+
+## 6. The first minutes
+
+* Start with the best thing you have. ([Unity][unity])
+  The game opens on your feet at the base with the ship standing there. No menu to learn, no text wall.
+* Teach the core loop one step at a time, with less help each time. ([Apple][appleonb])
+  Walk, scan, mine, jetpack, board, take off, five rings: one verb each, all needed again on the Moon, where nobody
+  points at the buttons any more.
+* Say why, not only how. ([Roblox][roblox])
+  Every step comes with a line or two from Mission Control or from the ship, who both want something.
+* Do not drown people. ([Unity][unity])
+  One goal on screen at any time.
+
+These are guides by platform and engine companies. I found no independent study of the famous "first 60 seconds".
+
+## 7. Making it feel good
+
+* Steve Swink's [principles][swink] and a [survey of game feel][feel] agree that the response to an input should be
+  immediate, continuous and slightly exaggerated.
+  The ship banks further than it turns, the camera lags behind, and the engine sound, the flame and the field of view
+  follow the lever.
+* Field of view is the cheapest way to show speed (blogs). It opens from 51° at rest to 60° at full speed, 8° more with
+  boost, and 72° in the drive.
+* Shake sparingly, for things that move air or ground (blogs). Entry heat, hard landings, collisions, the gate.
+  It can be switched off, as can vibration.
+
+## Sources
+
+Rendering: [Godot renderers][grend] · [Godot rendering architecture][arch] · [Godot GPU optimisation][gpuopt] ·
+[Godot shader pipelines][pipe] · [Godot 4.5][g45] · [Godot 4.6][g46] · [Godot 4.7][g47] · [Godot on Vulkan, Android Developers][gvk] ·
+[Godot Android export][gexp] · [Arm: mobile best practices, Vulkanised 2025][arm25] · [Arm: load and store][armls] ·
+[Vulkan guide: tile-based rendering][tbr] · [Qualcomm: tiling][qcom] · [ADPF][adpf] · [ADPF best practices][adpfbp]
+
+Planets and sky: [Geometry clipmaps, GPU Gems 2][gems] · [Spherical clipmaps][sclip] · [Biplanar mapping][iq] ·
+[Triplanar mapping][tri] · [Hillaire 2020][hill] · [slides][hills] · [pl-sky][plsky]
+
+Play: [Apple: game controls][applectl] · [Apple: onboarding][appleonb] · [Android: controller pitfalls][padpit] ·
+[Virtual dual sticks][dual] · [Virtual joystick design][joy] · [Unity: first-time experience][unity] ·
+[Roblox: onboarding][roblox] · [Swink: virtual sensation][swink] · [Game feel survey][feel] ·
+[Landing in No Man's Sky][nms] · [Starship Landings][star]
+
+Where the maps, scans and fonts come from is in [assets/LICENSES.md](../assets/LICENSES.md).
+
+[arch]: https://docs.godotengine.org/en/4.7/engine_details/architecture/internal_rendering_architecture.html
+[grend]: https://docs.godotengine.org/en/4.7/tutorials/rendering/renderers.html
+[gpuopt]: https://docs.godotengine.org/en/4.7/tutorials/performance/gpu_optimization.html
+[pipe]: https://docs.godotengine.org/en/4.7/tutorials/performance/pipeline_compilations.html
+[g45]: https://godotengine.org/releases/4.5/
+[g46]: https://godotengine.org/releases/4.6/
+[g47]: https://godotengine.org/releases/4.7/
+[gvk]: https://developer.android.com/stories/games/godot-vulkan
+[gexp]: https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_android.html
+[arm25]: https://www.vulkan.org/user/pages/09.events/vulkanised-2025/T18-Pete-Harris-Arm-MobileBestPractices.pdf
+[armls]: https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/picking-the-most-efficient-load-store-operations
+[tbr]: https://docs.vulkan.org/guide/latest/tile_based_rendering_best_practices.html
+[qcom]: https://developer.qualcomm.com/sites/default/files/docs/adreno-gpu/snapdragon-game-toolkit/gdg/gpu/best_practices_tiling.html
+[adpf]: https://developer.android.com/games/optimize/adpf
+[adpfbp]: https://developer.android.com/games/optimize/adpf/best-practices-adpf
+[gems]: https://developer.nvidia.com/gpugems/GPUGems2/gpugems2_chapter02.html
+[sclip]: https://diglib.eg.org/items/7b198898-fef4-4d95-9e5b-2141938ad59b/full
+[iq]: https://iquilezles.org/articles/biplanar
+[tri]: https://catlikecoding.com/unity/tutorials/advanced-rendering/triplanar-mapping/
+[hill]: https://diglib.eg.org/items/8a3e5350-18b3-46bd-9274-3add5af88c75/full
+[hills]: https://blog.selfshadow.com/publications/s2020-shading-course/hillaire/s2020_pbs_hillaire_slides.pdf
+[plsky]: https://github.com/hoffstadt/pl-sky
+[applectl]: https://developer.apple.com/design/human-interface-guidelines/game-controls.md
+[appleonb]: https://developer.apple.com/app-store/onboarding-for-games/
+[padpit]: https://developer.android.com/games/sdk/game-controller/common-pitfalls
+[dual]: https://gamedeveloper.com/design/virtual-dual-stick-controls-usability
+[joy]: https://abratabia.com/game-controls/virtual-joystick.php
+[unity]: https://unity.com/how-to/10-first-time-user-experience-tips-games
+[roblox]: https://create.roblox.com/docs/en-us/production/game-design/onboarding
+[swink]: https://www.gamedeveloper.com/design/principles-of-virtual-sensation
+[feel]: https://arxiv.org/pdf/2011.09201
+[nms]: https://www.gameskinny.com/tips/how-to-land-in-no-mans-sky/
+[star]: https://why485.itch.io/starship-landings

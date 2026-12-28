@@ -139,8 +139,9 @@ func _choose() -> void:
 		var call_ := pad("call")
 		call_.shown = game.ship.phase == Ship.Phase.LANDED and game.hero.position.distance_to(game.ship.position) > 70.0
 		go.shown = prompt != ""
-		go.text = prompt
-		go.icon = {"BOARD": "door-enter", "TOUCH": "hand-finger", "PLACE SHARDS": "diamond"}.get(prompt, "")
+		if go.shown:                       # a button keeps its words while it fades away
+			go.text = prompt
+			go.icon = {"BOARD": "door-enter", "TOUCH": "hand-finger", "PLACE SHARDS": "diamond"}.get(prompt, "")
 		go.hot = prompt != "BOARD" or kind in ["board", "travel", "gate_fly"]
 	else:
 		var sh := game.ship
@@ -153,17 +154,20 @@ func _choose() -> void:
 		scan.shown = flying or landed
 		scan.hot = false
 		var land := pad("land")
-		land.shown = landed or game.can_land()
-		land.icon = "plane-departure" if landed else "plane-arrival"
-		land.text = "TAKE OFF" if landed else "LAND"
+		var settling := sh.can_call_off()
+		land.shown = landed or settling or game.can_land()
+		if land.shown:
+			land.icon = "plane-departure" if landed else "player-stop" if settling else "plane-arrival"
+			land.text = "TAKE OFF" if landed else "STOP" if settling else "LAND"
 		land.hot = (landed and kind in ["takeoff", "travel", "gate_fly", "rings"]) or (not landed and kind == "land" and game.world.ref.id == st.get("body", "") and game.near_site(2600.0))
 		go.shown = landed
 		go.text = "EXIT SHIP"
 		go.icon = "door-exit"
 		go.hot = landed and kind in ["scan", "goto", "relay", "gate_key", "mine"] and st.get("body", game.world.ref.id) == game.world.ref.id
 		drive.shown = game.can_drive()
-		drive.icon = "player-stop" if sh.phase == Ship.Phase.DRIVE else "rocket"
-		drive.text = "STOP" if sh.phase == Ship.Phase.DRIVE else "DRIVE TO " + (Db.codex(game.course).get("name", "") as String).to_upper().trim_prefix("THE ")
+		if drive.shown:
+			drive.icon = "player-stop" if sh.phase == Ship.Phase.DRIVE else "rocket"
+			drive.text = "STOP" if sh.phase == Ship.Phase.DRIVE else "DRIVE TO " + (Db.codex(game.course).get("name", "") as String).to_upper().trim_prefix("THE ")
 		drive.hot = sh.phase != Ship.Phase.DRIVE
 	var shop := pad("shop")
 	shop.shown = kind == "craft" and game.state.can_afford(Db.upgrade(st["upgrade"])["tiers"][int(st["tier"])]["cost"])

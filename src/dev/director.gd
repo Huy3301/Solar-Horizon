@@ -127,6 +127,12 @@ func perform(c: Dictionary) -> void:
 		"ui":
 			if ui and ui.has_method(c["f"]):
 				ui.callv(c["f"], c.get("args", []))
+		"press":                                    # the menu button with these words on it
+			for b: Button in ui.find_children("*", "Button", true, false):
+				if b.is_visible_in_tree() and b.text == c["text"]:
+					b.pressed.emit()
+					break
+			await get_tree().process_frame
 		"shot":
 			await shot(c)
 		"print":

@@ -55,6 +55,8 @@ func test_resources() -> void:
 	for f in DirAccess.get_files_at("res://data"):
 		if f.ends_with(".json"):
 			check(JSON.parse_string(FileAccess.get_file_as_string("res://data/" + f)) != null, f + " is valid JSON")
+	for t: Array in Licences.texts():
+		check(str(t[1]).length() > 200, "the licence text of %s is there" % t[0])
 
 # ---------------------------------------------------------------- tables
 
@@ -408,7 +410,22 @@ func test_drive() -> void:
 	g.controls.steer = Vector2(0.0, 0.4)
 	_fly(g, 6.0, func() -> bool: return g.ship.ground > 60.0)
 	g.controls.throttle = -1.0
+	# the left thumb is often still pushing the stick when LAND is pressed
+	g.controls.steer = Vector2(0.0, 1.0)
+	g.land()
+	_fly(g, 0.6, func() -> bool: return false)
+	check(g.ship.phase == Ship.Phase.LANDING, "a landing survives the stick that was already pushed")
 	g.controls.steer = Vector2.ZERO
+	_fly(g, 0.2, func() -> bool: return false)
+	g.controls.steer = Vector2(0.0, 1.0)
+	_fly(g, 0.1, func() -> bool: return false)
+	check(g.ship.phase == Ship.Phase.FLY, "a fresh push takes the ship back")
+	g.controls.steer = Vector2.ZERO
+	g.land()
+	_fly(g, 0.3, func() -> bool: return false)
+	g.land_or_launch()
+	check(g.ship.phase == Ship.Phase.FLY, "and so does a second tap")
+	_fly(g, 3.0, func() -> bool: return g.ship.ground > 60.0)
 	# a slow phone: the ground of the Moon is still being read when the ship gets there
 	g.set_course("moon")
 	g.drive()
@@ -489,6 +506,13 @@ func test_layout() -> void:
 		h.show_title()
 		await _settle(g, h)
 		_inspect(h, view, shape + " title")
+		h.title._show_credits()
+		await _settle(g, h)
+		_inspect(h, view, shape + " credits")
+		h.title._show_licences()
+		await _settle(g, h)
+		_inspect(h, view, shape + " licences")
+		check(h.title.back() and not h.title._credits, shape + " back closes the licences")
 		h.hide_title()
 		h.title.visible = false
 		g.new_game()

@@ -125,18 +125,29 @@ func _confirm() -> void:
 	_ask = p
 
 func _show_credits() -> void:
+	_close_sub()
 	_menu.visible = false
 	_box.visible = false
 	var p := Look.panel(Look.PANEL, 18, Vector2(28, 20))
-	p.add_child(credits_view(func() -> void: _close_sub()))
+	p.add_child(credits_view(_close_sub, _show_licences))
 	add_child(p)
 	_credits = p
 
-static func credits_view(done: Callable) -> Control:
+func _show_licences() -> void:
+	for c in _credits.get_children():
+		c.queue_free()
+	var l := Licences.new()
+	l.done = _show_credits
+	_credits.add_child(l)
+
+static func credits_view(done: Callable, licences: Callable) -> Control:
 	var v := Look.column(10)
 	var h := Look.row(12)
 	h.add_child(Look.label("Credits", "semi", 30))
 	h.add_child(Look.spacer())
+	var texts := Look.button("LICENCES", "list-details")
+	texts.pressed.connect(licences)
+	h.add_child(texts)
 	var x := Look.button("CLOSE", "x")
 	x.pressed.connect(done)
 	h.add_child(x)

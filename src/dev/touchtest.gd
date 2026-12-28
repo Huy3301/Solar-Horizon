@@ -1,7 +1,8 @@
 extends Node
 ## Plays the opening through real touch events only, exactly as a phone delivers them, and checks
 ## what happened. Runs on the desktop (touchtest.tscn) or as an autoload inside a test APK.
-## Args after "--": out=<folder for screenshots>, part=1 (on foot, menus) or part=2 (ship, saving), noshots
+## Args after "--": out=<folder for screenshots>, noshots, part=1 (on foot, menus), part=2 (ship, saving)
+## or part=3 (to the Moon and out onto it). Without a part it plays all three.
 
 var main: Node
 var game: Game
@@ -79,18 +80,18 @@ func seconds(t: float) -> void:
 		await get_tree().process_frame
 		t -= minf(get_process_delta_time(), 0.05)
 
-func tap(p: Vector2) -> void:
-	touch(0, p, true)
+func tap(p: Vector2, finger := 0) -> void:
+	touch(finger, p, true)
 	await frame(3)
-	touch(0, p, false)
+	touch(finger, p, false)
 	await frame(3)
 
-func tap_pad(id: String) -> bool:
+func tap_pad(id: String, finger := 0) -> bool:
 	var p: TouchLayer.Pad = hud.touch.pads[id]
 	if not p.shown:
 		check("pad " + id + " is on screen", false)
 		return false
-	await tap(p.c)
+	await tap(p.c, finger)
 	return true
 
 func find_button(root: Node, text: String) -> Button:
@@ -157,10 +158,12 @@ func _run() -> void:
 	check("controls unlock", await until(func() -> bool: return game.locked <= 0.0 and hud.touch.pads["jump"].shown, 30.0))
 	await shot("spawn")
 	var s := hud.touch.size
-	if part != 2:
+	if part in [0, 1]:
 		await _foot(s)
-	if part != 1:
+	if part in [0, 2]:
 		await _ship(s)
+	if part in [0, 3]:
+		await _moon(s)
 	finish()
 
 func _foot(s: Vector2) -> void:
@@ -264,6 +267,43 @@ func _ship(s: Vector2) -> void:
 		check("and puts you back where you were", off < 60.0, "%.0f m off" % off)
 		await seconds(1.0)
 		await shot("continued")
+
+## The first big trip: DRIVE, LAND with the left thumb still on the stick, step out.
+func _moon(s: Vector2) -> void:
+	var stick := Vector2(150, s.y - 130)
+	game.story.jump_to("to_moon")
+	if game.on_foot:
+		game.hero.place(game.ship.position + game.ship.basis.x * 6.5, -game.ship.basis.x)
+		await seconds(0.5)
+		await tap_pad("go")
+		await until(func() -> bool: return not game.on_foot and game.locked <= 0.0, 10.0)
+	await seconds(0.5)
+	await tap_pad("land")
+	check("takes off for the Moon", await until(func() -> bool: return game.ship.phase == Ship.Phase.FLY, 15.0))
+	touch(0, stick, true)
+	await slide(0, stick, stick + Vector2(0, -55), 6)
+	check("DRIVE is offered", await until(func() -> bool: return hud.touch.pads["drive"].shown, 20.0), hud.touch.pads["drive"].text)
+	touch(0, stick + Vector2(0, -55), false)
+	await tap_pad("drive")
+	check("DRIVE engages", await until(func() -> bool: return game.ship.phase == Ship.Phase.DRIVE, 5.0))
+	await seconds(9.0)
+	await shot("drive")
+	check("the Moon's ground loads on the way", await until(func() -> bool: return game.world.ref.id == "moon" and game.world.field != null, 90.0))
+	check("arrives", await until(func() -> bool: return game.ship.phase == Ship.Phase.FLY, 90.0), "%.0f m up, %.0f m/s" % [game.ship.ground, game.ship.speed])
+	await shot("arrival")
+	touch(0, stick, true)
+	await slide(0, stick, stick + Vector2(0, -60), 6)
+	check("LAND is offered", await until(func() -> bool: return hud.touch.pads["land"].shown and hud.touch.pads["land"].text == "LAND", 20.0))
+	await tap_pad("land", 1)
+	await seconds(0.5)
+	check("lands with a thumb on the stick", game.ship.phase == Ship.Phase.LANDING and hud.touch.pads["land"].text == "STOP", hud.touch.pads["land"].text)
+	touch(0, stick + Vector2(0, -60), false)
+	check("touches down on the Moon", await until(func() -> bool: return game.ship.phase == Ship.Phase.LANDED, 40.0))
+	await seconds(0.8)
+	await tap_pad("go")
+	check("steps out", await until(func() -> bool: return game.on_foot and game.locked <= 0.0, 10.0))
+	await seconds(1.0)
+	await shot("moon")
 
 func finish() -> void:
 	say("DONE  %d passed, %d failed" % [passed, fails])

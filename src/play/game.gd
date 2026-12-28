@@ -500,6 +500,8 @@ func land_or_launch() -> void:
 			cam.shake(0.25)
 		Ship.Phase.FLY:
 			land()
+		Ship.Phase.LANDING:
+			ship.call_off()
 
 func land() -> void:
 	if world.field == null:

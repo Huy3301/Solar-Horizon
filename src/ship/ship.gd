@@ -55,6 +55,7 @@ var _land_pos := Vector3.ZERO
 var _land_up := Vector3.UP
 var _land_fwd := Vector3.FORWARD
 var _land_t := 0.0
+var _hands_off := false                 # the controls have been let go of since the landing began
 var _land_len := 1.0
 var _ang := Vector3.ZERO
 var _bank := 0.0
@@ -250,6 +251,7 @@ func begin_landing(spot := Vector3.INF, heading := Vector3.ZERO) -> bool:
 	phase = Phase.LANDING
 	_land_from = transform
 	_land_t = 0.0
+	_hands_off = false
 	var up := world.up_at(p)
 	_land_up = world.surface_normal(p, 3.0).lerp(up, 0.35).normalized()
 	_land_pos = world.surface_point(p, lift) + _land_up * GEAR_HEIGHT
@@ -374,13 +376,11 @@ func _sim_takeoff(dt: float) -> void:
 		throttle = maxf(throttle, 0.25)
 
 func _sim_landing(dt: float, c: Controls) -> void:
-	if c.take("land") or c.steer.length() > 0.85 or c.throttle > 0.5:
-		if _land_t < 0.75:                     # the pilot changed their mind
-			phase = Phase.FLY
-			gear_target = 0.0
-			throttle = maxf(c.throttle, 0.3)
-			speed = maxf(vel.length(), 20.0)
-			return
+	if c.steer.length() < 0.5 and c.throttle <= 0.5:
+		_hands_off = true
+	elif _hands_off and (c.steer.length() > 0.85 or c.throttle > 0.5) and can_call_off():
+		call_off(c.throttle)                       # a fresh push: the pilot changed their mind
+		return
 	var before := position
 	_land_t = minf(_land_t + dt / _land_len, 1.0)
 	var up := world.up_at(_land_pos)
@@ -407,6 +407,17 @@ func _sim_landing(dt: float, c: Controls) -> void:
 		_ang = Vector3.ZERO
 		touched_down.emit(1.0)
 		landed.emit()
+
+func can_call_off() -> bool:
+	return phase == Phase.LANDING and _land_t < 0.75
+
+## Gives the ship back to the pilot in the middle of a landing.
+func call_off(thr := 0.0) -> void:
+	if can_call_off():
+		phase = Phase.FLY
+		gear_target = 0.0
+		throttle = maxf(thr, 0.3)
+		speed = maxf(vel.length(), 20.0)
 
 ## Speed limit while the ground below is still being read from storage: the ship stays above it,
 ## at a height given in radii of the world.

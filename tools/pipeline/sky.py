@@ -81,7 +81,6 @@ def main():
     v = np.where(v <= 0.0031308, v * 12.92, 1.055 * np.maximum(v, 1e-9) ** (1 / 2.4) - 0.055)
     sheet = np.clip(np.round(cm.sheet_3x2(v) * 255), 0, 255).astype(np.uint8)
     cv2.imwrite(os.path.join(out, 'milkyway.jpg'), sheet[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 92])
-    cv2.imwrite('/root/toolchain/work/prev/milkyway.jpg', cv2.resize(sheet[..., ::-1], (1536, 1024)))
 
     rows = []
     with gzip.open(os.path.join(src, 'bsc5.dat.gz'), 'rt', encoding='latin-1') as fh:

@@ -90,7 +90,7 @@ func _best_thing() -> Site.Thing:
 	var score := INF
 	var want := _wanted()
 	var fwd := game.cam.forward()
-	for t in game.site.things:
+	for t: Site.Thing in game.site.things + _around():
 		if t.node is Deposit and not (t.node as Deposit).alive():
 			continue
 		var to := game.site.transform * t.pos - origin
@@ -106,6 +106,22 @@ func _best_thing() -> Site.Thing:
 			score = s
 			best = t
 	return best
+
+## What does not belong to the site but can be scanned all the same: the ship, and the nearest tree.
+func _around() -> Array[Site.Thing]:
+	var out: Array[Site.Thing] = []
+	var up := game.world.up_at(origin)
+	var tree := game.scatter.nearest_tree(origin, 30.0)
+	for x: Array in [["horizon", game.ship.position + up * 2.0, 6.0, game.ship], ["gumtree", tree, 2.5, game.scatter]]:
+		if x[1] == Vector3.INF:
+			continue
+		var t := Site.Thing.new()
+		t.codex = x[0]
+		t.pos = game.site.transform.affine_inverse() * (x[1] as Vector3)
+		t.radius = x[2]
+		t.node = x[3]
+		out.append(t)
+	return out
 
 func _best_body() -> String:
 	var best := ""

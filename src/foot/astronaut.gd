@@ -16,6 +16,8 @@ const WALK := 2.4
 const RUN := 6.2
 const AIR_SPEED := 8.5
 const STEP := 0.55
+const SOFT := 5.0                      ## landing speed the jetpack aims for
+const CATCH := 24.0                    ## how hard it brakes to get there
 
 ## How each world feels, tuned from its real gravity: [fall, jump height, ground grip]
 const FEEL := {
@@ -47,6 +49,7 @@ var _phase := 0.0
 var _hold := 0.0
 var _was_jump := false
 var _land_squash := 0.0
+var _gap := 0.0                        # to the floor
 var _hurt_wait := 0.0
 var _idle := 0.0
 var _parts: Dictionary = {}
@@ -213,6 +216,10 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 			fuel = minf(fuel + dt / 1.8, 1.0)
 		elif not c.jump:
 			fuel = minf(fuel + dt / 9.0, 1.0)
+	# the pack keeps a reserve for landing: it catches a hard fall by itself, just in time
+	if not jet and not grounded and vs < -SOFT * 1.6 and _gap < (vs * vs - SOFT * SOFT) / (2.0 * CATCH) + 0.6:
+		vs = minf(vs + (CATCH + g) * dt, -SOFT)
+		jet = true
 	if jet != jetting:
 		jetting = jet
 		jet_changed.emit(jet)
@@ -255,6 +262,7 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 				floor_alt = a
 				on_solid = true
 	var gap := alt - floor_alt
+	_gap = gap
 	var snap := 0.45 if grounded else 0.0
 	if gap <= snap and vs <= 0.5:
 		if not grounded:
@@ -292,7 +300,7 @@ func _orient(up: Vector3) -> void:
 func _touchdown(v: float) -> void:
 	_land_squash = clampf(v / 9.0, 0.1, 1.0)
 	touched.emit(v)
-	var safe := 11.0
+	var safe := 13.0
 	if v > safe:
 		damage(clampf((v - safe) / 16.0, 0.05, 0.7))
 

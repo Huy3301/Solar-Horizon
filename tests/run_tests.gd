@@ -1,0 +1,450 @@
+extends SceneTree
+## Fast checks of everything that can break without anyone noticing.
+##   godot --headless --path . --script res://tests/run_tests.gd [-- only=<group>]
+## The long check, a bot that plays the whole story, is src/dev/autoplay.tscn.
+
+const J2000 := 2451545.0
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "sites", "layout"]
+
+var passed := 0
+var failed := 0
+var group := ""
+
+func _initialize() -> void:
+	_main.call_deferred()
+
+func _main() -> void:
+	var only := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("only="):
+			only = a.substr(5)
+	for g: String in GROUPS:
+		if only != "" and g != only:
+			continue
+		group = g
+		var before := failed
+		var n := passed
+		var t0 := Time.get_ticks_msec()
+		await call("test_" + g)
+		print("%-10s %4d ok%s   %.1f s" % [g, passed - n, "" if failed == before else ", %d FAILED" % (failed - before), (Time.get_ticks_msec() - t0) / 1000.0])
+	print("TESTS %s: %d passed, %d failed" % ["FAILED" if failed else "OK", passed, failed])
+	quit(1 if failed else 0)
+
+func check(ok: bool, what: String) -> bool:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		printerr("FAIL %s: %s" % [group, what])
+	return ok
+
+func near(a: float, b: float, tolerance: float, what: String) -> bool:
+	return check(absf(a - b) <= tolerance, "%s: got %f, expected %f +- %f" % [what, a, b, tolerance])
+
+# ---------------------------------------------------------------- files
+
+func test_resources() -> void:
+	var todo: Array[String] = ["res://src", "res://shaders"]
+	while not todo.is_empty():
+		var d: String = todo.pop_back()
+		for s in DirAccess.get_directories_at(d):
+			todo.append(d + "/" + s)
+		for f in DirAccess.get_files_at(d):
+			if f.ends_with(".gd") or f.ends_with(".gdshader") or f.ends_with(".tscn"):
+				check(load(d + "/" + f) != null, "%s/%s loads" % [d, f])
+	for f in DirAccess.get_files_at("res://data"):
+		if f.ends_with(".json"):
+			check(JSON.parse_string(FileAccess.get_file_as_string("res://data/" + f)) != null, f + " is valid JSON")
+
+# ---------------------------------------------------------------- tables
+
+func test_data() -> void:
+	for id: String in Db.table("items"):
+		var it := Db.item(id)
+		check(not Db.codex(it["codex"]).is_empty(), "item %s has a codex entry" % id)
+		check(ResourceLoader.exists("res://assets/models/%s.glb" % it["model"]), "item %s has a model" % id)
+	for id: String in Db.table("codex"):
+		var c := Db.codex(id)
+		check(str(c.get("name", "")) != "" and str(c.get("text", "")).length() > 40, "codex %s has a name and a text" % id)
+	for id: String in Db.table("upgrades"):
+		var u := Db.upgrade(id)
+		check(Look.icon(u["icon"]) != null, "upgrade %s has its icon" % id)
+		check(u["tiers"].size() >= 2 and (u["tiers"][0]["cost"] as Dictionary).is_empty(), "upgrade %s starts free" % id)
+		for t: Dictionary in u["tiers"]:
+			for k: String in t["cost"]:
+				check(Db.table("items").has(k), "upgrade %s costs a known item (%s)" % [id, k])
+	for body: String in Db.table("sites"):
+		var s := Db.site(body)
+		check(not Db.codex(s["codex"]).is_empty(), "site %s has a codex entry" % body)
+		check(HeightField.exists(body), "site %s has terrain" % body)
+		for d: Array in s["deposits"]:
+			check(Db.table("items").has(d[0]), "deposit %s at %s" % [d[0], body])
+		for p: Dictionary in s["props"]:
+			if p.has("codex"):
+				check(not Db.codex(p["codex"]).is_empty(), "prop %s at %s has a codex entry" % [p["m"], body])
+
+	# the codex can be completed
+	var got := {"shard": 1, "relay": 1, "horizon": 1, "gumtree": 1}       # the last two: test_sites
+	for id: String in Db.table("bodies"):
+		got[id] = 1
+	for body: String in Db.table("sites"):
+		var s := Db.site(body)
+		got[s["codex"]] = 1
+		for p: Dictionary in s["props"]:
+			got[p.get("codex", "")] = 1
+		for d: Array in s["deposits"]:
+			got[Db.item(d[0])["codex"]] = 1
+	for id: String in Db.table("codex"):
+		check(got.has(id), "codex %s can be found somewhere" % id)
+
+# ---------------------------------------------------------------- story
+
+func _tags(body: String) -> Array:
+	var s := Db.site(body)
+	var t := ["pad"]
+	for p: Dictionary in s["props"]:
+		if p.has("tag"):
+			t.append(p["tag"])
+	for k: String in ["relay", "lava", "gate"]:
+		if s.has(k):
+			t.append(k)
+	return t
+
+## Walks the story on paper: nothing may ask for a place, an ore or a drive the player cannot have yet.
+func test_story() -> void:
+	var seen := {}
+	var here := "earth"
+	var tier := 0
+	var hold := {}
+	var shards := 0
+	for s: Dictionary in Db.steps():
+		var id: String = s["id"]
+		check(not seen.has(id), "step id %s is unique" % id)
+		seen[id] = true
+		check(str(s.get("goal", "")) != "", "%s has a goal" % id)
+		if s["kind"] == "travel":
+			here = s["body"]
+			check(Db.drive_tier(here) <= tier, "%s: drive Mk %d reaches %s" % [id, tier + 1, here])
+			continue
+		check(str(s.get("body", here)) == here, "%s happens where the player is (%s)" % [id, here])
+		var ore := {}
+		for d: Array in Db.site(here)["deposits"]:
+			ore[d[0]] = true
+		if s.has("tag"):
+			check(s["tag"] in _tags(here), "%s: '%s' exists at %s" % [id, s["tag"], here])
+		if s.has("codex"):
+			check(not Db.codex(s["codex"]).is_empty(), "%s: codex %s exists" % [id, s["codex"]])
+		if s.has("item"):
+			check(ore.has(s["item"]), "%s: %s can be found at %s" % [id, s["item"], here])
+		match str(s["kind"]):
+			"mine":
+				for k: String in s["need"]:
+					check(ore.has(k), "%s: %s can be mined at %s" % [id, k, here])
+					hold[k] = maxi(int(hold.get(k, 0)), int(s["need"][k]))
+			"relay":
+				check(Db.site(here).has("relay"), "%s: there is a relay at %s" % [id, here])
+				shards += 1
+			"craft":
+				check(int(s["tier"]) == tier + 1, "%s: drives come in order" % id)
+				tier = int(s["tier"])
+				var cost: Dictionary = Db.upgrade(s["upgrade"])["tiers"][tier]["cost"]
+				for k: String in cost:
+					check(ore.has(k) or int(hold.get(k, 0)) >= int(cost[k]), "%s: %d %s without flying back" % [id, int(cost[k]), k])
+					if not ore.has(k):
+						hold[k] = int(hold.get(k, 0)) - int(cost[k])
+	check(shards == 5, "five shards in the story")
+	check(tier == Db.upgrade("drive")["tiers"].size() - 1, "the story ends with the best drive")
+	check(Db.steps()[-1]["kind"] == "free", "the story ends in free flight")
+
+# ---------------------------------------------------------------- state
+
+func test_upgrades() -> void:
+	var st := GameState.new()
+	check(not st.buy("drive"), "cannot buy with an empty hold")
+	var cost: Dictionary = st.next_tier("drive")["cost"]
+	for k: String in cost:
+		st.add(k, int(cost[k]) + 1)
+	check(st.can_afford(cost), "can afford it now")
+	check(st.buy("drive") and st.tier("drive") == 1, "drive goes up one tier")
+	for k: String in cost:
+		check(st.count(k) == 1, "%s was paid, change kept" % k)
+	check(st.can_reach("mars") and not st.can_reach("jupiter"), "Mk II reaches Mars, not Jupiter")
+	for k: String in Db.table("items"):
+		st.add(k, 500)
+	for id: String in Db.table("upgrades"):
+		for i in 10:
+			st.buy(id)
+		check(st.next_tier(id).is_empty() and not st.buy(id), "%s stops at its last tier" % id)
+	st.add("iron", -100000)
+	check(st.count("iron") == 0, "the hold never goes negative")
+	check(st.learn("moon") and not st.learn("moon") and not st.learn("no such thing"), "codex entries are learnt once")
+
+func test_saves() -> void:
+	var mine := {}                       # the developer's own journey is put back afterwards
+	for p: String in [GameState.PATH, GameState.LAST]:
+		if FileAccess.file_exists(p):
+			mine[p] = FileAccess.get_file_as_string(p)
+	GameState.erase()
+	check(GameState.read() == null, "no save, nothing to read")
+	var a := GameState.new()
+	a.step = Db.step_index("mars_res")
+	a.step_progress = 2.5
+	a.add("titanium", 7)
+	a.tiers = {"drive": 1, "jet": 2}
+	a.learn("mars")
+	a.shards = ["moon"]
+	a.play_time = 1234.5
+	a.body = "mars"
+	a.on_foot = true
+	a.accent = 3
+	a.runs = {"moon": 61.25}
+	a.foot = {"bp": [0.25, -0.5, 0.8291], "yaw": 1.5}
+	a.sol_time = 99.5
+	check(a.write(), "save is written")
+	var b := GameState.read()
+	if check(b != null, "save is read back"):
+		var plain := func(s: GameState) -> Variant: return JSON.parse_string(JSON.stringify(s.to_dict()))
+		check(plain.call(a) == plain.call(b), "and holds the same: %s / %s" % [a.to_dict(), b.to_dict()])
+		check(b.count("titanium") == 7 and b.tier("jet") == 2, "counts are whole numbers again")
+	a.play_time = 2000.0
+	a.write()
+	for junk: String in ["", "{", "[1,2]", "{\"step\":\"mars\"}"]:
+		_put(GameState.PATH, junk)
+		var c := GameState.read()
+		check(c != null and c.play_time == 1234.5, "a damaged save falls back to the one before (%s)" % junk)
+	b = GameState.read()
+	b.play_time = 3000.0
+	b.write()
+	check(GameState.read().play_time == 3000.0, "and the next save is good again")
+	_put(GameState.PATH, "{")
+	check(GameState.read().play_time == 1234.5, "a damaged file never replaces the good one")
+	_put(GameState.LAST, "}")
+	check(GameState.read() == null, "two damaged files are refused, not loaded")
+	GameState.erase()
+	check(not GameState.exists(), "erased")
+	for p: String in mine:
+		_put(p, mine[p])
+
+func _put(path: String, text: String) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(text)
+
+# ---------------------------------------------------------------- real sky, real distances
+
+func _at(jd: float) -> SolarSystem:
+	var s := SolarSystem.new()
+	s._place(JSON.parse_string(FileAccess.get_file_as_string("res://data/bodies.json")), jd)
+	return s
+
+func _au(s: SolarSystem, a: String, b: String) -> float:
+	return s.distance(a, b) / SolarSystem.KM / SolarSystem.AU_KM
+
+func _apart(s: SolarSystem, from: String, a: String, b: String) -> float:
+	var u := D3.normalized(D3.sub(s.bodies[a].pos, s.bodies[from].pos))
+	var v := D3.normalized(D3.sub(s.bodies[b].pos, s.bodies[from].pos))
+	return rad_to_deg(acos(clampf(D3.dot(u, v), -1.0, 1.0)))
+
+func test_astronomy() -> void:
+	var s := _at(J2000)
+	near(_au(s, "earth", "sun"), 0.9833, 0.001, "Earth to Sun, 1 January 2000")
+	near(_au(s, "mars", "sun"), 1.3912, 0.005, "Mars to Sun, 1 January 2000")
+	near(_au(s, "jupiter", "sun"), 4.965, 0.02, "Jupiter to Sun, 1 January 2000")
+	s = _at(2452878.91)
+	near(_au(s, "earth", "mars"), 0.3727, 0.002, "Mars at its closest in 60 000 years, 27 August 2003")
+	s = _at(2459205.25)
+	check(_apart(s, "earth", "jupiter", "saturn") < 0.35, "Jupiter and Saturn meet in the sky, 21 December 2020 (%.2f deg)" % _apart(s, "earth", "jupiter", "saturn"))
+	s = _at(2457217.99)
+	near(_au(s, "pluto", "sun"), 32.9, 0.3, "Pluto to Sun when New Horizons flew by, 14 July 2015")
+	s = _at(2457987.27)
+	check(_apart(s, "earth", "sun", "moon") < 1.6, "solar eclipse, 21 August 2017 (%.2f deg)" % _apart(s, "earth", "sun", "moon"))
+	s = SolarSystem.new()
+	near(s.distance("earth", "moon") / SolarSystem.KM, 384400.0, 29000.0, "Earth to Moon in km")
+	for id: String in s.bodies:
+		var b: SolarSystem.Body = s.bodies[id]
+		near(D3.length(b.pole), 1.0, 1e-9, id + " pole is a unit vector")
+		var ll := Vector2(33.0, -21.0)
+		var back := SolarSystem.lonlat_from_dir(b, SolarSystem.dir_from_lonlat(b, ll.x, ll.y))
+		check(back.distance_to(ll) < 0.001, id + " longitude and latitude survive the round trip")
+
+# ---------------------------------------------------------------- ground
+
+func test_terrain() -> void:
+	var sol := SolarSystem.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for id: String in Db.table("sites"):
+		var b := sol.get_body(id)
+		var f := HeightField.load_body(b, false)
+		var lim := f.bounds()
+		var worst := 0.0
+		var out := 0
+		for i in 2600:
+			var d := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized()
+			if i % 2 == 0:                       # half of them right on the seams of the cube
+				d = Vector3(1.0, 1.0 + rng.randf_range(-1e-5, 1e-5), rng.randf_range(-1.0, 1.0)).normalized()
+				d = [d, Vector3(d.z, d.x, -d.y), Vector3(-d.y, d.z, d.x)][i / 2 % 3]
+			var side := d.cross(Vector3(0.3, 0.8, 0.5)).normalized() / b.radius      # one metre
+			var a := D3.normalized(D3.v(d.x, d.y, d.z))
+			var c := D3.normalized(D3.v(d.x + side.x, d.y + side.y, d.z + side.z))
+			var h0 := f.height_dir(a)
+			var h1 := f.height_dir(c)
+			if f.sea:                            # the water hides what is below it
+				h0 = maxf(h0, 0.0)
+				h1 = maxf(h1, 0.0)
+			worst = maxf(worst, absf(h1 - h0))
+			if is_nan(h0) or h0 < lim.x - 1.0 or h0 > lim.y + 1.0:
+				out += 1
+		check(out == 0, "%s: heights stay within bounds (%d did not)" % [id, out])
+		check(worst < 4.0, "%s: no cracks, biggest step over one metre is %.2f m" % [id, worst])
+
+# ---------------------------------------------------------------- places
+
+func test_sites() -> void:
+	root.size = Vector2i(1280, 576)
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	for body: String in Db.table("sites"):
+		var d := Db.site(body)
+		if g.site:
+			g._on_reference(body)
+		g._enter(body, d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.leave_ship()
+		g.locked = 0.0
+		for i in 40:
+			g.step(1.0 / 30.0)
+		if not check(g.site != null and g.world.ref.id == body, "%s: site is built" % body):
+			continue
+		var gap := g.world.altitude(g.hero.position) - g.world.ground_height(g.hero.position)
+		check(gap > -0.4 and gap < 2.5, "%s: the astronaut stands on the ground (%.2f m)" % [body, gap])
+		check(g.ship.phase == Ship.Phase.LANDED, "%s: the ship is parked" % body)
+		check(g.site.deposits.size() >= (d["deposits"] as Array).size() if "deposits" in g.site else true, "%s: deposits are there" % body)
+		for tag: String in _tags(body):
+			var p := g.site.point(tag)
+			var h := g.world.altitude(p) - g.world.surface_height(p)
+			check(absf(h) < 60.0, "%s: '%s' is near the ground (%.1f m)" % [body, tag, h])
+		for high: float in [9.0, 60.0]:
+			_drop(g, high, body)
+		if body == "earth":
+			_scan(g, g.ship.position + g.ship.basis.x * 7.0, "horizon")
+			g.scatter.fill_now(g.hero.position)
+			var tree := g.scatter.nearest_tree(g.hero.position, 2000.0)
+			if check(tree != Vector3.INF, "there are trees at Adelaide"):
+				_scan(g, tree + g.ship.basis.x * 4.0, "gumtree")
+	g.queue_free()
+	await process_frame
+
+## The jetpack catches a fall by itself: no world may hurt someone who only jumped off something.
+func _drop(g: Game, high: float, body: String) -> void:
+	var at := g.site.transform * Vector3(24.0, 0.0, 24.0)
+	g.hero.place(g.world.surface_point(at) + g.world.up_at(at) * high, Vector3.FORWARD)
+	g.hero.grounded = false
+	g.hero.health = 1.0
+	var hit := [-1.0]
+	var seen := func(v: float) -> void:
+		if hit[0] < 0.0:
+			hit[0] = v
+	g.hero.touched.connect(seen)
+	var t := 0.0
+	while hit[0] < 0.0 and t < 40.0:
+		g.step(1.0 / 30.0)
+		t += 1.0 / 30.0
+	g.hero.touched.disconnect(seen)
+	check(hit[0] >= 0.0 and hit[0] < 9.0 and g.hero.health > 0.99, "%s: a fall from %d m ends softly (%.1f m/s after %.1f s, health %.2f)" % [body, high, hit[0], t, g.hero.health])
+
+func _scan(g: Game, from: Vector3, want: String) -> void:
+	g.hero.place(g.world.surface_point(from), Vector3.FORWARD)
+	g.scanner.clear()
+	for i in 60:
+		g.step(1.0 / 30.0)
+	g.scanner.start()
+	for i in 60:
+		g.step(1.0 / 30.0)
+	check(g.state.codex.has(want), "a scan nearby recognises '%s'" % want)
+
+# ---------------------------------------------------------------- screens
+
+## Opens every screen at the shapes phones and tablets come in. Buttons must be reachable and big
+## enough for a thumb, and no text may be cut off.
+func test_layout() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	for px: Vector2i in [Vector2i(3120, 1440), Vector2i(1920, 1080), Vector2i(2560, 1600)]:
+		root.size = px
+		var view := Vector2(px) * (1280.0 / px.x if float(px.x) / px.y < 1280.0 / 576.0 else 576.0 / px.y)
+		root.content_scale_size = Vector2i(1280, 576)
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+		var shape := "%d:%d" % [px.x, px.y]
+		g.new_game()
+		g.menu_scene()
+		h.show_title()
+		await _settle(g, h)
+		_inspect(h, view, shape + " title")
+		h.hide_title()
+		h.title.visible = false
+		g.new_game()
+		g.begin(false)
+		for k: String in Db.table("items"):
+			g.state.add(k, 88)
+		for id: String in Db.table("codex"):
+			g.state.codex[id] = true
+		await _settle(g, h)
+		_inspect(h, view, shape + " on foot")
+		h.open("mission")
+		for tab: String in ["mission", "map", "workshop", "codex", "settings"]:
+			h.page(tab)
+			await _settle(g, h)
+			_inspect(h, view, "%s %s" % [shape, tab])
+		h.close()
+		await _settle(g, h)
+	h.queue_free()
+	g.queue_free()
+	await process_frame
+
+func _settle(g: Game, h: Hud) -> void:
+	for i in 24:
+		h.refresh_layout()
+		if not h.paused():
+			g.step(1.0 / 30.0)
+		h.tick(1.0 / 30.0)
+		if i % 4 == 0:
+			await process_frame
+
+func _inspect(h: Node, view: Vector2, where: String) -> void:
+	var small := ""
+	var outside := ""
+	for b: BaseButton in h.find_children("*", "BaseButton", true, false):
+		if not b.is_visible_in_tree() or b.get_global_rect().size.x < 1.0 or b.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+			continue
+		var r := b.get_global_rect()
+		var scrolls := false
+		var n: Node = b.get_parent()
+		while n:
+			scrolls = scrolls or n is ScrollContainer
+			n = n.get_parent()
+		if minf(r.size.x, r.size.y) < 43.5:
+			small += " %s %s" % [b.name, r.size]
+		if not scrolls and not Rect2(Vector2.ZERO, view).grow(1.0).encloses(r):
+			outside += " %s %s" % [b.name, r]
+	check(small == "", "%s: every button is thumb sized:%s" % [where, small])
+	check(outside == "", "%s: every button is on the screen:%s" % [where, outside])
+	var cut := ""
+	for l: Label in h.find_children("*", "Label", true, false):
+		if not l.is_visible_in_tree() or l.text == "" or l.modulate.a < 0.02:
+			continue
+		if l.autowrap_mode == TextServer.AUTOWRAP_OFF:
+			var need := l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x
+			if l.clip_text and need > l.size.x + 1.0:
+				cut += " '%s'" % l.text
+		elif l.get_line_count() > l.get_visible_line_count() and l.visible_characters < 0 and l.visible_ratio >= 1.0:
+			cut += " '%s'" % l.text.left(30)
+	check(cut == "", "%s: no text is cut off:%s" % [where, cut])

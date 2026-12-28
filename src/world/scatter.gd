@@ -229,6 +229,20 @@ func update(cam: Vector3, dt: float) -> void:
 			break
 		_start(t[1])
 
+## Middle of the closest trunk, or INF.
+func nearest_tree(p: Vector3, limit: float) -> Vector3:
+	var best := Vector3.INF
+	for key: Vector4i in _cells:
+		var c: Cell = _cells[key]
+		if c.solids == null or not _layers[c.layer].d.get("tree", false):
+			continue
+		for s in c.solids.shapes:
+			var at := c.node.transform * s.xf.origin
+			if at.distance_to(p) < limit:
+				limit = at.distance_to(p)
+				best = at
+	return best
+
 func _start(key: Vector4i) -> void:
 	var f := world.field
 	var r := world.ref.radius

@@ -132,16 +132,17 @@ func _paint() -> Control:
 	h.add_child(Look.image("palette", 28, Look.CYAN))
 	h.add_child(Look.label("Paint", "text_s", 18))
 	v.add_child(h)
-	v.add_child(Look.paragraph("Free of charge. Trim on the ship and the suit.", 15))
+	v.add_child(Look.paragraph("Ship and suit, free of charge", 15))
 	var g := GridContainer.new()
 	g.columns = 4
-	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("h_separation", 8)
 	g.add_theme_constant_override("v_separation", 8)
 	v.add_child(g)
 	for i in Game.ACCENTS.size():
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(46, 40)
+		b.custom_minimum_size = Vector2(46, 48)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var c: Color = Color(0.95, 0.42, 0.10) if i == 0 else Game.ACCENTS[i]
 		var on := game.state.accent == i
 		for k: String in ["normal", "hover", "pressed"]:

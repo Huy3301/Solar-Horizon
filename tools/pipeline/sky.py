@@ -25,6 +25,20 @@ def equatorial_to_game(q):
     return np.stack([x, ze, -ye], -1)
 
 
+def sphere_blur(im, sigma):
+    """Gaussian blur of an equirectangular map, equally wide everywhere on the sphere, poles included."""
+    h, w = im.shape[:2]
+    pad = int(sigma * 4) + 1
+    over = np.roll(im, w // 2, 1)                      # across the pole lies the opposite meridian
+    ext = np.concatenate([over[:pad][::-1], im, over[-pad:][::-1]])
+    ext = cv2.GaussianBlur(ext, (1, 2 * pad + 1), sigmaX=1e-6, sigmaY=sigma)[pad:-pad]
+    lat = (0.5 - (np.arange(h) + 0.5) / h) * np.pi
+    wide = np.minimum(sigma / np.cos(lat), w / 4)[:, None]
+    f = np.fft.rfftfreq(w)[None, :]
+    k = np.exp(-2.0 * (np.pi * f * wide) ** 2)[..., None]
+    return np.fft.irfft(np.fft.rfft(ext, axis=1) * k, n=w, axis=1).astype(np.float32)
+
+
 def main():
     src, out = sys.argv[1:3]
     os.makedirs(out, exist_ok=True)
@@ -37,13 +51,10 @@ def main():
     # the source is star counts: smooth away the grain, keep the dust lanes
     if w > 4096:
         im = cv2.resize(im, (4096, 2048), interpolation=cv2.INTER_AREA); h, w = im.shape[:2]
-    pad = 32
-    ext = np.concatenate([im[:, -pad:], im, im[:, :pad]], 1)
-    fine, soft = cv2.GaussianBlur(ext, (0, 0), 2.0), cv2.GaussianBlur(ext, (0, 0), 6.0)
+    fine, soft, soft2 = sphere_blur(im, 2.0), sphere_blur(im, 6.0), sphere_blur(im, 12.0)
     sig = np.clip((fine.sum(-1, keepdims=True) / (soft.sum(-1, keepdims=True) + 1e-9) - 1) * 4, -1, 1) ** 2
-    soft2 = cv2.GaussianBlur(ext, (0, 0), 12.0)
     lit = np.clip((soft2.sum(-1, keepdims=True) / np.percentile(soft2.sum(-1), 97) - 0.12) * 3.0, 0, 1)
-    im = np.ascontiguousarray(((soft + (fine - soft) * (0.35 + 0.65 * sig)) * lit + soft2 * (1 - lit))[:, pad:-pad]).astype(np.float32)
+    im = np.ascontiguousarray((soft + (fine - soft) * (0.35 + 0.65 * sig)) * lit + soft2 * (1 - lit)).astype(np.float32)
     n = 640
     faces = []
     for f in range(6):

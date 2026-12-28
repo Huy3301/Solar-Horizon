@@ -241,25 +241,28 @@ func _on_medal(place: int, seconds: float, best: bool) -> void:
 	var b := Look.label(Look.time_text(seconds) + ("   NEW BEST" if best else ""), "semi", 24)
 	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(b)
-	root.add_child(v)
-	root.move_child(v, touch.get_index())
-	v.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	v.position = Vector2(root.size.x * 0.5 - 150.0, 120.0)
-	v.size = Vector2(300, 160)
-	v.pivot_offset = Vector2(150, 80)
-	v.scale = Vector2(0.6, 0.6)
-	v.modulate.a = 0.0
-	_medal = v
-	var tw := v.create_tween()
+	var card := Look.panel(Look.GLASS, 18, Vector2(26, 12))
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(v)
+	root.add_child(card)
+	root.move_child(card, touch.get_index())
+	var want := Vector2(maxf(card.get_combined_minimum_size().x, 300.0), card.get_combined_minimum_size().y)
+	card.size = want
+	card.position = Vector2((root.size.x - want.x) * 0.5, _m.y + 58.0)
+	card.pivot_offset = want * 0.5
+	card.scale = Vector2(0.6, 0.6)
+	card.modulate.a = 0.0
+	_medal = card
+	var tw := card.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(v, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(v, "modulate:a", 1.0, 0.25)
+	tw.tween_property(card, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(card, "modulate:a", 1.0, 0.25)
 	tw.chain().tween_interval(3.0)
-	tw.chain().tween_property(v, "modulate:a", 0.0, 0.5)
+	tw.chain().tween_property(card, "modulate:a", 0.0, 0.5)
 	tw.chain().tween_callback(func() -> void:
-		if _medal == v:
+		if _medal == card:
 			_medal = null
-		v.queue_free())
+		card.queue_free())
 
 func fade(to: float, seconds: float, color: Color) -> void:
 	var a := _fade.color.a
@@ -324,6 +327,7 @@ func tick(dt: float) -> void:
 	_show = move_toward(_show, 1.0 if play else 0.0, dt * 4.0)
 	touch.opacity = _show
 	marks.opacity = _show
+	marks.covered = [_card, _comms, _medal]
 	_status.opacity = _show
 	touch.tick(dt)
 	marks.tick(dt)

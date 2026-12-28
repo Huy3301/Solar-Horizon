@@ -7,6 +7,7 @@ signal upgraded(id: String, tier: int)
 signal discovered(id: String)
 
 const PATH := "user://save.json"
+const LAST := "user://save_previous.json"
 const VERSION := 1
 
 var step := 0                          ## index into the story
@@ -71,11 +72,12 @@ func learn(id: String) -> bool:
 	return true
 
 static func exists() -> bool:
-	return FileAccess.file_exists(PATH)
+	return FileAccess.file_exists(PATH) or FileAccess.file_exists(LAST)
 
 static func erase() -> void:
-	if exists():
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+	for p: String in [PATH, LAST]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 
 func to_dict() -> Dictionary:
 	return {"version": VERSION, "step": Db.steps()[step]["id"], "step_progress": step_progress, "items": items, "tiers": tiers,
@@ -103,7 +105,8 @@ func from_dict(d: Dictionary) -> void:
 	spins = d.get("spins", {})
 	sol_time = float(d.get("sol_time", 0.0))
 
-## Written to a side file first, so a crash or a flat battery cannot ruin the save.
+## Written to a side file first, and the save before it is kept: neither a crash nor a flat battery
+## in the middle of writing can cost the journey.
 func write() -> bool:
 	var tmp := PATH + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
@@ -111,14 +114,25 @@ func write() -> bool:
 		return false
 	f.store_string(JSON.stringify(to_dict()))
 	f.close()
-	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(PATH)) == OK
+	var path := ProjectSettings.globalize_path(PATH)
+	if _parse(PATH) != null:
+		DirAccess.rename_absolute(path, ProjectSettings.globalize_path(LAST))
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), path) == OK
 
 static func read() -> GameState:
-	if not exists():
+	for p: String in [PATH, LAST]:
+		var d: Variant = _parse(p)
+		if d != null:
+			var s := GameState.new()
+			s.from_dict(d)
+			return s
+	return null
+
+## The save in a file, or null if there is none or it is damaged.
+static func _parse(p: String) -> Variant:
+	if not FileAccess.file_exists(p):
 		return null
-	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
-	if d is not Dictionary or not d.has("version"):
+	var j := JSON.new()
+	if j.parse(FileAccess.get_file_as_string(p)) != OK:
 		return null
-	var s := GameState.new()
-	s.from_dict(d)
-	return s
+	return j.data if j.data is Dictionary and (j.data as Dictionary).has("version") else null

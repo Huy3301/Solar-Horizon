@@ -14,10 +14,11 @@ class Note:
 var game: Game
 var margins := Vector4(22, 16, 22, 16)
 var opacity := 1.0
+var covered: Array[Control] = []       ## panels that marks must not sit behind
 var _t := 0.0
 var _notes: Array[Note] = []
 var _marks: Array[Game.Mark] = []
-var _goal_a := 0.0
+var _goal_at := Vector2.INF          # where the objective is drawn; lesser marks give way to it
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -58,6 +59,10 @@ func _draw() -> void:
 	_compass()
 	if not game.on_foot:
 		_reticle()
+	_goal_at = Vector2.INF
+	for m in _marks:
+		if m.kind == "goal" and not game.cam.is_position_behind(m.pos):
+			_goal_at = game.cam.unproject_position(m.pos)
 	for i in range(_marks.size() - 1, -1, -1):
 		_mark(_marks[i])
 	if game.on_foot and game.scanner.busy and game.scanner.target and game.site:
@@ -116,16 +121,35 @@ func _diamond(c: Vector2, r: float, col: Color, fill: bool) -> void:
 
 # ---------------------------------------------------------------- markers
 
+## Moves a mark down from behind a panel.
+func _clear(p: Vector2) -> Vector2:
+	for c in covered:
+		if c and c.visible and c.modulate.a > 0.3:
+			var r := c.get_global_rect().grow(20.0)
+			if r.has_point(p):
+				p.y = r.end.y
+	return p
+
 func _mark(m: Game.Mark) -> void:
 	var cam := game.cam
 	var behind := cam.is_position_behind(m.pos)
-	var p := cam.unproject_position(m.pos)
+	var small := m.kind in ["item", "thing"]
+	var p := cam.unproject_position(m.pos + game.world.up_at(m.pos) * 1.1 if small else m.pos)
 	var c := size * 0.5
 	var inner := Rect2(Vector2(margins.x + 40.0, margins.y + 74.0), size - Vector2(margins.x + margins.z + 80.0, margins.y + margins.w + 130.0))
 	var off := behind or not inner.has_point(p)
-	if off and m.kind in ["item", "thing"]:
+	if off and small:
 		return
 	var a := opacity
+	if small:
+		p.y -= 24.0
+		if _clear(p) != p:
+			return
+	elif not off:
+		p = _clear(p)
+		a *= clampf(remap(p.distance_to(_goal_at), 24.0, 48.0, 0.0, 1.0), 0.0, 1.0)
+		if a < 0.02:
+			return
 	if off:
 		var d := p - c
 		if behind:
@@ -137,7 +161,7 @@ func _mark(m: Game.Mark) -> void:
 		var h := inner.size * 0.5
 		var ic := inner.get_center()
 		var k := 1.0 / maxf(sqrt(pow(d.x / h.x, 2.0) + pow(d.y / h.y, 2.0)), 1e-4)
-		p = ic + d * k
+		p = _clear(ic + d * k)
 		var tip := p + d * 17.0
 		var s := d.orthogonal()
 		draw_colored_polygon(PackedVector2Array([tip, p + d * 6.0 + s * 8.0, p + d * 6.0 - s * 8.0]), _fade(m.color, a))
@@ -159,19 +183,15 @@ func _mark(m: Game.Mark) -> void:
 				_text(p + Vector2(0, 30), Db.distance_text(m.dist), 14, _fade(Look.DIM, a))
 		"item":
 			var fade := a * clampf(remap(m.dist, 120.0, 400.0, 1.0, 0.45), 0.45, 1.0)
-			p.y -= 16.0
-			draw_circle(p, 14.0, _fade(Color(0.03, 0.05, 0.08, 0.72), fade))
-			draw_arc(p, 14.0, 0, TAU, 32, _fade(m.color, fade), 2.0, true)
+			_pin(p, 14.0, _fade(m.color, fade), fade)
 			_text(p + Vector2(0, 5), m.text, 14 if m.text.length() < 3 else 11, _fade(m.color, fade), "bold")
 			if m.dist > 12.0:
-				_text(p + Vector2(0, 29), "%d m" % roundi(m.dist), 13, _fade(Look.DIM, fade))
+				_text(p + Vector2(0, -20), "%d m" % roundi(m.dist), 14, _fade(Look.INK, fade * 0.9))
 		"thing":
-			p.y -= 14.0
 			if m.text == "":
-				draw_circle(p, 4.0, _fade(m.color, a * 0.7))
+				draw_circle(p + Vector2(0, 14), 4.0, _fade(m.color, a * 0.7))
 			else:
-				draw_circle(p, 13.0, _fade(Color(0.03, 0.05, 0.08, 0.72), a))
-				draw_arc(p, 13.0, 0, TAU, 32, _fade(m.color, a), 2.0, true)
+				_pin(p, 13.0, _fade(m.color, a), a)
 				_text(p + Vector2(0, 6), "?", 17, _fade(m.color, a), "bold")
 		"node":
 			var r := 15.0 + 3.0 * sin(_t * 6.0)
@@ -186,6 +206,12 @@ func _mark(m: Game.Mark) -> void:
 				draw_polyline(PackedVector2Array([k - Vector2(sx * 9.0, 0), k, k - Vector2(0, sy * 9.0)]), _fade(m.color, a), 2.2, true)
 			_text(p + Vector2(0, r + 20.0), m.text, 18, _fade(Look.INK, a))
 			_text(p + Vector2(0, r + 37.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a), "medium")
+
+## A round badge with a point below it, so that it stands above the thing instead of on it.
+func _pin(p: Vector2, r: float, col: Color, a: float) -> void:
+	draw_circle(p, r, _fade(Color(0.03, 0.05, 0.08, 0.72), a))
+	draw_arc(p, r, 0, TAU, 32, col, 2.0, true)
+	draw_colored_polygon(PackedVector2Array([p + Vector2(-5, r + 1.5), p + Vector2(5, r + 1.5), p + Vector2(0, r + 8.5)]), col)
 
 func _scan_box(pos: Vector3, radius: float) -> void:
 	var cam := game.cam

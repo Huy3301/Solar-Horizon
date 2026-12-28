@@ -134,6 +134,7 @@ func new_game() -> void:
 	cam.aim = hero.face.rotated(world.up_at(hero.position), 0.35)
 	_set_foot(true)
 	arrived_at = "earth"
+	state.learn("earth")
 
 func load_game(s: GameState) -> void:
 	state = s
@@ -693,8 +694,7 @@ func _on_landed() -> void:
 		var place: String = site.data["codex"]
 		if state.learn(place):
 			toast.emit("codex", Db.codex(place)["name"], "New place in the codex")
-	if state.learn(world.ref.id):
-		pass
+	state.learn(world.ref.id)
 	save_soon()
 
 func near_site(d: float) -> bool:

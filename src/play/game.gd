@@ -177,7 +177,9 @@ func _wire_state() -> void:
 		Sfx.play("upgrade")
 		save_soon())
 	state.discovered.connect(func(_id: String) -> void: save_soon())
-	ship.set_accent(ACCENTS[clampi(state.accent, 0, ACCENTS.size() - 1)])
+	var paint: Color = ACCENTS[clampi(state.accent, 0, ACCENTS.size() - 1)]
+	ship.set_accent(paint)
+	hero.set_accent(paint)
 
 func _apply_upgrades() -> void:
 	var e := state.tier_data("engine")

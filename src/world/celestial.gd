@@ -142,10 +142,19 @@ static func _tex(id: String, names: Array) -> Texture:
 			return load(p)
 	return null
 
+## Shared by the globe and the terrain, so a world keeps its colours on the way down.
+static func apply_grade(mat: ShaderMaterial, id: String) -> void:
+	var g: Dictionary = (Db.table("terrain").get(id, {}) as Dictionary).get("grade", {})
+	if g.is_empty():
+		return
+	for k: String in ["lo", "hi", "k"]:
+		mat.set_shader_parameter("grade_" + k, Vector3(g[k][0], g[k][1], g[k][2]))
+
 func _make_globe(b: SolarSystem.Body) -> void:
 	var g := Globe.new()
 	g.body = b
 	g.mat = _mat("res://shaders/globe.gdshader", -90)
+	apply_grade(g.mat, b.id)
 	g.mat.set_shader_parameter("tex_albedo", _tex(b.id, ["albedo_lo.webp", "albedo_lo.jpg", "albedo.jpg"]))
 	if not HeightField.exists(b.id):
 		var nt := _tex(b.id, ["normal.jpg"])

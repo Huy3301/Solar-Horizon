@@ -34,7 +34,17 @@ def main():
     im = np.ascontiguousarray(im).astype(np.float32)
     h, w = im.shape[:2]
     print('milkyway', im.shape, 'mean', im.mean((0, 1)), 'p99', np.percentile(im, 99), 'max', im.max())
-    n = 1024
+    # the source is star counts: smooth away the grain, keep the dust lanes
+    if w > 4096:
+        im = cv2.resize(im, (4096, 2048), interpolation=cv2.INTER_AREA); h, w = im.shape[:2]
+    pad = 32
+    ext = np.concatenate([im[:, -pad:], im, im[:, :pad]], 1)
+    fine, soft = cv2.GaussianBlur(ext, (0, 0), 2.0), cv2.GaussianBlur(ext, (0, 0), 6.0)
+    sig = np.clip((fine.sum(-1, keepdims=True) / (soft.sum(-1, keepdims=True) + 1e-9) - 1) * 4, -1, 1) ** 2
+    soft2 = cv2.GaussianBlur(ext, (0, 0), 12.0)
+    lit = np.clip((soft2.sum(-1, keepdims=True) / np.percentile(soft2.sum(-1), 97) - 0.12) * 3.0, 0, 1)
+    im = np.ascontiguousarray(((soft + (fine - soft) * (0.35 + 0.65 * sig)) * lit + soft2 * (1 - lit))[:, pad:-pad]).astype(np.float32)
+    n = 640
     faces = []
     for f in range(6):
         d = cm.face_dirs(f, n, ss=2)
@@ -48,9 +58,12 @@ def main():
     faces = np.stack(faces)
     lum = faces @ np.array([0.2126, 0.7152, 0.0722], np.float32)
     ref = np.percentile(lum, 99.5)
+    base = np.percentile(lum, 30)
+    faces = faces * np.clip((lum - base * 0.9) / (lum + 1e-9), 0.04, 1)[..., None]
+    lum = faces @ np.array([0.2126, 0.7152, 0.0722], np.float32)
     # compress the dynamic range, lift colour a little: a photographic Milky Way
     t = lum / ref
-    c = np.clip(t, 0, 4) ** 0.85 * 0.42
+    c = np.clip(t, 0, 4) ** 0.92 * 0.50
     col = faces / (lum[..., None] + 1e-9)
     col = 1 + (np.clip(col, 0, 3) - 1) * 1.35
     v = np.clip(c[..., None] * col, 0, 1)

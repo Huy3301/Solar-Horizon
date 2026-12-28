@@ -4,6 +4,7 @@ extends Node
 
 const DIR := "res://assets/audio/"
 static var me: Sfx
+static var hushed := false
 
 var _pool: Array[AudioStreamPlayer] = []
 var _loops: Dictionary = {}            ## name -> {player, level, goal, pitch}
@@ -98,9 +99,10 @@ func _loop(n: String, level: float, pitch: float) -> void:
 func _process(dt: float) -> void:
 	for n: String in _loops:
 		var l: Dictionary = _loops[n]
-		l["v"] = lerpf(l["v"], l["goal"], 1.0 - exp(-dt * 7.0))
+		var goal_v: float = 0.0 if hushed else l["goal"]
+		l["v"] = lerpf(l["v"], goal_v, 1.0 - exp(-dt * 7.0))
 		var p: AudioStreamPlayer = l["p"]
-		if l["v"] < 0.004 and l["goal"] <= 0.0:
+		if l["v"] < 0.004 and goal_v <= 0.0:
 			if p.playing:
 				p.stop()
 			continue
@@ -109,7 +111,7 @@ func _process(dt: float) -> void:
 		p.volume_db = linear_to_db(maxf(l["v"], 0.0001))
 		p.pitch_scale = clampf(lerpf(p.pitch_scale, l["pitch"], 1.0 - exp(-dt * 6.0)), 0.1, 4.0)
 	for i in 2:
-		var goal := 0.0 if i == _m and _track != "" else -60.0
+		var goal := (-7.0 if hushed else 0.0) if i == _m and _track != "" else -60.0
 		_music[i].volume_db = move_toward(_music[i].volume_db, goal, dt * (18.0 if goal < -1.0 else 24.0))
 		if _music[i].volume_db <= -59.0 and _music[i].playing and i != _m:
 			_music[i].stop()
@@ -132,10 +134,9 @@ static func step(body: String, k: float) -> void:
 	var n := {"earth": "step_grass", "europa": "step_ice", "pluto": "step_ice", "titan": "step_wet"}.get(body, "step_dust") as String
 	play(n, linear_to_db(clampf(0.25 + k * 0.6, 0.1, 1.0)), randf_range(0.88, 1.12))
 
-static func quiet() -> void:
-	if me:
-		for n: String in me._loops:
-			me._loops[n]["goal"] = 0.0
+## Hushes the world while a menu is open.
+static func quiet(on: bool) -> void:
+	hushed = on
 
 ## Loops that follow the state of the game: engines, wind, breath, the world outside.
 static func ambience(g: Game, _dt: float) -> void:

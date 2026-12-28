@@ -86,7 +86,8 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	ALBEDO = al * v_trans * shade;
 	ROUGHNESS = clamp(ro, 0.08, 1.0);
-	SPECULAR = spec * shade;
+	SPECULAR = 0.0;
+	v_gloss = spec * shade;
 	float upk = dot(nw, up) * 0.5 + 0.5;
 	EMISSION += al * v_sky * ao * mix(0.35, 1.0, upk) / A_PI * v_trans * mix(0.8, 1.0, shade) + v_inscatter;
 	float nl = texture(tex_night, d).r;

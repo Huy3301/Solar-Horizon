@@ -416,3 +416,6 @@ func _animate(dt: float, up: Vector3, _mag: float) -> void:
 	_wash.light_energy = _jet * 1.6
 	_lamp.light_energy = move_toward(_lamp.light_energy, 5.0 if lamp_on else 0.0, dt * 12.0)
 	_lamp.visible = _lamp.light_energy > 0.02
+
+func set_accent(c: Color) -> void:
+	_mat.set_shader_parameter("accent", c)

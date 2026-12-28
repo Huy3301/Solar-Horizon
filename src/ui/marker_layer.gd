@@ -1,0 +1,234 @@
+class_name MarkerLayer
+extends Control
+## Objective markers, off-screen arrows, compass, flight reticle and small world-space notes.
+
+const TAPE := 300.0                ## compass width
+const TAPE_DEG := 110.0
+
+class Note:
+	var pos: Vector3
+	var text := ""
+	var color := Color.WHITE
+	var t := 0.0
+
+var game: Game
+var margins := Vector4(22, 16, 22, 16)
+var opacity := 1.0
+var _t := 0.0
+var _notes: Array[Note] = []
+var _marks: Array[Game.Mark] = []
+var _goal_a := 0.0
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func note(pos: Vector3, text: String, color: Color) -> void:
+	var n := Note.new()
+	n.pos = pos
+	n.text = text
+	n.color = color
+	_notes.append(n)
+
+func on_rebased(xf: Transform3D) -> void:
+	for n in _notes:
+		n.pos = xf * n.pos
+
+func tick(dt: float) -> void:
+	_t += dt
+	for n in _notes:
+		n.t += dt
+	_notes = _notes.filter(func(n: Note) -> bool: return n.t < 1.6)
+	_marks = game.markers() if game.playing else ([] as Array[Game.Mark])
+	queue_redraw()
+
+func _fade(c: Color, a: float) -> Color:
+	return Color(c.r, c.g, c.b, c.a * a)
+
+func _text(p: Vector2, t: String, px: int, c: Color, f := "semi", centre := true) -> void:
+	var fo := Look.font(f)
+	var w := fo.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x if centre else 0.0
+	var at := p - Vector2(w * 0.5, 0)
+	draw_string_outline(fo, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, px, 5, Color(0.0, 0.02, 0.05, 0.50 * c.a))
+	draw_string(fo, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, px, c)
+
+func _draw() -> void:
+	if game == null or not game.playing or opacity <= 0.01:
+		return
+	_compass()
+	if not game.on_foot:
+		_reticle()
+	for i in range(_marks.size() - 1, -1, -1):
+		_mark(_marks[i])
+	if game.on_foot and game.scanner.busy and game.scanner.target and game.site:
+		_scan_box(game.site.transform * game.scanner.target.pos, game.scanner.target.radius)
+	for n in _notes:
+		if not game.cam.is_position_behind(n.pos):
+			var p := game.cam.unproject_position(n.pos) - Vector2(0, 30.0 + 46.0 * (1.0 - pow(1.0 - minf(n.t / 1.6, 1.0), 2.0)))
+			_text(p, n.text, 24, _fade(n.color, clampf(1.6 - n.t, 0.0, 1.0) * opacity), "bold")
+
+# ---------------------------------------------------------------- compass
+
+func _compass() -> void:
+	var p := game.player_position()
+	var w := game.world
+	if w.camera_alt > w.ref.radius * 0.25:
+		return
+	var up := w.up_at(p)
+	var n := w.north_at(p)
+	var e := n.cross(up)
+	var f := game.cam.forward()
+	f = (f - up * f.dot(up))
+	if f.length() < 0.05:
+		return
+	var head := rad_to_deg(atan2(f.dot(e), f.dot(n)))
+	var cx := size.x * 0.5
+	var y := margins.y + 10.0
+	var k := TAPE / TAPE_DEG
+	var a0 := opacity
+	for i in range(ceili((head - TAPE_DEG * 0.5) / 15.0), floori((head + TAPE_DEG * 0.5) / 15.0) + 1):
+		var deg := i * 15
+		var x := cx + (deg - head) * k
+		var a := a0 * (1.0 - pow(absf(x - cx) / (TAPE * 0.5), 3.0))
+		var m := posmod(deg, 360)
+		if m % 45 == 0:
+			_text(Vector2(x, y + 15.0), ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][m / 45], 17 if m % 90 == 0 else 14, _fade(Look.INK if m % 90 == 0 else Look.DIM, a))
+		else:
+			draw_line(Vector2(x, y + 5.0), Vector2(x, y + 13.0), _fade(Look.INK, a * 0.5), 1.4)
+	draw_colored_polygon(PackedVector2Array([Vector2(cx - 5, y - 6), Vector2(cx + 5, y - 6), Vector2(cx, y + 1)]), _fade(Look.INK, a0 * 0.9))
+	for m in _marks:
+		if m.kind not in ["goal", "ship", "ring"]:
+			continue
+		var d := m.pos - p
+		var b := rad_to_deg(atan2(d.dot(e), d.dot(n)))
+		var rel := wrapf(b - head, -180.0, 180.0)
+		var x := cx + clampf(rel, -TAPE_DEG * 0.5, TAPE_DEG * 0.5) * k
+		var a := a0 * (1.0 if absf(rel) < TAPE_DEG * 0.5 else 0.55)
+		_diamond(Vector2(x, y + 27.0), 5.0, _fade(m.color, a), true)
+
+func _diamond(c: Vector2, r: float, col: Color, fill: bool) -> void:
+	var q := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
+	if fill:
+		draw_colored_polygon(q, col)
+	else:
+		q.append(q[0])
+		draw_polyline(q, col, 2.2, true)
+
+# ---------------------------------------------------------------- markers
+
+func _mark(m: Game.Mark) -> void:
+	var cam := game.cam
+	var behind := cam.is_position_behind(m.pos)
+	var p := cam.unproject_position(m.pos)
+	var c := size * 0.5
+	var inner := Rect2(Vector2(margins.x + 40.0, margins.y + 74.0), size - Vector2(margins.x + margins.z + 80.0, margins.y + margins.w + 130.0))
+	var off := behind or not inner.has_point(p)
+	if off and m.kind in ["item", "thing"]:
+		return
+	var a := opacity
+	if off:
+		var d := p - c
+		if behind:
+			d = -d
+			if d.length() < 1.0:
+				d = Vector2(0, 1)
+			d.y = absf(d.y)            # behind: always point along the bottom
+		d = d.normalized()
+		var h := inner.size * 0.5
+		var ic := inner.get_center()
+		var k := 1.0 / maxf(sqrt(pow(d.x / h.x, 2.0) + pow(d.y / h.y, 2.0)), 1e-4)
+		p = ic + d * k
+		var tip := p + d * 17.0
+		var s := d.orthogonal()
+		draw_colored_polygon(PackedVector2Array([tip, p + d * 6.0 + s * 8.0, p + d * 6.0 - s * 8.0]), _fade(m.color, a))
+	match m.kind:
+		"goal", "ring":
+			var pulse := fmod(_t * 0.8, 1.0)
+			var near := smoothstep(6.0, 16.0, m.dist)
+			if not off:
+				_diamond(p, 10.0 + 16.0 * pulse, _fade(m.color, a * (1.0 - pulse) * 0.7), false)
+			_diamond(p, 9.0, _fade(m.color, a * lerpf(0.55, 1.0, near)), true)
+			_diamond(p, 13.0, _fade(m.color, a * 0.8 * near), false)
+			if m.dist > 9.0:
+				_text(p + Vector2(0, 34), Db.distance_text(m.dist), 17, _fade(Look.INK, a))
+		"ship":
+			var tex := Look.icon("rocket")
+			draw_circle(p, 13.0, _fade(Look.GLASS, a))
+			draw_texture_rect(tex, Rect2(p - Vector2(9, 9), Vector2(18, 18)), false, _fade(m.color, a))
+			if m.dist > 40.0:
+				_text(p + Vector2(0, 30), Db.distance_text(m.dist), 14, _fade(Look.DIM, a))
+		"item":
+			var fade := a * clampf(remap(m.dist, 120.0, 400.0, 1.0, 0.45), 0.45, 1.0)
+			p.y -= 16.0
+			draw_circle(p, 14.0, _fade(Color(0.03, 0.05, 0.08, 0.72), fade))
+			draw_arc(p, 14.0, 0, TAU, 32, _fade(m.color, fade), 2.0, true)
+			_text(p + Vector2(0, 5), m.text, 14 if m.text.length() < 3 else 11, _fade(m.color, fade), "bold")
+			if m.dist > 12.0:
+				_text(p + Vector2(0, 29), "%d m" % roundi(m.dist), 13, _fade(Look.DIM, fade))
+		"thing":
+			p.y -= 14.0
+			if m.text == "":
+				draw_circle(p, 4.0, _fade(m.color, a * 0.7))
+			else:
+				draw_circle(p, 13.0, _fade(Color(0.03, 0.05, 0.08, 0.72), a))
+				draw_arc(p, 13.0, 0, TAU, 32, _fade(m.color, a), 2.0, true)
+				_text(p + Vector2(0, 6), "?", 17, _fade(m.color, a), "bold")
+		"node":
+			var r := 15.0 + 3.0 * sin(_t * 6.0)
+			draw_arc(p, r, 0, TAU, 36, _fade(m.color, a), 2.6, true)
+			_text(p + Vector2(0, 34), "%d m" % roundi(m.dist), 15, _fade(Look.INK, a))
+		"body":
+			var r := 20.0
+			for q in 4:
+				var sx := -1.0 if q % 2 == 0 else 1.0
+				var sy := -1.0 if q < 2 else 1.0
+				var k := p + Vector2(sx, sy) * r
+				draw_polyline(PackedVector2Array([k - Vector2(sx * 9.0, 0), k, k - Vector2(0, sy * 9.0)]), _fade(m.color, a), 2.2, true)
+			_text(p + Vector2(0, r + 20.0), m.text, 18, _fade(Look.INK, a))
+			_text(p + Vector2(0, r + 37.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a), "medium")
+
+func _scan_box(pos: Vector3, radius: float) -> void:
+	var cam := game.cam
+	if cam.is_position_behind(pos):
+		return
+	var p := cam.unproject_position(pos)
+	var r := clampf(radius / maxf(pos.distance_to(cam.position), 0.5) * size.y / (2.0 * tan(deg_to_rad(cam.fov * 0.5))), 34.0, 150.0) * lerpf(1.35, 1.0, minf(game.scanner.progress * 3.0, 1.0))
+	draw_arc(p, r, _t * 1.4, _t * 1.4 + PI * 0.7, 32, _fade(Look.CYAN, opacity * 0.8), 2.2, true)
+	draw_arc(p, r, _t * 1.4 + PI, _t * 1.4 + PI * 1.7, 32, _fade(Look.CYAN, opacity * 0.8), 2.2, true)
+	draw_arc(p, r + 8.0, -PI * 0.5, -PI * 0.5 + TAU * game.scanner.progress, 48, _fade(Look.INK, opacity), 4.0, true)
+	_text(p + Vector2(0, r + 34.0), "ANALYSING", 15, _fade(Look.CYAN, opacity))
+
+# ---------------------------------------------------------------- flight
+
+func _reticle() -> void:
+	var s := game.ship
+	if s.phase != Ship.Phase.FLY and s.phase != Ship.Phase.DRIVE:
+		return
+	var ahead := s.position + s.forward() * 700.0
+	if game.cam.is_position_behind(ahead):
+		return
+	var p := game.cam.unproject_position(ahead)
+	var a := opacity * 0.85
+	draw_circle(p, 2.2, _fade(Look.INK, a))
+	draw_arc(p, 13.0, PI * 0.15, PI * 0.85, 18, _fade(Look.INK, a), 2.0, true)
+	draw_line(p + Vector2(-30, 0), p + Vector2(-17, 0), _fade(Look.INK, a), 2.0)
+	draw_line(p + Vector2(17, 0), p + Vector2(30, 0), _fade(Look.INK, a), 2.0)
+	if s.steer.length() > 0.05:
+		var q := p + Vector2(s.steer.x, -s.steer.y) * 46.0
+		draw_line(p + (q - p).normalized() * 14.0, q, _fade(Look.CYAN, a * 0.8), 2.0, true)
+		draw_circle(q, 3.5, _fade(Look.CYAN, a))
+	# horizon line, near the ground only
+	if s.altitude < game.world.ref.radius * 0.1 and s.phase == Ship.Phase.FLY:
+		var up := game.world.up_at(s.position)
+		var f := s.forward()
+		var flat := (f - up * f.dot(up))
+		if flat.length() > 0.2:
+			flat = flat.normalized()
+			var side := flat.cross(up)
+			var h0 := s.position + flat * 700.0
+			if not game.cam.is_position_behind(h0 + side * 150.0) and not game.cam.is_position_behind(h0 - side * 150.0):
+				var l := game.cam.unproject_position(h0 - side * 150.0)
+				var r := game.cam.unproject_position(h0 + side * 150.0)
+				var d := (r - l).normalized()
+				draw_line(l, l + d * 34.0, _fade(Look.CYAN, a * 0.55), 2.0, true)
+				draw_line(r, r - d * 34.0, _fade(Look.CYAN, a * 0.55), 2.0, true)

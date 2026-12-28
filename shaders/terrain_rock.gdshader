@@ -1,14 +1,17 @@
 shader_type spatial;
 render_mode skip_vertex_transform, ambient_light_disabled, cull_back;
 // Moon, Mars, Io, Europa, Titan, Pluto.
+#define HAS_SPECULAR
 #include "res://shaders/lib/terrain.gdshaderinc"
+#include "res://shaders/lib/grade.gdshaderinc"
 
 uniform samplerCube tex_glow : filter_linear_mipmap, hint_default_black;
 uniform vec3 glow_color = vec3(0.0);
+uniform float gloss = 0.0;             // sheen of bare ice
 
 void fragment() {
 	vec3 d = normalize(v_dir);
-	vec3 macro = texture(tex_albedo, d).rgb;
+	vec3 macro = grade_albedo(texture(tex_albedo, d).rgb);
 	vec3 al, nw;
 	float ro, ao;
 	vec4 pat;
@@ -20,4 +23,5 @@ void fragment() {
 	EMISSION = al * v_sky * ao * mix(0.35, 1.0, up) / A_PI * v_trans + v_inscatter;
 	EMISSION += scan_ring((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	SPECULAR = 0.0;
+	v_gloss = gloss;
 }

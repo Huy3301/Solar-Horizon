@@ -59,6 +59,16 @@ func perform(c: Dictionary) -> void:
 		"tiers":
 			game.state.tiers = c["t"]
 			game._apply_upgrades()
+		"learn":
+			for id: String in c["ids"]:
+				game.state.learn(id)
+		"tapscan":
+			game.controls.tap("scan")
+			game.step(DT)
+		"uitick":
+			for i in ceili(float(c["t"]) / DT):
+				ui.call("tick", DT)
+			await get_tree().process_frame
 		"visit":
 			visit(c)
 		"tag":
@@ -107,6 +117,7 @@ func visit(c: Dictionary) -> void:
 	game.cam.snap()
 
 func simulate(c: Dictionary) -> void:
+	get_viewport().disable_3d = true
 	var n := ceili(float(c["t"]) / DT)
 	for i in n:
 		var k := game.controls
@@ -123,6 +134,7 @@ func simulate(c: Dictionary) -> void:
 			ui.call("tick", DT)
 		if i % 60 == 59:
 			await get_tree().process_frame
+	get_viewport().disable_3d = false
 
 ## Flies to a world with the drive and reports how long it took.
 func trip(c: Dictionary) -> void:

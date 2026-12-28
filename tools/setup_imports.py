@@ -50,3 +50,12 @@ for f in sorted(glob.glob('assets/models/*.png')):
     write(f, 'texture', TEX2D, compress__high_quality='true', compress__normal_map=1 if f.endswith('_normal.png') else 2)
 for f in sorted(glob.glob('assets/scatter/*.png')):
     write(f, 'texture', TEX2D, compress__high_quality='true', compress__normal_map=2)
+ICON = {'compress/mode': 0, 'compress/high_quality': 'false', 'compress/lossy_quality': 0.7, 'compress/hdr_compression': 1, 'compress/normal_map': 2,
+        'mipmaps/generate': 'true', 'mipmaps/limit': -1, 'roughness/mode': 0, 'process/fix_alpha_border': 'true', 'detect_3d/compress_to': 0,
+        'svg/scale': 5.0, 'editor/scale_with_editor_scale': 'false', 'editor/convert_colors_with_editor_theme': 'false'}
+for f in sorted(glob.glob('assets/ui/icons/*.svg')):
+    write(f, 'texture', ICON)
+FONT = {'antialiasing': 1, 'generate_mipmaps': 'false', 'disable_embedded_bitmaps': 'true', 'multichannel_signed_distance_field': 'false',
+        'hinting': 1, 'subpixel_positioning': 4, 'keep_rounding_remainders': 'true', 'oversampling': 0.0, 'compress': 'true'}
+for f in sorted(glob.glob('assets/ui/fonts/*.ttf')):
+    write(f, 'font_data_dynamic', FONT)

@@ -49,6 +49,7 @@ varying vec3 v_sun;
 varying vec3 v_sky;
 varying vec4 v_misc;     // height, ruggedness, camera distance, flat-site weight
 varying vec2 v_plane;
+varying float v_gloss;   // set in fragment(): light() cannot see SPECULAR
 
 const float SLOPE_MAX = 1.6;
 
@@ -271,15 +272,17 @@ void light() {
 		float dif = mix(ndl, ls * 0.62 * opp * smoothstep(0.0, 0.08, ndl), lunar);
 		DIFFUSE_LIGHT += v_sun * dif * ATTENUATION / A_PI;
 #ifdef HAS_SPECULAR
+		if (v_gloss > 0.004) {
 		vec3 hv = normalize(LIGHT + VIEW);
 		float ndh = clamp(dot(NORMAL, hv), 0.0, 1.0);
 		float a2 = ROUGHNESS * ROUGHNESS;
 		a2 *= a2;
 		float dn = ndh * ndh * (a2 - 1.0) + 1.0;
 		float vdh = clamp(dot(VIEW, hv), 0.0, 1.0);
-		float fr = SPECULAR_AMOUNT * (0.04 + 0.96 * pow(1.0 - vdh, 5.0));
+		float fr = v_gloss * 2.0 * (0.04 + 0.96 * pow(1.0 - vdh, 5.0));
 		float vis = 0.5 / max(mix(2.0 * ndl * ndv, ndl + ndv, sqrt(a2)), 0.02);
 		SPECULAR_LIGHT += v_trans * v_sun * min(a2 / (A_PI * dn * dn), 60.0) * vis * fr * ndl * ATTENUATION;
+		}
 #endif
 	} else {
 		DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / A_PI;

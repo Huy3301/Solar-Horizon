@@ -13,6 +13,7 @@ config_version=5
 config/name="Solar Horizon"
 config/description="Fly from Adelaide to the edge of the real solar system."
 config/version="1.0.0"
+config/quit_on_go_back=false
 run/main_scene="res://src/main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 boot_splash/bg_color=Color(0.008, 0.012, 0.024, 1)
@@ -26,6 +27,11 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
 window/energy_saving/keep_screen_on=true
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+pointing/emulate_mouse_from_touch=true
 
 [physics]
 

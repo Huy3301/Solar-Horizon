@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, skip_vertex_transform, cull_back, depth_draw_never, fog_disabled, shadows_disabled;
 // Any world seen from far away: painted back to front on the far plane, in true angular size.
 #include "res://shaders/lib/atmo.gdshaderinc"
+#include "res://shaders/lib/grade.gdshaderinc"
 
 uniform samplerCube tex_albedo : source_color, filter_linear_mipmap;
 uniform samplerCube tex_normal : filter_linear_mipmap;
@@ -82,7 +83,7 @@ void fragment() {
 	if (haze_front < 1.5 && (rim_color.r + rim_color.b > 0.0 || gas > 0.5)) {
 		sh = max(sh, 0.0) * smoothstep(-0.02, 0.12, g) + 0.03 * smoothstep(-0.2, 0.15, g);
 	}
-	vec3 col = a.rgb;
+	vec3 col = grade_albedo(a.rgb);
 	float spec = 0.0;
 	if (has_ocean > 0.5) {
 		vec3 h = normalize(to_sun + v);

@@ -70,11 +70,11 @@ func _ready() -> void:
 	sun_light.name = "SunLight"
 	sun_light.shadow_enabled = true
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun_light.directional_shadow_max_distance = 220.0
-	sun_light.directional_shadow_split_1 = 0.16
+	sun_light.directional_shadow_max_distance = 170.0
+	sun_light.directional_shadow_split_1 = 0.11
 	sun_light.shadow_bias = 0.04
 	sun_light.shadow_normal_bias = 1.6
-	sun_light.shadow_blur = 1.0
+	sun_light.shadow_blur = 0.45
 	add_child(sun_light)
 	var we := WorldEnvironment.new()
 	env = Environment.new()
@@ -416,6 +416,9 @@ func _bind_field() -> void:
 	mat.set_shader_parameter("lunar", s["lunar"])
 	mat.set_shader_parameter("ground_sat", s.get("sat", 0.8))
 	mat.set_shader_parameter("bounce", s.get("bounce", 0.02))
+	mat.set_shader_parameter("rough_scale", s.get("rough", 1.0))
+	mat.set_shader_parameter("gloss", s.get("gloss", 0.0))
+	Celestial.apply_grade(mat, ref.id)
 	mat.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
 	mat.set_shader_parameter("haze_steps", int(quality.get("haze_steps", 6)))
 	mat.set_shader_parameter("shadow_steps", int(quality.get("terrain_shadow_steps", 6)))
@@ -430,6 +433,13 @@ func _bind_field() -> void:
 		clip.setup(int(quality.get("terrain_quads", 96)))
 	clip.set_body(mat, ref.radius, field.bounds())
 	sky.set_detail(ref.id, true)
+
+func rebuild_terrain() -> void:
+	if clip:
+		clip.queue_free()
+		clip = null
+	if field:
+		_bind_field()
 
 func refresh_flats() -> void:
 	if field and terrain_mat:
@@ -488,6 +498,7 @@ func update_view(cam: Vector3, dt: float) -> void:
 	sun_light.light_color = Color(sc.x / m, sc.y / m, sc.z / m).linear_to_srgb()
 	sun_light.light_energy = m * e0 * ex / PI * _shade
 	sun_light.visible = sun_light.light_energy > 0.002
+	sun_light.shadow_blur = 0.55 if air else 0.30      # sharper where nothing scatters the light
 	var ref_up := Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.RIGHT
 	sun_light.basis = Basis.looking_at(-sun_dir, ref_up)
 	# ---- terrain

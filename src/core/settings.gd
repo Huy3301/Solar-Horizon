@@ -15,9 +15,10 @@ static var haptics := true
 static var shake := true
 static var ui_scale := 1.0
 static var auto_level := true
+static var tuned := ""                 ## the level "auto" settled on, once this phone has been measured
 static var _loaded := false
 
-const KEYS := ["quality", "fps", "music", "sfx", "voice_blips", "look", "invert_fly", "invert_look", "haptics", "shake", "ui_scale", "auto_level"]
+const KEYS := ["quality", "fps", "music", "sfx", "voice_blips", "look", "invert_fly", "invert_look", "haptics", "shake", "ui_scale", "auto_level", "tuned"]
 
 static func get_value(k: String) -> Variant:
 	match k:
@@ -33,6 +34,7 @@ static func get_value(k: String) -> Variant:
 		"shake": return shake
 		"ui_scale": return ui_scale
 		"auto_level": return auto_level
+		"tuned": return tuned
 	return null
 
 static func set_value(k: String, v: Variant) -> void:
@@ -49,6 +51,7 @@ static func set_value(k: String, v: Variant) -> void:
 		"shake": shake = bool(v)
 		"ui_scale": ui_scale = float(v)
 		"auto_level": auto_level = bool(v)
+		"tuned": tuned = str(v)
 
 static func load_all() -> void:
 	if _loaded:

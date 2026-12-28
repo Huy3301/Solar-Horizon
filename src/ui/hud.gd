@@ -328,6 +328,7 @@ func tick(dt: float) -> void:
 	touch.opacity = _show
 	marks.opacity = _show
 	marks.covered = [_card, _comms, _medal]
+	marks.thumbs = touch.thumb_rects()
 	_status.opacity = _show
 	touch.tick(dt)
 	marks.tick(dt)

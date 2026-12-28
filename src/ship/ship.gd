@@ -42,10 +42,11 @@ var accent := Color(1, 1, 1)
 var engine_mult := 1.0
 var boost_drain := 0.16
 var shield_mult := 1.0
-var drive_k := 0.85
+var drive_k := 1.05
 
 # autopilot
 var auto_target := ""                  ## body id
+var _view := PackedFloat64Array()      ## where the drive stops when there is no site
 var auto_site := PackedFloat64Array()  ## optional direction on that body
 var _land_from := Transform3D.IDENTITY
 var _land_pos := Vector3.ZERO
@@ -285,9 +286,22 @@ func find_landing_spot() -> Vector3:
 func engage_drive(target: String, site := PackedFloat64Array()) -> void:
 	auto_target = target
 	auto_site = site
+	_view = PackedFloat64Array() if site.size() == 3 else _viewpoint(world.sol.get_body(target))
 	phase = Phase.DRIVE
 	throttle = 1.0
 	drive_changed.emit(true)
+
+## Where to stop in front of a world nobody can land on: over its day side with the light coming in
+## from one shoulder, above the lit face of its rings. From the centre of the world, in inertial axes.
+func _viewpoint(b: SolarSystem.Body) -> PackedFloat64Array:
+	var sun := D3.normalized(D3.mul(b.pos, -1.0))
+	var pole := D3.mul(b.pole, 1.0 if D3.dot(b.pole, sun) >= 0.0 else -1.0)
+	var side := D3.normalized(D3.cross(pole, sun))
+	var here := D3.mul(world.body_offset(b, position), -1.0)
+	if D3.dot(here, D3.from3(world.inertial_to_render(side))) < 0.0:
+		side = D3.mul(side, -1.0)
+	var d := D3.normalized(D3.add(D3.add(D3.mul(sun, 0.74), D3.mul(side, 0.67)), D3.mul(pole, 0.26)))
+	return D3.mul(d, maxf(b.ring.y * 1.85, b.radius * 2.7))
 
 func disengage(quiet := false) -> void:
 	if phase == Phase.DRIVE:
@@ -392,6 +406,11 @@ func _sim_landing(dt: float, c: Controls) -> void:
 		touched_down.emit(1.0)
 		landed.emit()
 
+## Speed limit while the ground below is still being read from storage: the ship stays above it,
+## at a height given in radii of the world.
+func _wait_for_ground(height: float) -> float:
+	return INF if world.ground_ready() else maxf(altitude - world.ref.radius * height, 0.0) * 0.6
+
 func _local_limit() -> float:
 	return LOCAL_SPEED * engine_mult
 
@@ -405,7 +424,7 @@ func _sim_fly(dt: float, c: Controls) -> void:
 	var h := minf(_near, others)
 	var limit := _local_limit()
 	vmax = maxf(limit, 0.26 * engine_mult * h)
-	var want := throttle * vmax * (1.75 if boost else 1.0)
+	var want := minf(throttle * vmax * (1.75 if boost else 1.0), _wait_for_ground(0.05))
 	var rate := 1.1 if want > speed else 1.5
 	if boost:
 		rate = 1.9
@@ -511,7 +530,6 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	var b := world.sol.get_body(auto_target)
 	var rel := world.body_offset(b, position)
 	var goal := rel
-	var stop := b.radius * 1.55
 	var on_site := auto_site.size() == 3
 	var up_here := world.up_at(position)
 	if on_site:
@@ -523,6 +541,8 @@ func _sim_drive(dt: float, c: Controls) -> void:
 		var along := b.radius * acos(clampf(cosang, -1.0, 1.0))
 		var hover := clampf(b.radius * 0.012, 420.0, 1400.0) + clampf((along - 1500.0) * 0.32, 0.0, b.radius * 0.5)
 		goal = D3.add(rel, D3.mul(D3.from3(up_site), b.radius + hover))
+	else:
+		goal = D3.add(rel, D3.from3(world.inertial_to_render(_view)))
 	var dist := D3.length(goal)
 	var dir := Vector3(goal[0] / dist, goal[1] / dist, goal[2] / dist)
 	if b != world.ref:
@@ -536,59 +556,78 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	vmax = maxf(_local_limit() * 1.6, drive_k * near)
 	var want := vmax
 	if on_site:
-		want = minf(want, maxf(dist * 0.55, 60.0))
-	var aim := forward().dot(dir)
+		want = minf(want, maxf(dist * lerpf(0.55, 0.9, smoothstep(0.3, 3.0, dist / b.radius)), 60.0))
+	else:
+		want = minf(want, dist * 0.8)
+	want = minf(want, _wait_for_ground(0.12))
+	# on the last stretch to a viewpoint the nose comes round to the world while the ship glides on
+	var glide := 0.0 if on_site or b != world.ref else 1.0 - smoothstep(0.2, 1.5, dist / b.radius)
+	var go := forward().lerp(dir, glide).normalized()
+	var aim := go.dot(dir)
 	want *= clampf((aim - 0.2) / 0.75, 0.04, 1.0)
 	speed = lerpf(speed, want, 1.0 - exp(-dt * (2.2 if want < speed else 1.6)))
 	# turn smoothly onto the course
-	var axis := forward().cross(dir)
-	var ang := forward().angle_to(dir)
+	var nose := dir
+	if glide > 0.0:
+		nose = dir.lerp((D3.to3(D3.normalized(rel)) - basis.y * 0.13).normalized(), glide).normalized()
+	var axis := forward().cross(nose)
+	var ang := forward().angle_to(nose)
 	if axis.length() > 1e-5:
-		var turn := minf(ang, (0.25 + ang * 1.3) * dt * 1.4)
+		var turn := minf(ang, (0.25 + ang * 1.3) * dt * (1.4 + glide * 1.2))
 		rotate_basis(axis.normalized(), turn)
 		_bank = lerpf(_bank, clampf(-axis.dot(basis.y) * 1.4, -0.8, 0.8), 1.0 - exp(-2.5 * dt))
-	if altitude < world.ref.radius * 0.6 and absf(forward().dot(up_here)) < 0.95:
+	if glide > 0.0:
+		var north := world.inertial_to_render(b.pole)
+		if north.dot(basis.y) < 0.0:
+			north = -north
+		rotate_basis(basis.z, clampf(0.16 - atan2(basis.x.dot(north), basis.y.dot(north)), -1.0, 1.0) * glide * 1.3 * dt)
+	elif altitude < world.ref.radius * 0.6 and absf(forward().dot(up_here)) < 0.95:
 		rotate_basis(basis.z, clampf(-atan2(basis.x.dot(up_here), basis.y.dot(up_here)), -1.0, 1.0) * 1.2 * dt)
 	engine_level = lerpf(engine_level, 1.55, 1.0 - exp(-dt * 2.0))
 	var step := minf(speed * dt, dist * 0.9)
 	if speed < 3000.0:
-		vel = forward() * speed
+		vel = go * speed
 		var u0 := world.up_at(position)
-		position += forward() * step
+		position += go * step
 		_carry(u0)
 		if world.field and altitude < 9000.0:
 			_avoid_ground(dt)
 	else:
-		vel = forward() * 4000.0
-		world.shift_origin(position, forward(), step)
+		vel = go * 4000.0
+		world.shift_origin(position, go, step)
 	heat = lerpf(heat, clampf(in_atmosphere() * pow(speed / 2600.0, 2.0), 0.0, 1.0), 1.0 - exp(-dt * 1.5))
-	var done := (dist < 260.0) if on_site else (D3.length(rel) < stop)
+	var done := dist < 260.0 if on_site else dist < b.radius * 0.02 and ang < 0.02
 	if done:
 		var t := auto_target
-		throttle = 0.12 if on_site else 0.5
-		speed = minf(speed, vmax)
+		throttle = 0.12 if on_site else 0.0
+		speed = minf(speed, vmax) if on_site else 0.0
 		phase = Phase.FLY
 		auto_target = ""
 		drive_changed.emit(false)
 		arrived.emit(t)
 
-## Bends a course so it never passes through a world.
+## Bends a course so it never passes through a world. The way round is flown well above the ground,
+## where the drive is fast, and sinks towards the goal as that comes into sight.
 func _around(dir: Vector3, dist: float) -> Vector3:
 	for id in world.sol.order:
 		var b := world.sol.get_body(id)
 		var o := world.body_offset(b, position)
 		var d := D3.length(o)
-		if d > b.radius * 400.0 or d - b.radius * 1.02 > dist:
+		if d > b.radius * 400.0:
 			continue
 		var to := Vector3(o[0] / d, o[1] / d, o[2] / d)
-		# keep clear of the surface; closer to the ground a shallower margin is fine
-		var margin := lerpf(1.004, 1.12, clampf((d / b.radius - 1.0) * 2.0, 0.0, 1.0))
-		var lim := asin(clampf(b.radius * margin / d, 0.0, 1.0))
-		var a := dir.angle_to(to)
-		if a < lim and dist > cos(lim) * d * 0.98:
-			var side := (dir - to * dir.dot(to))
-			side = side.normalized() if side.length() > 1e-4 else basis.y
-			dir = (to * cos(lim + 0.03) + side * sin(lim + 0.03)).normalized()
+		var ahead := dir.dot(to) * d
+		if ahead <= 0.0:
+			continue
+		var r_goal := sqrt(maxf(dist * dist - 2.0 * dist * ahead + d * d, 0.0))
+		var closest := sqrt(maxf(d * d - ahead * ahead, 0.0)) if ahead < dist else r_goal
+		var need := minf(b.radius * 1.4, r_goal * 0.985)
+		if closest >= need:
+			continue
+		var side := dir - to * dir.dot(to)
+		side = side.normalized() if side.length() > 1e-4 else basis.y
+		var a := asin(need / d) + 0.03 if need < d else PI * 0.5 + minf((need / d - 1.0) * 3.0, 0.6)
+		dir = (to * cos(a) + side * sin(a)).normalized()
 	return dir
 
 # ---------------------------------------------------------------- looks

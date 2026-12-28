@@ -14,20 +14,44 @@ const float TUBE = 2.3;                // tube radius in nozzle radii (Ship.tube
 const int STEPS = 12;
 varying vec3 v_p;
 varying flat vec3 v_ro;
+varying flat vec2 v_near;              // near plane distance, and 1 if it can cut the tube
 
 void vertex() {
 	v_p = VERTEX;
 	v_ro = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
+	float near = PROJECTION_MATRIX[3][2] / (1.0 + PROJECTION_MATRIX[2][2]);
+	float gap = length(v_ro - vec3(0.0, 0.0, clamp(v_ro.z, 0.0, len * 2.0))) - r0 * TUBE * 1.05;
+	v_near = vec2(near, step(gap, near * 2.0));
 }
 
 void fragment() {
 	float reach = len * (0.10 + 0.90 * min(power, 2.0)) * (1.0 + 0.05 * sin(sh_time * 61.0) + 0.04 * sin(sh_time * 97.0 + 1.0));
 	float rt = r0 * TUBE;
-	bool inside = dot(v_ro.xy, v_ro.xy) < rt * rt && v_ro.z > -r0 && v_ro.z < len * 2.0;
-	if (power < 0.01 || (!FRONT_FACING && !inside)) {
+	if (power < 0.01) {
 		discard;
 	}
 	vec3 rd = normalize(v_p - v_ro);
+	float iz = 1.0 / (abs(rd.z) < 1e-5 ? 1e-5 : rd.z);
+	float z0 = -v_ro.z * iz;
+	// The front of the tube draws the flame. Where the near plane has cut the front away, or the
+	// camera is inside, the back of the tube does it instead.
+	if (!FRONT_FACING) {
+		if (v_near.y < 0.5) {
+			discard;
+		}
+		float enter = min(z0, (len * 2.0 - v_ro.z) * iz);
+		for (int i = 0; i < 12; i++) {
+			float w = (float(i) + 0.5) * TAU / 12.0;
+			vec2 n = vec2(cos(w), sin(w));
+			float into = dot(rd.xy, n);
+			if (into < 0.0) {
+				enter = max(enter, (r0 * TUBE - dot(v_ro.xy, n)) / into);
+			}
+		}
+		if (enter * VIEW.z > v_near.x) {
+			discard;
+		}
+	}
 	// the stretch of the ray inside the tube
 	float a = max(dot(rd.xy, rd.xy), 1e-6);
 	float b = dot(v_ro.xy, rd.xy);
@@ -36,8 +60,6 @@ void fragment() {
 		discard;
 	}
 	h = sqrt(h);
-	float iz = 1.0 / (abs(rd.z) < 1e-5 ? 1e-5 : rd.z);
-	float z0 = -v_ro.z * iz;
 	float z1 = (reach - v_ro.z) * iz;
 	float t0 = max(max((-b - h) / a, min(z0, z1)), 0.0);
 	float t1 = min((-b + h) / a, max(z0, z1));

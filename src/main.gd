@@ -43,7 +43,7 @@ func _process(delta: float) -> void:
 		_start_up()
 		return
 	var dt := minf(delta, 0.05)
-	Quality.govern(get_viewport(), delta)
+	Quality.govern(get_viewport(), delta, game.world)
 	hud.refresh_layout()
 	if _swap != "":
 		_swapping(dt)

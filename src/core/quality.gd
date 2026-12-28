@@ -3,7 +3,8 @@ class_name Quality
 ##
 ## Resolution scale is the first thing to give: it follows a slow average of frame time and
 ## Android's thermal headroom forecast, so quality drifts down gently instead of the phone
-## throttling hard a few minutes in.
+## throttling hard a few minutes in. If a phone cannot keep up even then, "auto" moves one level
+## down and remembers it: the name of the GPU is only a first guess.
 
 const LEVELS := ["low", "medium", "high", "ultra"]
 const SET := {
@@ -26,6 +27,8 @@ static func opt(k: String) -> Variant:
 	return SET[level][k]
 
 static func detect() -> String:
+	if Settings.tuned in LEVELS:
+		return Settings.tuned
 	if not OS.has_feature("mobile"):
 		return "high"
 	var gpu := RenderingServer.get_video_adapter_name().to_lower()
@@ -77,17 +80,29 @@ static func apply_view(v: Viewport) -> void:
 	Engine.max_fps = Settings.fps
 
 ## Call every frame with the real, unclamped frame time.
-static func govern(v: Viewport, dt: float) -> void:
+static func govern(v: Viewport, dt: float, w: World) -> void:
 	if not OS.has_feature("mobile") or dt > 0.4:
 		return
+	if watch(dt):
+		v.scaling_3d_scale = scale
+	elif _slow > 9.0 and not _hot() and Settings.quality == "auto" and level != "low":
+		_slow = 0.0
+		Settings.tuned = LEVELS[LEVELS.find(level) - 1]
+		Settings.save()
+		apply_all(w, v)
+
+static func _hot() -> bool:
+	return headroom > 0.92
+
+## Follows the frame time; true when the resolution scale should change.
+static func watch(dt: float) -> bool:
 	var goal := 1.0 / Settings.fps
 	_avg = lerpf(_avg if _avg > 0.0 else dt, dt, 0.03)
 	_therm -= dt
 	if _therm <= 0.0:
 		_therm = 10.0
 		headroom = _thermal()
-	var hot := headroom > 0.92
-	if _avg > goal * 1.16 or hot:
+	if _avg > goal * 1.16 or _hot():
 		_slow += dt
 		_good = 0.0
 	elif _avg < goal * 1.05 and headroom < 0.80:
@@ -97,11 +112,12 @@ static func govern(v: Viewport, dt: float) -> void:
 	if _slow > 3.0 and scale > 0.5:
 		scale = maxf(scale - 0.08, 0.5)
 		_slow = 0.0
-		v.scaling_3d_scale = scale
+		return true
 	elif _good > 25.0 and scale < top:
 		scale = minf(scale + 0.05, top)
 		_good = 0.0
-		v.scaling_3d_scale = scale
+		return true
+	return false
 
 ## 0 = cool, 1 = about to throttle severely; forecast for 10 s from now.
 static func _thermal() -> float:

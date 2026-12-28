@@ -56,8 +56,14 @@ func _prepare(from: String) -> void:
 	var body := "earth"
 	for k in i:
 		var s: Dictionary = Db.steps()[k]
+		if s["kind"] == "mine":
+			for item: String in s["need"]:
+				st.add(item, maxi(int(s["need"][item]) - st.count(item), 0))
 		if s["kind"] == "craft":
 			st.tiers[s["upgrade"]] = int(s["tier"])
+			var cost: Dictionary = Db.upgrade(s["upgrade"])["tiers"][int(s["tier"])]["cost"]
+			for item: String in cost:
+				st.add(item, -int(cost[item]))
 		if s["kind"] == "relay":
 			st.shards.append(s["body"])
 		if s["kind"] == "travel":

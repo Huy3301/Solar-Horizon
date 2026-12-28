@@ -15,6 +15,7 @@ var game: Game
 var margins := Vector4(22, 16, 22, 16)
 var opacity := 1.0
 var covered: Array[Control] = []       ## panels that marks must not sit behind
+var thumbs: Array[Rect2] = []          ## the same for arrows at the edge
 var _t := 0.0
 var _notes: Array[Note] = []
 var _marks: Array[Game.Mark] = []
@@ -136,7 +137,8 @@ func _mark(m: Game.Mark) -> void:
 	var small := m.kind in ["item", "thing"]
 	var p := cam.unproject_position(m.pos + game.world.up_at(m.pos) * 1.1 if small else m.pos)
 	var c := size * 0.5
-	var inner := Rect2(Vector2(margins.x + 40.0, margins.y + 74.0), size - Vector2(margins.x + margins.z + 80.0, margins.y + margins.w + 130.0))
+	var low := 56.0 if game.on_foot else 104.0
+	var inner := Rect2(Vector2(margins.x + 40.0, margins.y + 74.0), size - Vector2(margins.x + margins.z + 80.0, margins.y + margins.w + 74.0 + low))
 	var off := behind or not inner.has_point(p)
 	if off and small:
 		return
@@ -162,6 +164,13 @@ func _mark(m: Game.Mark) -> void:
 		var ic := inner.get_center()
 		var k := 1.0 / maxf(sqrt(pow(d.x / h.x, 2.0) + pow(d.y / h.y, 2.0)), 1e-4)
 		p = _clear(ic + d * k)
+		for r3 in thumbs:
+			if r3.has_point(p):
+				var in_x := p.x - r3.position.x if r3.position.x > c.x else r3.end.x - p.x
+				if p.y - r3.position.y < in_x:
+					p.y = r3.position.y
+				else:
+					p.x = r3.position.x if r3.position.x > c.x else r3.end.x
 		var tip := p + d * 17.0
 		var s := d.orthogonal()
 		draw_colored_polygon(PackedVector2Array([tip, p + d * 6.0 + s * 8.0, p + d * 6.0 - s * 8.0]), _fade(m.color, a))
@@ -243,18 +252,3 @@ func _reticle() -> void:
 		var q := p + Vector2(s.steer.x, -s.steer.y) * 46.0
 		draw_line(p + (q - p).normalized() * 14.0, q, _fade(Look.CYAN, a * 0.8), 2.0, true)
 		draw_circle(q, 3.5, _fade(Look.CYAN, a))
-	# horizon line, near the ground only
-	if s.altitude < game.world.ref.radius * 0.1 and s.phase == Ship.Phase.FLY:
-		var up := game.world.up_at(s.position)
-		var f := s.forward()
-		var flat := (f - up * f.dot(up))
-		if flat.length() > 0.2:
-			flat = flat.normalized()
-			var side := flat.cross(up)
-			var h0 := s.position + flat * 700.0
-			if not game.cam.is_position_behind(h0 + side * 150.0) and not game.cam.is_position_behind(h0 - side * 150.0):
-				var l := game.cam.unproject_position(h0 - side * 150.0)
-				var r := game.cam.unproject_position(h0 + side * 150.0)
-				var d := (r - l).normalized()
-				draw_line(l, l + d * 34.0, _fade(Look.CYAN, a * 0.55), 2.0, true)
-				draw_line(r, r - d * 34.0, _fade(Look.CYAN, a * 0.55), 2.0, true)

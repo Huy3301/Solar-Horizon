@@ -44,7 +44,7 @@ var quality: Dictionary = {}
 
 var _fields: Dictionary = {}               # id -> HeightField, kept for the session
 var _loading := ""
-var _task := -1
+var _loader: Thread
 var _ground_off := Vector2.ZERO
 var _airs: Dictionary = {}
 var _shade := 1.0
@@ -101,9 +101,9 @@ func _ready() -> void:
 	add_child(we)
 
 func _exit_tree() -> void:
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
+	if _loader:
+		_loader.wait_to_finish()
+		_loader = null
 
 # ---------------------------------------------------------------- coordinates
 
@@ -342,8 +342,6 @@ func _slip(dt: float) -> void:
 # ---------------------------------------------------------------- loading
 
 func _use_body() -> void:
-	for id: String in _airs:
-		pass
 	if Air.has(ref.id):
 		if not _airs.has(ref.id):
 			_airs[ref.id] = Air.load_body(ref)
@@ -363,28 +361,41 @@ func _use_body() -> void:
 		if id != ref.id:
 			sky.set_detail(id, false)
 
+## True once the ground of the reference world can be touched, or if it has none.
+func ground_ready() -> bool:
+	return field != null or not HeightField.exists(ref.id)
+
 func ensure_loaded_blocking() -> void:
-	if field == null and HeightField.exists(ref.id):
-		_fields[ref.id] = HeightField.load_body(ref)
-		field = _fields[ref.id]
-		_bind_field()
+	if not ground_ready():
+		if _loading != "" and _loading != ref.id:
+			_loaded()
+		_load_async(ref)
+		_loaded()
 	sky.set_detail(ref.id, true)
 
+## Reads a world in the background. A thread of its own, not a job for the worker pool: load() inside
+## a pool job leaves the engine (4.7.2) with loads that run a second time, on memory already freed.
 func _load_async(b: SolarSystem.Body) -> void:
 	if _loading != "" or _fields.has(b.id):
 		return
 	_loading = b.id
-	_task = WorkerThreadPool.add_task(func() -> void:
+	_loader = Thread.new()
+	_loader.start(func() -> HeightField:
 		var f := HeightField.load_body(b)
 		for n: String in ["albedo.webp", "albedo.jpg", "normal.jpg"]:
 			var p := "res://assets/planets/%s/%s" % [b.id, n]
 			if ResourceLoader.exists(p):
 				f.style["_" + n] = load(p)
-		_loaded.call_deferred(b.id, f), false, "load " + b.id)
+		_loaded.call_deferred(b.id)
+		return f, Thread.PRIORITY_LOW)
 
-func _loaded(id: String, f: HeightField) -> void:
-	WorkerThreadPool.wait_for_task_completion(_task)
-	_task = -1
+## Takes over what the loader has read, waiting for it if need be.
+func _loaded(which := "") -> void:
+	if _loader == null or (which != "" and which != _loading):
+		return
+	var f: HeightField = _loader.wait_to_finish()
+	var id := _loading
+	_loader = null
 	_loading = ""
 	# keep at most two worlds in memory
 	for k: String in _fields.keys():
@@ -394,7 +405,8 @@ func _loaded(id: String, f: HeightField) -> void:
 	if ref.id == id:
 		field = f
 		_bind_field()
-		surface_ready.emit(id)
+		if which != "":                  # whoever waited for it knows already
+			surface_ready.emit(id)
 
 func _bind_field() -> void:
 	var s := field.style
@@ -500,7 +512,8 @@ func update_view(cam: Vector3, dt: float) -> void:
 	var sc := sun_color
 	var m := maxf(sc.x, maxf(sc.y, maxf(sc.z, 1e-4)))
 	sun_light.light_color = Color(sc.x / m, sc.y / m, sc.z / m).linear_to_srgb()
-	sun_light.light_energy = m * e0 * ex / PI * _shade * cumulus.shade
+	# the exposure is set for the ground; on dark worlds a white hull must not burn out with it
+	sun_light.light_energy = minf(m * e0 * ex / PI, 2.05) * _shade * cumulus.shade
 	sun_light.visible = sun_light.light_energy > 0.002
 	sun_light.shadow_blur = 1.25 if air else 1.0
 	var ref_up := Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.RIGHT

@@ -92,6 +92,13 @@ func lever_rect() -> Rect2:
 	var k := _scale
 	return Rect2(size.x - margins.z - 54.0 * k, size.y - margins.w - 262.0 * k, 46.0 * k, 256.0 * k)
 
+## Where the thumbs live. Arrows at the edge of the screen keep out of it.
+func thumb_rects() -> Array[Rect2]:
+	var k := _scale
+	var b := size.y - margins.w
+	var w := (282.0 if _flying() else 232.0) * k
+	return [Rect2(size.x - margins.z - w, b - 352.0 * k, w + margins.z, 470.0 * k), Rect2(0, b - 176.0 * k, margins.x + 172.0 * k, 400.0 * k)]
+
 # ---------------------------------------------------------------- what is on offer
 
 func _choose() -> void:

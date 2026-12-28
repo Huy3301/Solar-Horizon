@@ -4,7 +4,7 @@ extends SceneTree
 ## The long check, a bot that plays the whole story, is src/dev/autoplay.tscn.
 
 const J2000 := 2451545.0
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "sites", "layout"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "layout"]
 
 var passed := 0
 var failed := 0
@@ -297,6 +297,28 @@ func test_terrain() -> void:
 		check(out == 0, "%s: heights stay within bounds (%d did not)" % [id, out])
 		check(worst < 4.0, "%s: no cracks, biggest step over one metre is %.2f m" % [id, worst])
 
+# ---------------------------------------------------------------- frame rate
+
+func test_governor() -> void:
+	Settings.quality = "high"
+	Settings.fps = 60
+	Quality.refresh()
+	var top := Quality.scale
+	var play := func(ms: float, seconds: float) -> void:
+		for i in int(seconds * 1000.0 / ms):
+			Quality.watch(ms / 1000.0)
+	play.call(16.7, 40.0)
+	check(Quality.scale == top, "full resolution while the phone keeps up")
+	play.call(24.0, 8.0)
+	check(Quality.scale < top, "too slow: resolution gives way (%.2f)" % Quality.scale)
+	play.call(24.0, 60.0)
+	near(Quality.scale, 0.5, 0.001, "but never below half")
+	check(Quality._slow > 9.0, "still too slow: time for a lower level")
+	play.call(16.7, 400.0)
+	near(Quality.scale, top, 0.001, "and it comes back when there is room again")
+	Settings.quality = "auto"
+	Quality.refresh()
+
 # ---------------------------------------------------------------- places
 
 func test_sites() -> void:
@@ -365,6 +387,68 @@ func _scan(g: Game, from: Vector3, want: String) -> void:
 	for i in 60:
 		g.step(1.0 / 30.0)
 	check(g.state.codex.has(want), "a scan nearby recognises '%s'" % want)
+
+# ---------------------------------------------------------------- journeys
+
+## The autopilot must bring the ship to every world on the map, at rest and with the world in view.
+func test_drive() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	g.state.tiers["drive"] = 4
+	g.hero.place(g.ship.position - g.ship.basis.x * 6.0, g.ship.basis.x)
+	g.locked = 0.0
+	g.board()
+	_fly(g, 1.0, func() -> bool: return false)
+	g.land_or_launch()
+	_fly(g, 6.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	g.controls.throttle = 0.6
+	g.controls.steer = Vector2(0.0, 0.4)
+	_fly(g, 6.0, func() -> bool: return g.ship.ground > 60.0)
+	g.controls.throttle = -1.0
+	g.controls.steer = Vector2.ZERO
+	# a slow phone: the ground of the Moon is still being read when the ship gets there
+	g.set_course("moon")
+	g.drive()
+	g.world._loading = "held back by the test"
+	_fly(g, 60.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	check(g.ship.phase == Ship.Phase.DRIVE and g.ship.altitude > g.world.ref.radius * 0.1 and g.ship.speed < 50.0, "waits above a world whose ground is not there yet (%.0f m up)" % g.ship.altitude)
+	g.world._loading = ""
+	_fly(g, 1.0, func() -> bool: return false)
+	g.world._loaded()
+	_fly(g, 60.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	check(g.world.field != null and g.ship.ground > 100.0, "and comes down once it is")
+	g.set_course("earth")
+	g.drive()
+	_fly(g, 60.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	for id: String in ["moon", "mars", "venus", "mercury", "jupiter", "ganymede", "callisto", "io", "europa", "saturn", "enceladus", "titan", "uranus", "neptune", "triton", "pluto", "charon", "earth"]:
+		if not check(Db.table("codex").has(id) and g.set_course(id), "%s is a destination" % id):
+			continue
+		g.drive()
+		var t := _fly(g, 120.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+		var b := g.world.sol.get_body(id)
+		var to := g.world.body_offset(b, g.ship.position)
+		var d := D3.length(to)
+		check(g.world.ref.id == id and t < 100.0, "%s: arrives (%.0f s, at %s)" % [id, t, g.world.ref.id])
+		if Db.site(id).is_empty():
+			var off := rad_to_deg(g.ship.forward().angle_to(Vector3(to[0] / d, to[1] / d, to[2] / d)))
+			check(d > b.radius * 2.0 and d < b.radius * 6.0 and off < 12.0 and g.ship.speed < 1.0, "%s: stops in front of it (%.1f radii, %.0f deg off)" % [id, d / b.radius, off])
+		else:
+			g.world.ensure_loaded_blocking()
+			_fly(g, 0.2, func() -> bool: return false)
+			check(g.site != null and g.ship.position.distance_to(g.site.point("pad")) < 2500.0, "%s: arrives above the site" % id)
+	g.queue_free()
+	await process_frame
+
+func _fly(g: Game, limit: float, done: Callable) -> float:
+	var t := 0.0
+	while t < limit and not done.call():
+		g.world._loaded(g.world._loading)        # no frames pass in here, so nothing else would
+		g.step(1.0 / 30.0)
+		t += 1.0 / 30.0
+	return t
 
 # ---------------------------------------------------------------- screens
 

@@ -20,6 +20,8 @@ Where a source was only a blog or a forum post, it says so. Where I found nothin
 | The driver of the newest Snapdragon chips (Adreno 830 and 840, in the Galaxy S25 and S26) now and then reads one picture with the filter and wrap settings of another one. In another Godot game blocks of sunlit ground flickered into shadow. ([measured on such a phone][adr1], [and the rest of it][adr2]; [a similar report][adr3]) | There is nothing to mix up: all textures are read with the same settings, and a test keeps it that way. Godot reads shadow maps with settings of their own, so the build adds a second way to read them, and the game uses it on those chips only. In my test pictures of all seven landing sites both ways give the same shadows, pixel for pixel. Mipmaps and slopes are worked out before the first branch of a shader, because the language promises nothing for them inside one. **A precaution:** I had no such phone to try it on. | `tools/patch_engine.py`, `src/core/quality.gd`, `look_around()` in `shaders/lib/terrain.gdshaderinc` |
 | Games that ignore heat get throttled by the phone. Android can say how close it is. Lower the load early and gently, and let people turn that off. ([ADPF][adpf]; [best practices][adpfbp]) | A governor watches frame time and Android's thermal headroom. Render resolution gives way first, in small steps, then the quality level. Picking a level in the settings switches the automatic part off. | `src/core/quality.gd` |
 | No source, only a worry: drivers differ, and I could not try a real one. The graphics level is remembered, so a driver that dies of it would kill the game at every start, and nobody could get to the settings. | The game writes down what it is about to try and crosses it out after twelve good seconds, or when the player leaves in the usual way. After two failed starts in a row, or one right after a new choice in the settings, it goes one level down by itself and says so on the title screen. | `src/core/quality.gd` |
+| Outside the US, China and Japan the Galaxy S26 and S26+ have Samsung's own chip with Xclipse graphics. ([SammyFans][s26]) I looked for reports of trouble between it and Godot and found none. | Nothing special, and nothing I could try. It starts on High, like the Snapdragon phones. | `src/core/quality.gd` |
+| Without Vulkan Godot turns to OpenGL. That promises 16 pictures per shader, and the ground uses about 20. | The game says so and closes, instead of showing a world without a ground. | `src/main.gd` |
 | New apps for Android 15 and later must support 16 KB memory pages. ([Godot 4.5][g45]; [Android export][gexp]) | The build script checks the alignment. | `tools/build_apk.sh` |
 
 Two costs I took on purpose: glow and resolution scaling each stop the last pass from being merged with the main one.
@@ -157,7 +159,7 @@ Rendering: [Godot renderers][grend] · [Godot rendering architecture][arch] · [
 [Godot shader pipelines][pipe] · [Godot 4.5][g45] · [Godot 4.6][g46] · [Godot 4.7][g47] · [Godot on Vulkan, Android Developers][gvk] ·
 [Godot Android export][gexp] · [Arm: mobile best practices, Vulkanised 2025][arm25] · [Arm: load and store][armls] ·
 [Vulkan guide: tile-based rendering][tbr] · [Qualcomm: tiling][qcom] · [Flicker on Adreno 840, measured][adr1] · [second part][adr2] ·
-[Flicker on Adreno 830][adr3] · [ADPF][adpf] · [ADPF best practices][adpfbp]
+[Flicker on Adreno 830][adr3] · [Chips of the Galaxy S26, SammyFans][s26] · [ADPF][adpf] · [ADPF best practices][adpfbp]
 
 Planets and sky: [Geometry clipmaps, GPU Gems 2][gems] · [Spherical clipmaps][sclip] · [Biplanar mapping][iq] ·
 [Triplanar mapping][tri] · [Hillaire 2020][hill] · [slides][hills] · [pl-sky][plsky] · [Plumes on Io, USGS][plume]
@@ -184,6 +186,7 @@ Where the maps, scans and fonts come from is in [assets/LICENSES.md](../assets/L
 [adr1]: https://github.com/randomboygh/cloeverden/pull/1761
 [adr2]: https://github.com/randomboygh/cloeverden/pull/1766
 [adr3]: https://github.com/ORQWA/ORQWA/pull/771
+[s26]: https://www.sammyfans.com/2026/02/25/galaxy-s26-series-how-samsung-chooses-snapdragon-or-exynos/
 [qcom]: https://developer.qualcomm.com/sites/default/files/docs/adreno-gpu/snapdragon-game-toolkit/gdg/gpu/best_practices_tiling.html
 [adpf]: https://developer.android.com/games/optimize/adpf
 [adpfbp]: https://developer.android.com/games/optimize/adpf/best-practices-adpf

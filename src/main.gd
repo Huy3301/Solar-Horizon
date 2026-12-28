@@ -15,6 +15,9 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	get_tree().auto_accept_quit = true
 	_build_cover()
+	if RenderingServer.get_rendering_device() == null and DisplayServer.get_name() != "headless":
+		_no_vulkan()
+		return
 	Quality.begin()
 	Quality.apply_view(get_viewport())
 
@@ -38,6 +41,24 @@ func _build_cover() -> void:
 	_bar.position = Vector2(-130, 40)
 	_bar.size = Vector2(0, 3)
 	_cover.add_child(_bar)
+
+## Without Vulkan Godot turns to OpenGL, and that cannot draw the ground of these worlds. Better to say so than to show a mess.
+func _no_vulkan() -> void:
+	set_process(false)
+	_bar.visible = false
+	var v := Look.column(26)
+	v.theme = Look.theme()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.offset_top = 230.0
+	_cover.add_child(v)
+	var t := Look.label("This phone has no Vulkan graphics driver, and the game cannot draw its worlds without one.\nA system update may bring it.", "text_m", 20, Look.DIM)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var b := Look.button("CLOSE", "", true)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(get_tree().quit)
+	v.add_child(b)
 
 func _process(delta: float) -> void:
 	if _boot < STEPS:
@@ -136,7 +157,9 @@ func _swapping(dt: float) -> void:
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
-			if hud and not hud.back():
+			if not is_processing():                  # see _no_vulkan()
+				get_tree().quit()
+			elif hud and not hud.back():
 				Quality.survived()
 				get_tree().quit()
 		NOTIFICATION_WM_CLOSE_REQUEST:

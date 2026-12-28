@@ -21,7 +21,8 @@ All pictures are from the running game, with the screen a player sees.
 
 ## Play it
 
-You need an Android phone with a 64-bit processor, Vulkan, and about 400 MB of free space.
+You need an Android phone with a 64-bit processor, Vulkan, and about 400 MB of free space. Without Vulkan the game says so
+and closes.
 
 1. Get `SolarHorizon.apk`. Every run of the [CI workflow](.github/workflows/ci.yml) keeps one under *Artifacts*, or
    [build it yourself](docs/BUILD.md).

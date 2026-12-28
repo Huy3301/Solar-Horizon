@@ -30,7 +30,7 @@ void vertex() {
 	v_ins = ins;
 	v_tr = tr;
 	v_h = COLOR.a / 0.6;
-	v_lit = sun_left(o);
+	v_lit = sun_left(wp);
 	v_tone = COLOR.r * mix(0.8, 1.15, INSTANCE_CUSTOM.y);
 }
 

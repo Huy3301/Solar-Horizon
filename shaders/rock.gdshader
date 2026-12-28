@@ -26,7 +26,7 @@ void vertex() {
 	v_ins = ins;
 	v_tr = tr;
 	v_tone = mix(0.72, 1.2, INSTANCE_CUSTOM.y);
-	v_lit = sun_left(o);
+	v_lit = sun_left(wp);
 }
 
 void fragment() {

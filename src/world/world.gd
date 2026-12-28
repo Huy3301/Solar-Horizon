@@ -18,23 +18,58 @@ const SLIP_END := 0.9
 const GLARE := 0.35                        ## exposure left when looking straight into a low sun
 
 const DIM := 6.0                           ## a second: how fast light follows when something moves into its way
+const PENUMBRA := 0.025                    ## see shaders/lib/relief.gdshaderinc
 
-## How much sunlight reaches something that moves: looked up eight times a second and eased in between.
+## How much sunlight the hills leave for something that moves. Looks for them like relief_shade() does for the ground, but
+## it is a long way towards the sun, so every frame goes a part of it, and the light eases towards what came out.
 class Spot:
 	var light := 1.0
 	var _goal := 1.0
-	var _wait := 0.0
 	var _fresh := true
+	var _from := Vector3.ZERO              # where the search under way has begun,
+	var _way := 0.0                        # how far from there it is,
+	var _end := 0.0                        # and where it ends. 0: there is none
+	var _grow := 0.0
+	var _full := 0.0                       # so much higher there is all of the sun,
+	var _none := 0.0                       # and up to here nothing of it
+	var _move := -1
 
 	func tick(w: World, p: Vector3, dt: float) -> float:
 		var at_once := _fresh or dt <= 0.0
 		_fresh = false
-		_wait -= dt
-		if _wait <= 0.0 or at_once:
-			_wait = 0.12
-			_goal = w.hill_light(p)
+		if at_once or _end <= 0.0 or _move != w.moves:
+			_begin(w, p)
+		_search(w, 1000 if at_once else ceili(dt * 300.0))
 		light = _goal if at_once else lerpf(light, _goal, 1.0 - exp(-dt * DIM))
 		return light
+
+	func _begin(w: World, p: Vector3) -> void:
+		var mu := w.sun_dir.dot(w.up_at(p))
+		var h := w.altitude(p)
+		_from = p
+		_move = w.moves
+		_way = 12.0
+		_end = 0.0
+		if w.field == null or mu < -0.12 or h > 3000.0:
+			_goal = 1.0
+			return
+		_end = clampf((w.field.top - h) / maxf(mu, 0.1), _way * 1.5, 9000.0)
+		_grow = maxf(pow(_end / _way, 1.0 / 48.0) - 1.0, 0.15)
+		_full = -5000.0
+		_none = -5001.0
+
+	func _search(w: World, most: int) -> void:
+		for i in most:
+			if _end <= 0.0:
+				return
+			var q := _from + w.sun_dir * _way
+			var below := w.altitude(q) - w.ground_height(q)
+			_full = maxf(_full, 0.5 * PENUMBRA * _way - below)
+			_none = maxf(_none, -0.5 * PENUMBRA * _way - below)
+			if _way >= _end or _none >= 0.0:
+				_goal = clampf(_none / (_none - _full), 0.0, 1.0)
+				_end = 0.0
+			_way = minf(_way + maxf(_way * _grow, below * 0.6), _end)
 
 	## It is somewhere else now.
 	func cut() -> void:
@@ -44,13 +79,14 @@ class Spot:
 	func join(o: Spot) -> void:
 		light = o.light
 		_goal = o._goal
-		_wait = 0.0
+		_end = 0.0
 		_fresh = false
 
 var sol := SolarSystem.new()
 var ref: SolarSystem.Body
 var frame := PackedFloat64Array([1, 0, 0, 0, 1, 0, 0, 0, 1])   ## render axes in body coordinates
 var origin_alt := 0.0                      ## altitude of the render origin
+var moves := 0                             ## how often render space has moved
 var field: HeightField
 var air: Air
 var terrain_visible := false
@@ -107,6 +143,7 @@ func _ready() -> void:
 	sunmap = SunMap.new()
 	add_child(sunmap)
 	rebased.connect(func(_xf: Transform3D) -> void:
+		moves += 1
 		cumulus.rebase()
 		sunmap.rebase())
 	sun_light = DirectionalLight3D.new()
@@ -509,7 +546,7 @@ func _bind_field() -> void:
 		add_child(clip)
 		clip.setup(int(quality.get("terrain_quads", 96)))
 	clip.set_body(mat, ref.radius, field.bounds())
-	sunmap.setup(field, int(quality.get("terrain_shadow_steps", 6)))
+	sunmap.setup(field, int(quality.get("shade_pixels", 64)))
 	sky.set_detail(ref.id, true)
 
 func rebuild_terrain() -> void:
@@ -522,7 +559,7 @@ func rebuild_terrain() -> void:
 func refresh_flats() -> void:
 	if field and terrain_mat:
 		field.apply_flats(terrain_mat)
-		field.apply_flats(sunmap.mat)
+		sunmap.apply_flats(field)
 
 # ---------------------------------------------------------------- per frame
 
@@ -677,23 +714,9 @@ func dust_color() -> Vector3:
 	var c := ground_color()
 	return Vector3(pow(c.x, 0.7), pow(c.y, 0.7), pow(c.z, 0.7)) * 0.9
 
-## What hills and mountains leave of the sunlight at a place: 0..1. Walks from there towards the sun in widening steps and
-## looks whether the land rises above the ray, just like relief_light() in shaders/lib/relief.gdshaderinc.
+## What hills and mountains leave of the sunlight at a place: 0..1.
 func hill_light(p: Vector3) -> float:
-	var mu := sun_dir.dot(up_at(p))
-	if field == null or mu > 0.90 or mu < -0.12 or altitude(p) > 3000.0:
-		return 1.0
-	var lit := 1.0
-	var t := 12.0
-	var steps := int(quality.get("terrain_shadow_steps", 6))
-	var grow := pow(9000.0 / t, 1.0 / steps)
-	for i in steps:
-		var q := p + sun_dir * t
-		lit = minf(lit, 0.5 + (altitude(q) - ground_height(q)) / (t * 0.045))
-		if lit <= 0.0:
-			break
-		t *= grow
-	return lerpf(clampf(lit, 0.0, 1.0), 1.0, smoothstep(0.80, 0.90, mu))
+	return Spot.new().tick(self, p, 0.0)
 
 ## Less than 1 when another world stands before the sun.
 func _eclipse() -> float:

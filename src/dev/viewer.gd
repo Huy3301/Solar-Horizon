@@ -33,7 +33,7 @@ func _ready() -> void:
 		var t0 := Time.get_ticks_msec()
 		await shoot(s, out)
 		print("SHOT %s  %.1fs" % [s["name"], (Time.get_ticks_msec() - t0) / 1000.0])
-	get_tree().quit()
+	Warmup.quit(get_tree())
 
 func shoot(s: Dictionary, out: String) -> void:
 	var b := world.sol.get_body(s["body"])

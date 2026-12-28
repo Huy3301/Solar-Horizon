@@ -6,6 +6,7 @@
 
 #include "res://shaders/lib/height.gdshaderinc"
 #include "res://shaders/lib/relief.gdshaderinc"
+#include "res://shaders/lib/sunmap.gdshaderinc"
 #include "res://shaders/lib/atmo.gdshaderinc"
 #include "res://shaders/lib/scan.gdshaderinc"
 
@@ -53,6 +54,7 @@ varying vec3 v_sun;
 varying vec3 v_sky;
 varying vec4 v_misc;     // height, ruggedness, camera distance, flat-site weight
 varying vec2 v_plane;
+varying vec2 v_over;     // metres above the shade of the hills: x: above its whole edge, y: above where that begins
 varying float v_gloss;   // set in fragment(): light() cannot see SPECULAR
 
 const float SLOPE_MAX = 1.6;
@@ -63,6 +65,21 @@ vec3 sphere_pos(vec2 q, float h) {
 	float l1 = -a / (s + 1.0 + a);           // 1/sqrt(1+a) - 1 without cancellation
 	float l = 1.0 + l1;
 	return vec3((body_radius + h) * l * q.x, body_radius * l1 + h * l - anchor_alt, (body_radius + h) * l * q.y);
+}
+
+// How high the shade of the hills reaches, see relief_shade(). It stands in the small pictures around the camera. Only for
+// what is closer than their pixels every vertex looks itself, and where the pictures end also for what is farther.
+vec2 shade_height(vec3 d, float h, float s, vec2 pl) {
+	vec3 sun = anchor * sh_sun_dir;
+	float from = max(s * 2.5, 12.0);
+	float gap = SUNMAP_NEAR * 2.0 / max(sh_sunmap_at.z, 32.0);                       // between the pixels of the finest one,
+	float to = max(gap * 4.0 * clamp(sunmap_far(pl) / 0.65, 1.0, 64.0), from);       // and of the coarsest that counts here
+	vec4 m = sunmap(pl);
+	m.xy += anchor_alt;
+	if (m.w < 1.0) {
+		m.xy = mix(relief_shade(d, h, s, sun, to, 9000.0, shadow_steps), m.xy, m.w);
+	}
+	return max(relief_shade(d, h, s, sun, from, to, shadow_steps / 2 + 1), m.xy);
 }
 
 void vertex() {
@@ -104,7 +121,8 @@ void vertex() {
 		v_sun = smoothstep(-0.01, 0.01, mus) * sh_sun_e;
 		v_sky = glow_light;
 	}
-	v_sun *= sun_share * relief_light(d, hv, s, anchor * sh_sun_dir, shadow_steps);      // long shadows of mountains
+	v_sun *= sun_share;
+	v_over = hv - shade_height(d, hv, s, pl);
 	v_sky += sh_sun_e * (bounce * smoothstep(-0.05, 0.25, mus));
 	vec3 ins, trn;
 	atm_aerial(CAMERA_POSITION_WORLD, wp, haze_steps, ins, trn);
@@ -274,14 +292,20 @@ void shade_ground(vec3 d, vec3 macro, float land_detail, Around near,
 	nw = n;
 }
 
+// What the hills leave of the sun at this pixel.
+float hill_light() {
+	return clamp(v_over.y / max(v_over.y - v_over.x, 0.01), 0.0, 1.0);
+}
+
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
+		vec3 sun = v_sun * hill_light();
 		float ndl = clamp((dot(NORMAL, LIGHT) + 0.04) / 1.04, 0.0, 1.0);
 		float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 		float ls = 2.0 * ndl / max(ndl + ndv, 0.05);
 		float opp = 1.0 + 0.45 * exp(-(1.0 - clamp(dot(LIGHT, VIEW), 0.0, 1.0)) * 14.0);
 		float dif = mix(ndl, ls * 0.62 * opp * smoothstep(0.0, 0.08, ndl), lunar);
-		DIFFUSE_LIGHT += v_sun * dif * ATTENUATION / A_PI;
+		DIFFUSE_LIGHT += sun * dif * ATTENUATION / A_PI;
 #ifdef HAS_SPECULAR
 		if (v_gloss > 0.004) {
 		vec3 hv = normalize(LIGHT + VIEW);
@@ -292,7 +316,7 @@ void light() {
 		float vdh = clamp(dot(VIEW, hv), 0.0, 1.0);
 		float fr = v_gloss * 2.0 * (0.04 + 0.96 * pow(1.0 - vdh, 5.0));
 		float vis = 0.5 / max(mix(2.0 * ndl * ndv, ndl + ndv, sqrt(a2)), 0.02);
-		SPECULAR_LIGHT += v_trans * v_sun * min(a2 / (A_PI * dn * dn), 60.0) * vis * fr * ndl * ATTENUATION;
+		SPECULAR_LIGHT += v_trans * sun * min(a2 / (A_PI * dn * dn), 60.0) * vis * fr * ndl * ATTENUATION;
 		}
 #endif
 	} else {

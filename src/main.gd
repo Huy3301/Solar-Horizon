@@ -9,11 +9,12 @@ var _boot := 0
 const STEPS := 9.0
 var _swap := ""
 var _swap_t := 0.0
+var _leaving := false
 
 func _ready() -> void:
 	Settings.load_all()
 	get_tree().quit_on_go_back = false
-	get_tree().auto_accept_quit = true
+	get_tree().auto_accept_quit = false
 	_build_cover()
 	if RenderingServer.get_rendering_device() == null and DisplayServer.get_name() != "headless":
 		_no_vulkan()
@@ -159,11 +160,10 @@ func _notification(what: int) -> void:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			if not is_processing():                  # see _no_vulkan()
 				get_tree().quit()
-			elif hud and not hud.back():
-				Quality.survived()
-				get_tree().quit()
+			elif hud and not _leaving and not hud.back():
+				_leave()
 		NOTIFICATION_WM_CLOSE_REQUEST:
-			Quality.survived()
+			_leave()
 		NOTIFICATION_APPLICATION_PAUSED:
 			if game and game.playing:
 				game.save_now()
@@ -174,6 +174,20 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_FOCUS_OUT:
 			if hud and OS.has_feature("mobile"):
 				hud.touch.release_all()
+
+func _leave() -> void:
+	if _leaving:
+		return
+	_leaving = true
+	Quality.survived()
+	set_process(false)
+	Sfx.stop()
+	_bar.visible = false
+	_cover.modulate.a = 1.0
+	_cover.visible = true
+	for i in 2:
+		await get_tree().process_frame
+	Warmup.quit(get_tree())
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_ESCAPE and hud and (hud.tablet.visible or hud.title.visible):

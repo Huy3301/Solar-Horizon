@@ -35,7 +35,7 @@
     "run": {"start": [120, -420], "dir": 25, "n": 10, "alt": 45, "gap": 280, "turn": 22}
   },
   "mars": {
-    "name": "Jezero Crater", "lon": 77.45, "lat": 18.44, "hour": -40, "codex": "jezero",
+    "name": "Jezero Crater", "lon": 77.45, "lat": 18.44, "hour": -30, "codex": "jezero",
     "pad": [60, 60], "heading": 310,
     "flats": [[0, 0, 12, 40], [60, 60, 20, 48], [-220, 130, 24, 64]],
     "props": [

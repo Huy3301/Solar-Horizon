@@ -460,28 +460,32 @@ func _tour() -> void:
 		check("%s is there to stand on" % id, game.world.ref.id == id and game.site != null and absf(gap) < 2.5, "%.2f m, %.1f s" % [gap, (Time.get_ticks_msec() - t0) / 1000.0])
 		if shots:
 			var off := await _shade_off()
-			check("hills throw their shade where they should", off < 0.1, "%.1f %% of the places near by are wrong" % (off * 100.0))
+			check("hills throw their shade where they should", off < 0.04, "%.1f %% of the places near by are wrong" % (off * 100.0))
 		await shot("tour_" + id)
 
-## The graphics chip draws where hills leave the sun, and the processor works the same out for the astronaut. How often
-## one of them says sun and the other one shade.
+## The graphics chip works out how high the shade of the hills reaches, and the processor does the same for the astronaut.
+## How often one of them says sun and the other one shade, for places all over the two finest pictures.
 func _shade_off() -> float:
 	var w := game.world
+	var m := w.sunmap
 	w.cut()
 	await frame(2)
 	await RenderingServer.frame_post_draw
-	var im := w.sunmap.get_texture().get_image()
-	im.convert(Image.FORMAT_RGB8)
+	var im := m.get_texture().get_image()
+	var side := m.size.y
 	var wrong := 0
 	for i in 400:
-		var p := Vector2.from_angle(i * 2.4) * 150.0 * sqrt((i + 0.5) / 400.0)
-		var q := p * (1.0 + SunMap.STRETCH / 1400.0) / (Vector2.ONE * SunMap.STRETCH + p.abs())
-		var px := Vector2i((q * 0.494 + Vector2(0.5, 0.5)) * im.get_width())
-		var here := w.surface_point(Vector3(w.sunmap._at.x + p.x, 0.0, w.sunmap._at.y + p.y))
-		wrong += int(absf(im.get_pixelv(px).r - w.hill_light(here) * w.cumulus.shade) > 0.6)
+		var level := i % 2
+		var px := Vector2i(i * 7 % side, i * 29 % side)
+		var q := m.middles[level] + (Vector2(px) + Vector2.ONE * 0.5 * (1.0 - side)) * 2.0 * SunMap.reach(level) / side
+		var here := w.surface_point(Vector3(q.x, w.ref.radius, q.y).normalized() * w.ref.radius - Vector3(0, w.ref.radius + w.origin_alt, 0))
+		var top := im.get_pixel(level * side + px.x, px.y)        # red: from there on all of the sun. Green: up to there nothing of it
+		var drawn := clampf((w.altitude(here) - w.origin_alt - top.g) / maxf(top.r - top.g, 0.01), 0.0, 1.0)
+		wrong += int(absf(drawn - w.hill_light(here)) > 0.6)
 	return wrong / 400.0
 
 func finish() -> void:
 	say("DONE  %d passed, %d failed" % [passed, fails])
 	if not OS.has_feature("mobile"):
-		get_tree().quit(1 if fails else 0)
+		set_process(false)
+		Warmup.quit(get_tree(), 1 if fails else 0)

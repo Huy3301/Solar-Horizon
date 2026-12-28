@@ -12,10 +12,11 @@ Where a source was only a blog or a forum post, it says so. Where I found nothin
 | What the source says | What the game does | Where |
 |---|---|---|
 | Phone GPUs draw in small tiles that live in fast on-chip memory. Writing them out and reading them back is what costs. Reading the screen or depth texture forces exactly that. ([Godot, rendering architecture][arch]; [Vulkan guide][tbr]; [Qualcomm][qcom]) | One shadow pass, one main pass, glow and tone mapping. No shader reads the screen or the depth buffer. Heat, warp and white-out are drawn as geometry. | `shaders/` |
-| Clearing at the start of a pass is free, extra passes and barriers are not. ([Arm, load and store][armls]; [Arm at Vulkanised 2025][arm25]) | No per-frame compute, no render-to-texture effects, UI drawn straight over the scene. | `src/ui/` |
-| Vertices are cheap up to a point; very small triangles are not, because hidden-surface removal gets weaker. ([Arm 2025][arm25]; [Godot, GPU optimisation][gpuopt]) | The ground mesh keeps triangles about the same size on screen at every distance. Expensive light, haze and mountain shadows are worked out per vertex, not per pixel. A full view is 200 to 370 thousand triangles and 200 to 530 draw calls. | `src/world/clipmap.gd` |
+| Clearing at the start of a pass is free, extra passes and barriers are not. ([Arm, load and store][armls]; [Arm at Vulkanised 2025][arm25]) | No per-frame compute and no effects that need the finished picture. The only thing drawn on the side is the shade of the hills, 320 × 64 pixels on High. UI goes straight over the scene. | `src/ui/`, `src/world/sun_map.gd` |
+| Vertices are cheap up to a point; very small triangles are not, because hidden-surface removal gets weaker. ([Arm 2025][arm25]; [Godot, GPU optimisation][gpuopt]) | The ground mesh keeps triangles about the same size on screen at every distance. Expensive light, haze and how high the shade of a mountain reaches are worked out per vertex, not per pixel. A full view is 200 to 370 thousand triangles and 200 to 530 draw calls. | `src/world/clipmap.gd` |
 | Transparent layers are the classic way to run out of fill rate. ([Godot, GPU optimisation][gpuopt]) | Plants are alpha-tested. Clouds near the ground are a few hundred small sprites with a cap per quality level, not a volume. | `src/world/cloud_field.gd` |
 | Shader compilation causes stutter. Since 4.4 the engine has ubershaders, and since 4.5 shaders can be compiled into the app. ([Godot, pipelines][pipe]; [Godot 4.5][g45]) | One small scene lists every shader. The export finds them there and compiles them into the app, and the build script fails if one is missing. The game shows the same scene once behind the loading screen, so the graphics driver has done its part before play starts. A test session that built 28 pipelines in mid-play now builds none. Setting the shadow filter throws every pipeline away, even when the value stays the same, so the game does it only when a new graphics level needs it, and never while you play. | `src/core/warmup.gd`, `tools/build_apk.sh` |
+| No source but the engine's own code: Godot 4.7 never comes to its end if it is told to quit while shaders are still being built. It asks its worker threads once whether they are done, and those that said "not yet" are not asked again. ([worker_thread_pool.cpp][pool]) | Whoever opened the game and left at once would have looked at a frozen picture. Now the game stops everything first and waits until the last shader is through. The test suite does just that: start the real game, press Back. | `Warmup.quit()`, `tests/leave.gd` |
 | No source, but measured here: reading files in the middle of play, and doing a lot of work in one frame out of ten, is felt as stutter even when the average is fine. | The 25 MB that the ground of a world is painted with come in on a thread of their own, together with its heights, while the world is still far away. Sounds, icons, models and plants are read while the title is showing. The search for the rocks and plants in reach goes on for a few rows per frame. On the build machine a step of the game takes 1 ms, and 999 of 1000 take less than 4. | `src/core/stock.gd`, `World.paints()`, `src/world/scatter.gd` |
 | The driver of the newest Snapdragon chips (Adreno 830 and 840, in the Galaxy S25 and S26) now and then reads one picture with the filter and wrap settings of another one. In another Godot game blocks of sunlit ground flickered into shadow. ([measured on such a phone][adr1], [and the rest of it][adr2]; [a similar report][adr3]) | There is nothing to mix up: all textures are read with the same settings, and a test keeps it that way. Godot reads shadow maps with settings of their own, so the build adds a second way to read them, and the game uses it on those chips only. In my test pictures of all seven landing sites both ways give the same shadows, pixel for pixel. Mipmaps and slopes are worked out before the first branch of a shader, because the language promises nothing for them inside one. **A precaution:** I had no such phone to try it on. | `tools/patch_engine.py`, `src/core/quality.gd`, `look_around()` in `shaders/lib/terrain.gdshaderinc` |
 | Games that ignore heat get throttled by the phone. Android can say how close it is. Lower the load early and gently, and let people turn that off. ([ADPF][adpf]; [best practices][adpfbp]) | A governor watches frame time and Android's thermal headroom. Render resolution gives way first, in small steps, then the quality level. Picking a level in the settings switches the automatic part off. | `src/core/quality.gd` |
@@ -78,12 +79,21 @@ otherwise the best part of a sunset burns out to white. On Mars it does so at an
 glow around the sun there. (`World.update_view`)
 
 **The shade of a mountain.** Shadow maps are for the ship and what stands around it. The shade of a crater wall is
-kilometres long. So every vertex of the ground walks over the height function towards the sun, in 3 to 8 widening
-steps, and looks whether the land rises above the ray. Thousands of rocks and plants cannot each do that. For them the
-graphics chip draws the same thing as a small picture, about a hundred pixels wide: what hills and clouds leave of the
-sun around the camera, fine in the middle and coarse towards the rim. Each looks up in it once, where it stands. Ship
-and astronaut have their own light, worked out by the processor. (`shaders/lib/relief.gdshaderinc`,
-`src/world/sun_map.gd`)
+kilometres long and reaches far beyond them. So the graphics chip draws a small picture of the land from above that
+says for every place *how high the shade reaches there*, instead of how light it is. Whoever knows its own height knows
+the rest: the rock at the foot of the wall is dark while the ridge is in the sun, and a tower catches the morning at its
+top first. That height changes smoothly from place to place even where the shade has a sharp edge, which is why coarse
+pixels still draw a clear line. The Witcher 3 stores its terrain shadows as such a height, too ([slides][witch]; I
+could only read an excerpt).
+
+There are five of these pictures, each showing four times as much as the one before, out to 24 km. Their pixels keep
+their places on the ground while the camera moves, so no edge crawls along with it. For each pixel the chip walks over
+the height function towards the sun, up to 9 km far, in steps that grow, and longer ones where the land lies far below
+the ray. Every twentieth of a second one of the five is drawn anew, because the sun moves. I compared this with a search
+in tiny steps for every single vertex: on Mars, the steepest place in the game, one pixel of the ground in 170 comes out
+different, on the other worlds not one in 500. Ship and astronaut make the same search on the processor, a few steps
+per frame, and the touch test compares the two on the phone. (`shaders/lib/relief.gdshaderinc`,
+`shaders/lib/sunmap.gdshaderinc`, `src/world/sun_map.gd`, `World.Spot`)
 
 **Clouds.** Volumetric clouds are out of reach for a phone that should not get hot. Instead each cumulus is grown on a
 computer, lit from six sides and saved as a sprite. The game mixes the six light maps by the direction of the sun, so
@@ -166,12 +176,12 @@ These are guides by platform and engine companies. I found no independent study 
 
 Rendering: [Godot renderers][grend] · [Godot rendering architecture][arch] · [Godot GPU optimisation][gpuopt] ·
 [Godot shader pipelines][pipe] · [Godot 4.5][g45] · [Godot 4.6][g46] · [Godot 4.7][g47] · [Godot on Vulkan, Android Developers][gvk] ·
-[Godot Android export][gexp] · [Arm: mobile best practices, Vulkanised 2025][arm25] · [Arm: load and store][armls] ·
+[Godot Android export][gexp] · [Godot's worker threads][pool] · [Arm: mobile best practices, Vulkanised 2025][arm25] · [Arm: load and store][armls] ·
 [Vulkan guide: tile-based rendering][tbr] · [Qualcomm: tiling][qcom] · [Flicker on Adreno 840, measured][adr1] · [second part][adr2] ·
 [Flicker on Adreno 830][adr3] · [Chips of the Galaxy S26, SammyFans][s26] · [ADPF][adpf] · [ADPF best practices][adpfbp]
 
 Planets and sky: [Geometry clipmaps, GPU Gems 2][gems] · [Spherical clipmaps][sclip] · [Biplanar mapping][iq] ·
-[Triplanar mapping][tri] · [Hillaire 2020][hill] · [slides][hills] · [pl-sky][plsky] · [Plumes on Io, USGS][plume]
+[Triplanar mapping][tri] · [Terrain of The Witcher 3, GDC 2014][witch] · [Hillaire 2020][hill] · [slides][hills] · [pl-sky][plsky] · [Plumes on Io, USGS][plume]
 
 Play: [Apple: game controls][applectl] · [Apple: onboarding][appleonb] · [Android: controller pitfalls][padpit] · [Android: claiming the edges][edges] ·
 [Virtual dual sticks][dual] · [Virtual joystick design][joy] · [Unity: first-time experience][unity] ·
@@ -189,6 +199,7 @@ Where the maps, scans and fonts come from is in [assets/LICENSES.md](../assets/L
 [g47]: https://godotengine.org/releases/4.7/
 [gvk]: https://developer.android.com/stories/games/godot-vulkan
 [gexp]: https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_android.html
+[pool]: https://raw.githubusercontent.com/godotengine/godot/4.7.2-stable/core/object/worker_thread_pool.cpp
 [arm25]: https://www.vulkan.org/user/pages/09.events/vulkanised-2025/T18-Pete-Harris-Arm-MobileBestPractices.pdf
 [armls]: https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/picking-the-most-efficient-load-store-operations
 [tbr]: https://docs.vulkan.org/guide/latest/tile_based_rendering_best_practices.html
@@ -203,6 +214,7 @@ Where the maps, scans and fonts come from is in [assets/LICENSES.md](../assets/L
 [sclip]: https://diglib.eg.org/items/7b198898-fef4-4d95-9e5b-2141938ad59b/full
 [iq]: https://iquilezles.org/articles/biplanar
 [tri]: https://catlikecoding.com/unity/tutorials/advanced-rendering/triplanar-mapping/
+[witch]: https://es.scribd.com/document/369764097/Gollent-Marcin-Landscape-Creation-And
 [hill]: https://diglib.eg.org/items/8a3e5350-18b3-46bd-9274-3add5af88c75/full
 [hills]: https://blog.selfshadow.com/publications/s2020-shading-course/hillaire/s2020_pbs_hillaire_slides.pdf
 [plsky]: https://github.com/hoffstadt/pl-sky

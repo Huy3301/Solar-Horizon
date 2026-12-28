@@ -14,10 +14,11 @@ void vertex() {
 	v_p = VERTEX;
 	VERTEX *= smoothstep(reach, reach * mix(0.65, 0.9, INSTANCE_CUSTOM.x), d);
 	vec3 ins, tr;
-	atm_aerial(CAMERA_POSITION_WORLD, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, 4, ins, tr);
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	atm_aerial(CAMERA_POSITION_WORLD, wp, 4, ins, tr);
 	v_ins = ins;
 	v_tr = tr;
-	v_lit = sun_left(MODEL_MATRIX[3].xyz);
+	v_lit = sun_left(wp);
 }
 void fragment() {
 	float a = atan(v_p.x, v_p.z);

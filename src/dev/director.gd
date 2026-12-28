@@ -40,7 +40,7 @@ func _ready() -> void:
 		var ms := Time.get_ticks_msec() - t0
 		if ms > 1500:
 			print("  (%s took %.1f s)" % [c["do"], ms / 1000.0])
-	get_tree().quit()
+	Warmup.quit(get_tree())
 
 func perform(c: Dictionary) -> void:
 	match str(c["do"]):

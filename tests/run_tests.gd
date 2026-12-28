@@ -5,11 +5,12 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "leave"]
 
 var passed := 0
 var failed := 0
 var group := ""
+var _other_game := -1
 
 func _initialize() -> void:
 	_main.call_deferred()
@@ -20,6 +21,8 @@ func _main() -> void:
 		if a.begins_with("only="):
 			only = a.substr(5)
 	GameState.use_folder(("tests_" + only).trim_suffix("_"))
+	if only in ["", "leave"]:             # has the whole time of the others to come to its end
+		_other_game = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--script", "res://tests/leave.gd"])
 	for g: String in GROUPS:
 		if only != "" and g != only:
 			continue
@@ -1008,7 +1011,7 @@ func test_light() -> void:
 			g.controls.clear()
 			g.step(1.0 / 30.0)
 	play.call(1.0)
-	check(w.sunmap.weight == 1.0 and w.sunmap.size.x >= 64, "on the ground there is a map of the shade")
+	check(w.sunmap.first == 0 and w.sunmap.size == Vector2i(Quality.opt("shade") * SunMap.LEVELS, Quality.opt("shade")), "on the ground there is a map of the shade")
 	var at_noon: float = w.sun_light.light_energy
 	check(w.sun_light.visible and at_noon > 0.5, "at Adelaide Base the sun shines")
 	# the pad on Mars lies at the foot of a cliff: in its shade in the morning, in the sun in the afternoon
@@ -1029,37 +1032,58 @@ func test_light() -> void:
 		near(w.sun_visible, 1.0 if lit else 0.0, 0.05, "sunlight at the camera, sun at %d degrees" % hour)
 		near(g.hero._lit, 1.0 if lit else 0.0, 0.05, "sunlight on the astronaut, sun at %d degrees" % hour)
 		check(w.sun_light.visible and w.sun_light.light_energy > 1.0, "the sun shines on the landscape, sun at %d degrees, the camera in the %s" % [hour, "sun" if lit else "shade"])
-	# in between the edge of the shade runs across the place
-	w.sol.set_local_time(mars, d["lon"], -42.0)
+	# whoever arrives gets out in the sun, and sees the edge of the shade close by
+	w.sol.set_local_time(mars, d["lon"], d["hour"])
 	g._enter("mars", d["lon"], d["lat"])
 	play.call(0.2)
 	var pad := g.site.point("pad")
 	var east := w.up_at(pad).cross(w.north_at(pad)) * -1.0
 	if east.dot(w.sun_dir) < 0.0:                       # the sun is in the east in the morning
 		east = -east
-	var dark := w.surface_point(pad + east * 100.0)
-	var bright := w.surface_point(pad - east * 100.0)
-	check(w.hill_light(dark) < 0.05 and w.hill_light(bright) > 0.95, "east of the pad there is shade, west of it sun")
+	var dark := w.surface_point(pad + east * 60.0)
+	var bright := w.surface_point(pad - east * 60.0)
+	check(w.hill_light(pad) > 0.95 and w.hill_light(bright) > 0.95 and w.hill_light(dark) < 0.05, "at the hour of the arrival the pad lies in the sun, and 60 m east of it there is shade")
+	check(w.hill_light(dark + w.up_at(dark) * 200.0) > 0.95, "but 200 m above that place the sun shines")
 	g.ship.position = dark + w.up_at(dark) * 2.0
 	g.hero.place(bright, east)
 	g.cam.snap()
 	for i in 40:
 		g._sunshine(1.0 / 30.0)
 	check(g.ship._lit < 0.05 and g.hero._lit > 0.95, "the ship is in the shade (%.2f) while the astronaut is in the sun (%.2f)" % [g.ship._lit, g.hero._lit])
-	# the map follows the camera, but not without need
+	# The search is spread over the frames, and must find the same as one that is done at once.
+	var spot := World.Spot.new()
+	spot.tick(w, bright, 0.0)
+	var frames := 0
+	while spot.light > 0.02 and frames < 200:
+		spot.tick(w, dark, 1.0 / 60.0)
+		frames += 1
+	check(spot.light <= 0.02 and frames > 10 and frames < 120, "what walks into the shade gets dark little by little, in %d frames" % frames)
+	# the pictures of the shade follow the camera, but not without need
+	var m := w.sunmap
 	var cam := g.cam.position
 	w.update_view(cam, 0.0)
-	var n := w.sunmap.drawn
-	w.update_view(cam, 1.0 / 60.0)
-	w.update_view(cam, 1.0 / 60.0)
-	check(w.sunmap.drawn == n, "a camera at rest does not have the map drawn again and again")
-	w.update_view(cam + east * 3.0, 1.0 / 60.0)
-	check(w.sunmap.drawn == n + 1, "three steps on it is drawn anew")
-	w.rebase(cam + east * 3.0)
+	var n := m.asked
+	var most := 0
+	for i in 60:
+		var was := m.asked
+		w.update_view(cam, 1.0 / 60.0)
+		most = maxi(most, m.asked - was)
+	check(most == 1 and m.asked - n <= 21, "a camera at rest has one picture drawn at a time, %d in a second" % (m.asked - n))
+	n = m.asked
+	w.update_view(cam + east * 3.2, 1.0 / 60.0)
+	check(m.asked > n, "three steps on the finest is drawn anew")
+	var gap := 2.0 * SunMap.reach(0) / m.size.y
+	check((m.middles[0] / gap).distance_to((m.middles[0] / gap).round()) < 0.001, "its pixels keep their places on the ground")
+	w.rebase(cam + east * 3.2)
+	n = m.asked
 	w.update_view(Vector3.ZERO, 1.0 / 60.0)
-	check(w.sunmap.drawn == n + 2, "and when the middle of the world has moved")
-	w.update_view(w.up_at(cam) * 4000.0, 1.0 / 60.0)
-	check(w.sunmap.weight == 0.0 and w.sunmap.drawn == n + 2, "high up nobody needs it")
+	check(m.asked >= n + SunMap.LEVELS, "all of them when the middle of the world has moved")
+	w.update_view(w.up_at(cam) * 1000.0, 1.0 / 60.0)
+	check(m.first == 2, "from 1000 m high nobody sees the two finest, the first in use is %d" % m.first)
+	w.update_view(w.up_at(cam) * 60000.0, 1.0 / 60.0)
+	n = m.asked
+	w.update_view(w.up_at(cam) * 60000.0, 1.0)
+	check(m.first == SunMap.LEVELS and m.asked == n, "and very high up nobody needs any")
 	# at night the lamp is out, and behind the edge of the night it still lights the day side in view
 	var earth := w.sol.get_body("earth")
 	g._on_reference("earth")
@@ -1394,3 +1418,15 @@ func _inspect(h: Node, view: Vector2, where: String) -> void:
 		elif l.get_line_count() > l.get_visible_line_count() and l.visible_characters < 0 and l.visible_ratio >= 1.0:
 			cut += " '%s'" % l.text.left(30)
 	check(cut == "", "%s: no text is cut off:%s" % [where, cut])
+
+# ---------------------------------------------------------------- the end
+
+## See Warmup.quit() and tests/leave.gd.
+func test_leave() -> void:
+	var until := Time.get_ticks_msec() + 60000
+	while OS.is_process_running(_other_game) and Time.get_ticks_msec() < until:
+		await create_timer(0.1).timeout
+	if check(not OS.is_process_running(_other_game), "whoever leaves while shaders are still being built is not kept waiting for ever"):
+		check(OS.get_process_exit_code(_other_game) == 0, "and the game comes to a proper end, code %d" % OS.get_process_exit_code(_other_game))
+	else:
+		OS.kill(_other_game)

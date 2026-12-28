@@ -60,7 +60,6 @@ void fragment() {
 	// shoreline: exact near the eye, satellite mask far away
 	float land = mix(smoothstep(-0.25, 0.25, h), smoothstep(0.35, 0.65, mt.a), smoothstep(2500.0, 9000.0, dist));
 	vec3 up = d * anchor;
-	vec3 sun = v_sun;
 	// cloud shadows
 	vec3 sdir = anchor * sh_sun_dir;
 	float mus = dot(d, sdir);

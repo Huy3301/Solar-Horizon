@@ -9,6 +9,7 @@ const FOLDERS := ["assets/audio", "assets/ui/icons", "assets/ui/fonts", "assets/
 static var kept: Array = []
 
 var _reader: Thread                    # one of its own, see World._load_async()
+var _enough := false                   # the player leaves before all of it is there
 
 static func wanted() -> PackedStringArray:
 	var out := PackedStringArray()
@@ -27,7 +28,11 @@ func _ready() -> void:
 	var todo := wanted()
 	_reader = Thread.new()
 	_reader.start(func() -> Array:
-		return Array(todo).map(func(p: String) -> Resource: return load(p)), Thread.PRIORITY_LOW)
+		var got := []
+		for p in todo:
+			if not _enough:
+				got.append(load(p))
+		return got, Thread.PRIORITY_LOW)
 
 func _process(_dt: float) -> void:
 	if not _reader.is_alive():
@@ -36,5 +41,6 @@ func _process(_dt: float) -> void:
 		queue_free()
 
 func _exit_tree() -> void:
+	_enough = true
 	if _reader:
 		_reader.wait_to_finish()

@@ -20,6 +20,25 @@ static func start(w: World) -> void:
 	s.world = w
 	w.get_parent().add_child(s)
 
+## The way to end the game. When Godot 4.7 quits it asks its worker threads once whether they are done. If shaders are
+## still waiting to be built at that moment, the threads with nothing to do go back to sleep, and it waits for them for
+## ever: whoever opens the game and leaves at once would be looking at a frozen picture. So everything is stopped first,
+## and then waits behind the last job in the queue, until nothing new has come in meanwhile.
+static func quit(tree: SceneTree, code := 0) -> void:
+	RenderingServer.render_loop_enabled = false
+	tree.paused = true
+	var before := -1
+	while true:
+		var last := WorkerThreadPool.add_task(Time.get_ticks_msec, false, "the last one")
+		while not WorkerThreadPool.is_task_completed(last):
+			OS.delay_msec(10)              # with nothing to draw it would race, and Godot counts on frames that take their time
+			await tree.process_frame
+		WorkerThreadPool.wait_for_task_completion(last)
+		if last == before + 1:
+			break
+		before = last
+	tree.quit(code)
+
 func _ready() -> void:
 	if _keep.is_empty():
 		for n: MeshInstance3D in $World.get_children():

@@ -159,6 +159,13 @@ static func step(body: String, k: float) -> void:
 static func quiet(on: bool) -> void:
 	hushed = on
 
+## The game ends.
+static func stop() -> void:
+	if me:
+		me.set_process(false)
+		for p: AudioStreamPlayer in me.get_children():
+			p.stop()
+
 ## Loops that follow the state of the game: engines, wind, breath, the world outside.
 static func ambience(g: Game, _dt: float) -> void:
 	if me == null:

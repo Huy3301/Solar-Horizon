@@ -27,6 +27,7 @@ var tile_min := PackedFloat64Array([0, 0, 0])
 var tile_max := PackedFloat64Array([0, 0, 0])
 var amp := PackedFloat64Array([1, 1, 1, 1])
 var sea := false
+var top := 0.0                         ## no land is higher, in metres
 ## Levelled building/landing sites: [x, y, z (direction * radius), inner, outer, height]
 var flats: Array[PackedFloat64Array] = []
 
@@ -61,6 +62,7 @@ static func load_body(b: SolarSystem.Body, with_textures := true) -> HeightField
 	for i in 4:
 		f.amp[i] = f.style["amp"][i]
 	f.sea = f.style["sea"]
+	f.top = f.bounds().y
 	return f
 
 func _load_tile(i: int, tile_name: String, with_textures: bool) -> void:
@@ -235,6 +237,7 @@ func apply_to(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("dem_tex", dem_texture)
 	m.set_shader_parameter("dem_info", Vector4(size, gutter, lo, step))
 	m.set_shader_parameter("body_radius", radius)
+	m.set_shader_parameter("relief_top", top)
 	var k := radius * PI * 0.25
 	m.set_shader_parameter("tile_k", Vector4(k / tile_size[0], k / tile_size[1], k / tile_size[2], 1.0 if sea else 0.0))
 	m.set_shader_parameter("tile_amp", Vector4(amp[0], amp[1], amp[2], amp[3]))

@@ -8,10 +8,10 @@ class_name Quality
 
 const LEVELS := ["low", "medium", "high", "ultra"]
 const SET := {
-	"low":    {"scale": 0.60, "msaa": 1, "shadow": 1024, "soft": 1, "quads": 64, "haze": 4, "tshadow": 3, "scatter": 0.35, "clouds": 1, "lod": 1.4},
-	"medium": {"scale": 0.72, "msaa": 1, "shadow": 2048, "soft": 2, "quads": 80, "haze": 5, "tshadow": 5, "scatter": 0.65, "clouds": 2, "lod": 1.0},
-	"high":   {"scale": 0.85, "msaa": 1, "shadow": 4096, "soft": 2, "quads": 96, "haze": 6, "tshadow": 6, "scatter": 1.0, "clouds": 3, "lod": 1.0},
-	"ultra":  {"scale": 1.00, "msaa": 2, "shadow": 4096, "soft": 3, "quads": 128, "haze": 8, "tshadow": 8, "scatter": 1.35, "clouds": 4, "lod": 0.8}}
+	"low":    {"scale": 0.60, "msaa": 1, "shadow": 1024, "soft": 1, "quads": 64, "haze": 4, "tshadow": 3, "shade": 48, "scatter": 0.35, "clouds": 1, "lod": 1.4},
+	"medium": {"scale": 0.72, "msaa": 1, "shadow": 2048, "soft": 2, "quads": 80, "haze": 5, "tshadow": 5, "shade": 64, "scatter": 0.65, "clouds": 2, "lod": 1.0},
+	"high":   {"scale": 0.85, "msaa": 1, "shadow": 4096, "soft": 2, "quads": 96, "haze": 6, "tshadow": 6, "shade": 64, "scatter": 1.0, "clouds": 3, "lod": 1.0},
+	"ultra":  {"scale": 1.00, "msaa": 2, "shadow": 4096, "soft": 3, "quads": 128, "haze": 8, "tshadow": 8, "shade": 96, "scatter": 1.35, "clouds": 4, "lod": 0.8}}
 
 static var level := "high"
 static var scale := 0.85               ## what the governor currently allows
@@ -113,6 +113,7 @@ static func _world_opts(w: World) -> void:
 	w.quality["terrain_quads"] = opt("quads")
 	w.quality["haze_steps"] = opt("haze")
 	w.quality["terrain_shadow_steps"] = opt("tshadow")
+	w.quality["shade_pixels"] = opt("shade")
 	w.quality["cloud_layers"] = opt("clouds")
 
 ## After a change in the settings screen, or, with in_play, when the governor steps down.

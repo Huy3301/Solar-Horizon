@@ -6,6 +6,8 @@ global uniform vec3 sh_amb_sky;        // sky irradiance * exposure
 global uniform vec3 sh_amb_ground;     // light leaving the ground * exposure
 global uniform float sh_ground_k;      // 1 on the surface, fading to 0 in deep space
 global uniform vec3 sh_up;
+global uniform vec3 sh_shine;          // light of the brightest world in the sky and of the stars * exposure
+global uniform vec3 sh_shine_dir;
 
 // A pipe or a bevel narrower than a few pixels shows its highlight on one pixel and not on the next, and that sparkles
 // with every step. Where the surface turns this fast it is seen by its mean direction: towards the eye.
@@ -17,7 +19,7 @@ vec3 calm_normal(vec3 n, vec3 v) {
 
 vec3 env_diffuse(vec3 n) {
 	float k = dot(n, sh_up) * 0.5 + 0.5;
-	return mix(sh_amb_ground * sh_ground_k, sh_amb_sky, k);
+	return mix(sh_amb_ground * sh_ground_k, sh_amb_sky, k) + sh_shine * clamp(dot(n, sh_shine_dir) * 0.7 + 0.3, 0.0, 1.0);
 }
 
 vec3 env_specular(vec3 r, float rough) {

@@ -61,6 +61,7 @@ void vertex() {
 
 void fragment() {
 	float c = dot(normalize(v_rd), sh_sun_dir);
-	ALBEDO = (v_r * phase_r(c) + v_m * phase_m(c, sh_atm_g) + v_ms) * sh_sun_e;
-	ALPHA = clamp(1.0 - v_t, 0.0, 1.0);
+	float k = exp(-3000.0 * sh_mist.w);                        // nothing of the sky is left inside a cloud
+	ALBEDO = (v_r * phase_r(c) + v_m * phase_m(c, sh_atm_g) + v_ms) * sh_sun_e * k + sh_mist.rgb * (1.0 - k);
+	ALPHA = clamp(1.0 - v_t * k, 0.0, 1.0);
 }

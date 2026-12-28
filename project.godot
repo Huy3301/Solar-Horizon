@@ -133,6 +133,18 @@ sh_time={
 "type": "float",
 "value": 0.0
 }
+sh_mist={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+sh_shine={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+sh_shine_dir={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
 sh_amb_sky={
 "type": "vec3",
 "value": Vector3(0.2, 0.3, 0.5)

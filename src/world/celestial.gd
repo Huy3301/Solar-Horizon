@@ -12,6 +12,7 @@ class Globe:
 	var mat: ShaderMaterial
 	var ring: MeshInstance3D
 	var ring_mat: ShaderMaterial
+	var veil := 0.0                       # closed clouds make it that much bigger
 	var dist := 1.0
 	var ang := 0.0
 	var dir := Vector3.UP
@@ -153,6 +154,7 @@ static func apply_grade(mat: ShaderMaterial, id: String) -> void:
 func _make_globe(b: SolarSystem.Body) -> void:
 	var g := Globe.new()
 	g.body = b
+	g.veil = World.VEIL.get(b.id, 0.0)
 	g.mat = _mat("res://shaders/globe.gdshader", -90)
 	apply_grade(g.mat, b.id)
 	g.mat.set_shader_parameter("tex_albedo", _tex(b.id, ["albedo_lo.webp", "albedo_lo.jpg", "albedo.jpg"]))
@@ -162,7 +164,6 @@ func _make_globe(b: SolarSystem.Body) -> void:
 			g.mat.set_shader_parameter("tex_normal", nt)
 			g.mat.set_shader_parameter("has_normal", 1.0)
 	g.mat.set_shader_parameter("gas", 1.0 if b.gas or b.id == "venus" else 0.0)
-	g.mat.set_shader_parameter("oblate", Vector3(1.0, 1.0 - b.oblate, 1.0))
 	g.mat.set_shader_parameter("lunar", 0.0 if b.gas or b.id in ["earth", "venus", "titan"] else 0.8)
 	if RIM.has(b.id):
 		var c: Color = RIM[b.id][0]
@@ -181,7 +182,6 @@ func _make_globe(b: SolarSystem.Body) -> void:
 		g.ring_mat = _mat("res://shaders/ring.gdshader", -58)
 		g.ring_mat.set_shader_parameter("ring", Vector4(b.ring.x / b.radius, b.ring.y / b.radius, 1.0, 0.0))
 		g.ring_mat.set_shader_parameter("ring_tex", rt)
-		g.ring_mat.set_shader_parameter("oblate", Vector3(1.0, 1.0 - b.oblate, 1.0))
 		g.ring = _add(_ring_mesh(b.ring.x / b.radius, b.ring.y / b.radius), g.ring_mat)
 	globes[b.id] = g
 
@@ -238,12 +238,13 @@ func update(world: World, cam: Vector3, exposure: float) -> void:
 		var rel := world.body_offset(g.body, cam)
 		g.dist = D3.length(rel)
 		g.dir = Vector3(rel[0] / g.dist, rel[1] / g.dist, rel[2] / g.dist)
-		g.ang = g.body.radius / g.dist
-		var show := g.ang > 0.0006 and not (world.terrain_visible and g.body == world.ref) and g.dist > g.body.radius * 1.002
-		g.node.visible = show
+		var size := g.body.radius + g.veil
+		g.ang = size / g.dist
+		var seen := g.ang > 0.0006
+		g.node.visible = seen and not (world.terrain_visible and g.body == world.ref) and g.dist > size * (1.0001 if g.veil > 0.0 else 1.002)
 		if g.ring:
-			g.ring.visible = show
-		if show:
+			g.ring.visible = seen                # it is still up there when the globe has become ground
+		if g.node.visible or (g.ring and seen):
 			list.append(g)
 	list.sort_custom(func(a: Globe, b: Globe) -> bool: return a.dist > b.dist)
 	for i in list.size():
@@ -258,6 +259,9 @@ func update(world: World, cam: Vector3, exposure: float) -> void:
 		g.mat.set_shader_parameter("body_basis", basis)
 		g.mat.set_shader_parameter("center_dir", g.dir)
 		g.mat.set_shader_parameter("ang", g.ang)
+		# the giants are wider than they are high. Their cloud tops, close up, are a ball like any ground: it becomes one on the way
+		var oblate := Vector3(1.0, 1.0 - g.body.oblate * smoothstep(2.4, 8.0, 1.0 / g.ang), 1.0)
+		g.mat.set_shader_parameter("oblate", oblate)
 		g.mat.set_shader_parameter("to_sun", to_sun)
 		g.mat.set_shader_parameter("sun_e", Vector3(e, e, e))
 		g.mat.set_shader_parameter("haze_front", 2.0 if g.body == world.ref and world.air != null else 0.0)
@@ -265,6 +269,7 @@ func update(world: World, cam: Vector3, exposure: float) -> void:
 			g.mat.set_shader_parameter("night_gain", 0.55 * minf(exposure, 2.0))
 		if g.ring:
 			g.ring_mat.set_shader_parameter("body_basis", basis)
+			g.ring_mat.set_shader_parameter("oblate", oblate)
 			g.ring_mat.set_shader_parameter("center_dir", g.dir)
 			g.ring_mat.set_shader_parameter("ang", g.ang)
 			g.ring_mat.set_shader_parameter("to_sun", to_sun)

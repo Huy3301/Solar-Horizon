@@ -602,6 +602,64 @@ def t_icecrack():
     return H, -0.22 * np.exp(-(E / 0.004) ** 2) + pfbm(n, 8, 5, 157) * 0.06, size
 
 
+# ------------------------------------------------------------------ clouds
+def bubbles(n, count, seed, stretch=1.0, spread=(0.55, 1.35), near=7, power=0.5):
+    """The top of a heap of balls of different size, like a cauliflower. 1 = as high as they are apart. stretch draws it out along x,
+    a power of 1 makes hills with a foot out of the balls."""
+    from scipy.spatial import cKDTree
+    g = rng(seed)
+    pts = g.random((count, 2)) * [1 / stretch, 1.0]
+    gap = 1 / np.sqrt(count * stretch)
+    r = gap * (spread[0] + (spread[1] - spread[0]) * g.random(count) ** 1.6)
+    t = np.concatenate([pts + [i / stretch, j] for i in (-1, 0, 1) for j in (-1, 0, 1)])
+    y, x = np.mgrid[0:n, 0:n] / n
+    d, i = cKDTree(t).query(np.stack([x.ravel() / stretch, y.ravel()], -1), k=near, workers=-1)
+    b = r[i % count]
+    return (np.maximum(1 - (d / b) ** 2, 0) ** power * b / gap).max(1).reshape(n, n)
+
+
+def heap(H):
+    """How bright: heads stand out, hollows are lit less and by warmer light."""
+    return np.clip((H - np.median(H)) / (np.quantile(H, 0.97) - np.quantile(H, 0.03)), -0.5, 0.5) * 0.95
+
+
+def t_towers():
+    """Storm clouds and the canyons between them, 33 km across."""
+    n, size = 1024, 32768.0
+    bank = pfbm(n, 3, 5, 401, beta=2.6)
+    storm = smooth(0.0, 1.5, pfbm(n, 3, 3, 402, beta=2.4))
+    big = pwarp(bubbles(n, 70, 403, 1.4, power=1.0), pfbm(n, 8, 3, 404) * 9, pfbm(n, 8, 3, 405) * 9)
+    mid = pwarp(bubbles(n, 620, 406, 1.3, power=0.75), pfbm(n, 22, 3, 407) * 4, pfbm(n, 22, 3, 408) * 4)
+    low = bubbles(n, 6000, 409)
+    big = np.maximum(big, 0); mid = np.maximum(mid, 0)
+    H = bank * 130 + 950 * storm * big + (90 + 260 * storm * big) * mid + (26 + 50 * storm) * low
+    H -= 420 * smooth(0.7, 1.9, pnoise(n, 3, 410)) * (1 - storm)
+    H = pblur(H, 1.0)
+    return H - np.median(H), heap(H), size
+
+
+def t_billows():
+    """A closed deck of heaped clouds, rolled out along the wind."""
+    n, size = 1024, 8192.0
+    big = pwarp(bubbles(n, 46, 421, 2.6), pfbm(n, 9, 3, 422) * 12, pfbm(n, 9, 3, 423) * 9)
+    mid = pwarp(bubbles(n, 420, 424, 1.7), pfbm(n, 24, 3, 425) * 4, pfbm(n, 24, 3, 426) * 4)
+    low = bubbles(n, 4200, 427, 1.2)
+    H = pfbm(n, 2.5, 4, 428, beta=2.4) * 34 + 190 * big + (24 + 62 * big) * mid + (7 + 15 * mid) * low
+    H = pblur(H, 0.7)
+    return H - np.median(H), heap(H), size
+
+
+def t_puffs():
+    """The heads themselves."""
+    n, size = 1024, 2048.0
+    big = pwarp(bubbles(n, 150, 441, 1.25), pfbm(n, 16, 3, 442) * 5, pfbm(n, 16, 3, 443) * 5)
+    mid = pwarp(bubbles(n, 1500, 444), pfbm(n, 40, 3, 445) * 2, pfbm(n, 40, 3, 446) * 2)
+    low = bubbles(n, 11000, 447)
+    H = 34 * big + (5 + 9 * big) * mid + (1.4 + 2.2 * mid) * low + pfbm(n, 5, 4, 448) * 3
+    H = pblur(H, 0.8)
+    return H - np.median(H), heap(H), size
+
+
 TILES = {k[2:]: v for k, v in list(globals().items()) if k.startswith('t_')}
 SMAX = 1.6
 

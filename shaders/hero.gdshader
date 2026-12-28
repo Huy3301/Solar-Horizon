@@ -18,10 +18,12 @@ uniform float flash = 0.0;             // hit / shield flash
 uniform float lit = 1.0;               // what hills and clouds leave of the sun here
 
 varying vec3 v_wn;
+varying float v_clear;                 // what a cloud leaves of the picture
 
 void vertex() {
 	v_wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	v_lit = lit;
+	v_clear = exp(-distance((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, CAMERA_POSITION_WORLD) * sh_mist.w);
 }
 
 void fragment() {
@@ -36,7 +38,7 @@ void fragment() {
 	vec3 vw = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	float rough = max(orm.g, 0.05);
 	float spec = mix(0.5, 1.0, COLOR.r);
-	ALBEDO = al;
+	ALBEDO = al * v_clear;
 	ROUGHNESS = rough;
 	METALLIC = orm.b;
 	SPECULAR = spec;
@@ -49,5 +51,5 @@ void fragment() {
 	}
 	e += vec3(0.35, 0.8, 1.2) * flash * pow(1.0 - clamp(dot(nw, vw), 0.0, 1.0), 2.0) * 2.0;
 	e += al * sh_sun_e * fill * (0.35 + 0.65 * clamp(dot(nw, vw), 0.0, 1.0));
-	EMISSION = e;
+	EMISSION = mix(sh_mist.rgb, e, v_clear);
 }

@@ -27,9 +27,12 @@ var tile_min := PackedFloat64Array([0, 0, 0])
 var tile_max := PackedFloat64Array([0, 0, 0])
 var amp := PackedFloat64Array([1, 1, 1, 1])
 var sea := false
+var gas := false                       ## there is no ground: these are the cloud tops
 var top := 0.0                         ## no land is higher, in metres
 ## Levelled building/landing sites: [x, y, z (direction * radius), inner, outer, height]
 var flats: Array[PackedFloat64Array] = []
+## Floors that float over the clouds: [x, y, z (direction * radius), radius, height]. The graphics chip knows nothing of them.
+var decks: Array[PackedFloat64Array] = []
 
 var dem_texture: ImageTexture
 var tile_textures: Array[ImageTexture] = []
@@ -61,7 +64,8 @@ static func load_body(b: SolarSystem.Body, with_textures := true) -> HeightField
 		f._load_tile(i, f.style["tiles"][i], with_textures)
 	for i in 4:
 		f.amp[i] = f.style["amp"][i]
-	f.sea = f.style["sea"]
+	f.sea = f.style.get("sea", false)
+	f.gas = f.style.get("gas", false)
 	f.top = f.bounds().y
 	return f
 
@@ -186,7 +190,24 @@ func _tile(i: int, u: float, v: float) -> float:
 	var t := tiles[i]
 	return (t[r0 + x0] * (1.0 - fx) + t[r0 + x1] * fx) * (1.0 - fy) + (t[r1 + x0] * (1.0 - fx) + t[r1 + x1] * fx) * fy
 
-func height(x: float, y: float, z: float) -> float:
+## Is there something to stand on? Clouds hold nobody.
+func firm(x: float, y: float, z: float) -> bool:
+	return not gas or _deck(x, y, z) != null
+
+func _deck(x: float, y: float, z: float) -> Variant:
+	for k in decks:
+		var a := x * radius - k[0]
+		var b := y * radius - k[1]
+		var c := z * radius - k[2]
+		if a * a + b * b + c * c < k[3] * k[3]:
+			return k[4]
+	return null
+
+func height(x: float, y: float, z: float, floors := true) -> float:
+	if floors and not decks.is_empty():
+		var on: Variant = _deck(x, y, z)
+		if on != null:
+			return on
 	var dm := dem(x, y, z)
 	var h := dm.x
 	var land := clampf((h - 0.5) / 14.0, 0.0, 1.0) if sea else 1.0

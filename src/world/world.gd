@@ -20,6 +20,14 @@ const GLARE := 0.35                        ## exposure left when looking straigh
 const DIM := 6.0                           ## a second: how fast light follows when something moves into its way
 const PENUMBRA := 0.025                    ## see shaders/lib/relief.gdshaderinc
 
+const VEIL := {"venus": 1700.0}            ## worlds whose clouds never open, and how high above the datum these are
+const VEIL_DEEP := 170.0                   ## it is white around the camera from so far above to so far below them
+const THICK := 0.030                       ## a cloud hides this share of what is behind every metre of it
+const SHINE := {                           ## worlds bright enough to light the night of another one
+	"earth": Vector3(0.75, 0.86, 1.0), "jupiter": Vector3(1.0, 0.88, 0.72), "saturn": Vector3(1.0, 0.90, 0.70),
+	"uranus": Vector3(0.70, 0.95, 1.0), "neptune": Vector3(0.55, 0.72, 1.0), "pluto": Vector3(1.0, 0.92, 0.82)}
+const STARLIGHT := Vector3(0.0085, 0.0105, 0.0145)
+
 ## How much sunlight the hills leave for something that moves. Looks for them like relief_shade() does for the ground, but
 ## it is a long way towards the sun, so every frame goes a part of it, and the light eases towards what came out.
 class Spot:
@@ -91,7 +99,10 @@ var field: HeightField
 var air: Air
 var terrain_visible := false
 var camera_alt := 0.0
-var camera_ground := 0.0                   ## height of the ground under the camera
+var camera_ground := 0.0                   ## height of the ground under the camera, or of the cloud tops
+var veil := 0.0                            ## how high closed clouds are here. 0: there are none
+var above := false                         ## the camera is over them
+var mist := 0.0                            ## 0..1: the camera is inside a cloud
 var sun_dir := Vector3.UP
 var sun_visible := 1.0                     ## at the camera, 0..1: hidden by terrain or a planet
 var sun_color := Vector3.ONE               ## at the camera, after the air
@@ -427,15 +438,9 @@ func _slip(dt: float) -> void:
 # ---------------------------------------------------------------- loading
 
 func _use_body() -> void:
-	if Air.has(ref.id):
-		if not _airs.has(ref.id):
-			_airs[ref.id] = Air.load_body(ref)
-		air = _airs[ref.id]
-		air.apply_globals()
-	else:
-		air = null
-		RenderingServer.global_shader_parameter_set("sh_atm_top", 0.0)
-	RenderingServer.global_shader_parameter_set("sh_radius", ref.radius)
+	veil = VEIL.get(ref.id, 0.0)
+	above = veil > 0.0 and camera_alt > veil
+	_use_air()
 	field = _fields.get(ref.id)
 	if field:
 		_bind_field()
@@ -445,6 +450,21 @@ func _use_body() -> void:
 	for id: String in sky.globes:
 		if id != ref.id:
 			sky.set_detail(id, false)
+
+## Above closed clouds there is another air than below. They are as thick as milk, so nobody sees the change.
+func _use_air() -> void:
+	air = _air_of(above)
+	if air:
+		air.apply_globals()
+	else:
+		RenderingServer.global_shader_parameter_set("sh_atm_top", 0.0)
+		RenderingServer.global_shader_parameter_set("sh_radius", ref.radius)
+
+func _air_of(top: bool) -> Air:
+	var key := ref.id + ("_top" if top else "")
+	if Air.has(key) and not _airs.has(key):
+		_airs[key] = Air.load_body(ref, top)
+	return _airs.get(key)
 
 ## True once the ground of the reference world can be touched, or if it has none.
 func ground_ready() -> bool:
@@ -479,7 +499,7 @@ static func paints(id: String) -> PackedStringArray:
 	var s: Dictionary = Db.table("terrain")[id]
 	for t: String in s["tiles"]:
 		all.append("tiles/%s.png" % t)
-	for g: String in s["ground"]:
+	for g: String in s.get("ground", []):
 		all.append_array(["ground/%s_c.webp" % g, "ground/%s_n.webp" % g])
 	var out := PackedStringArray()
 	for f: String in all:
@@ -509,13 +529,40 @@ func _loaded(which := "") -> void:
 func _bind_field() -> void:
 	var s := field.style
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/terrain_earth.gdshader" if ref.id == "earth" else "res://shaders/terrain_rock.gdshader")
+	mat.shader = load("res://shaders/terrain_%s.gdshader" % ("gas" if field.gas else "earth" if ref.id == "earth" else "rock"))
 	field.apply_to(mat)
 	var alb := Celestial._tex(ref.id, ["ground.jpg", "albedo.webp", "albedo.jpg"])       # where clouds hide it, the globe has another
 	mat.set_shader_parameter("tex_albedo", alb)
 	mat.set_shader_parameter("tex_normal", Celestial._tex(ref.id, ["normal.jpg"]))
 	for i in 3:
 		mat.set_shader_parameter(["tile0_m", "tile1_m", "tileb_m"][i], load("res://assets/tiles/%s.png" % s["tiles"][i]))
+	if field.gas:
+		_paint_clouds(mat, s)
+	else:
+		_paint_ground(mat, s)
+	mat.set_shader_parameter("bounce", s.get("bounce", 0.02))
+	mat.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
+	mat.set_shader_parameter("haze_steps", int(quality.get("haze_steps", 6)))
+	mat.set_shader_parameter("shadow_steps", int(quality.get("terrain_shadow_steps", 6)))
+	terrain_mat = mat
+	if clip == null:
+		clip = Clipmap.new()
+		clip.name = "Terrain"
+		add_child(clip)
+		clip.setup(int(quality.get("terrain_quads", 96)))
+	clip.set_body(mat, ref.radius, field.bounds())
+	sunmap.setup(field, int(quality.get("shade_pixels", 64)))
+	sky.set_detail(ref.id, true)
+
+func _paint_clouds(mat: ShaderMaterial, s: Dictionary) -> void:
+	for k: String in ["tint_hi", "tint_lo"]:
+		mat.set_shader_parameter(k, Vector3(s[k][0], s[k][1], s[k][2]))
+	if ref.ring.y > 0.0:
+		mat.set_shader_parameter("ring", Vector4(ref.ring.x / ref.radius, ref.ring.y / ref.radius, 1.0, 0.0))
+		mat.set_shader_parameter("ring_tex", load("res://assets/planets/%s/ring.png" % ref.id))
+
+func _paint_ground(mat: ShaderMaterial, s: Dictionary) -> void:
+	for i in 3:
 		var g: String = s["ground"][i]
 		var k: String = ["ga", "gb", "gc"][i]
 		mat.set_shader_parameter(k + "_c", load("res://assets/ground/%s_c.webp" % g))
@@ -529,25 +576,12 @@ func _bind_field() -> void:
 	mat.set_shader_parameter("detail_strength", s["detail"])
 	mat.set_shader_parameter("lunar", s["lunar"])
 	mat.set_shader_parameter("ground_sat", s.get("sat", 0.8))
-	mat.set_shader_parameter("bounce", s.get("bounce", 0.02))
 	mat.set_shader_parameter("rough_scale", s.get("rough", 1.0))
 	mat.set_shader_parameter("gloss", s.get("gloss", 0.0))
 	Celestial.apply_grade(mat, ref.id)
-	mat.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
-	mat.set_shader_parameter("haze_steps", int(quality.get("haze_steps", 6)))
-	mat.set_shader_parameter("shadow_steps", int(quality.get("terrain_shadow_steps", 6)))
 	if ref.id == "earth":
 		mat.set_shader_parameter("tex_clouds", load("res://assets/planets/earth/clouds.jpg"))
 		mat.set_shader_parameter("tex_night", load("res://assets/planets/earth/night.jpg"))
-	terrain_mat = mat
-	if clip == null:
-		clip = Clipmap.new()
-		clip.name = "Terrain"
-		add_child(clip)
-		clip.setup(int(quality.get("terrain_quads", 96)))
-	clip.set_body(mat, ref.radius, field.bounds())
-	sunmap.setup(field, int(quality.get("shade_pixels", 64)))
-	sky.set_detail(ref.id, true)
 
 func rebuild_terrain() -> void:
 	if clip:
@@ -570,14 +604,18 @@ func advance(dt: float) -> void:
 ## Call once per frame after the camera has moved.
 func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	camera_alt = altitude(cam)
+	if veil > 0.0 and above != (camera_alt > veil):
+		above = not above
+		_use_air()
 	sun_dir = sun_dir_at(ref)
 	var up := up_at(cam)
 	var mu := sun_dir.dot(up)
-	camera_ground = surface_height(cam) if field and camera_alt < 20000.0 else 0.0
+	camera_ground = _under(cam) if field and camera_alt < 20000.0 else 0.0
 	var over := maxf(camera_alt - camera_ground, 0.3)
 	if HeightField.exists(ref.id) and field == null and camera_alt < ref.radius * LOAD_RANGE:
 		_load_async(ref)
-	terrain_visible = field != null and camera_alt < ref.radius * TERRAIN_RANGE
+	terrain_visible = field != null and camera_alt < ref.radius * TERRAIN_RANGE and not above
+	var near: Dictionary = field.style if field and not above else {}      # what is said of the ground counts only where one sees it
 	# ---- light at the camera
 	if _cut:
 		_cut = false
@@ -600,13 +638,14 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	var level := maxf(sun_color.x * 0.3 + sun_color.y * 0.6 + sun_color.z * 0.1, 0.0) * smoothstep(-0.05, 0.35, mu) * lerpf(0.5, 1.0, sun_visible)
 	level += (sky_light.x + sky_light.y + sky_light.z) * 1.3
 	if air == null or camera_alt > air.top:
-		level = maxf(level, 0.85)
-	var key := lerpf(float(field.style.get("key", 1.0)) if field else 1.3, 1.3, smoothstep(0.02, 0.6, camera_alt / ref.radius))
+		# out here everything the sun reaches is bright. Only down on the night side there is nothing of it to be seen
+		level = maxf(level, lerpf(0.85, 0.05, (1.0 - night) * smoothstep(0.05, 0.005, camera_alt / ref.radius)))
+	var key := lerpf(float(near.get("key", 1.3)), 1.3, smoothstep(0.02, 0.6, camera_alt / ref.radius))
 	var target := clampf(key / pow(maxf(level, 0.004) + 0.02, 0.42), 0.6, 9.0)
 	# looking into a low sun the eye closes a little, and the colours around it come out; where dust makes the sky around
 	# the sun glow, it does so however high the sun stands
 	if air and camera_alt < air.top:
-		var glow := maxf(smoothstep(0.40, 0.10, mu), float(field.style.get("aureole", 0.0)) if field else 0.0)
+		var glow := maxf(smoothstep(0.40, 0.10, mu), float(near.get("aureole", 0.0)))
 		target *= lerpf(1.0, GLARE, pow(maxf(look.dot(sun_dir), 0.0), 6.0) * smoothstep(-0.12, -0.02, mu) * glow)
 	exposure = lerpf(exposure, target, 1.0 - exp(-dt * 1.6)) if dt > 0.0 else target
 	var ex := exposure * exposure_bias
@@ -622,6 +661,8 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	var gnd := (sun_color * maxf(mu, 0.0) * sun_visible + sky_light) * gc * e0 * ex
 	RenderingServer.global_shader_parameter_set("sh_amb_sky", amb + Vector3.ONE * 0.012 * ex)
 	RenderingServer.global_shader_parameter_set("sh_amb_ground", gnd)
+	_planet_shine(up, e0 * ex)
+	_fill_mist(cam, mu, e0 * ex)
 	RenderingServer.global_shader_parameter_set("sh_ground_k", 1.0 - smoothstep(0.02, 1.2, camera_alt / ref.radius))
 	_tint = _tint.lerp(sun_color, soon)
 	var m := maxf(_tint.x, maxf(_tint.y, maxf(_tint.z, 1e-4)))
@@ -661,7 +702,7 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	dm.set_shader_parameter("overlap", 0.12 if terrain_visible else 0.004)
 	if dome.visible:
 		dm.set_shader_parameter("drop", _basin(cam, dt))
-	RenderingServer.global_shader_parameter_set("sh_haze", float(field.style.get("haze", 0.5)) if field else 1.0)
+	RenderingServer.global_shader_parameter_set("sh_haze", float(near.get("haze", 0.5 if field else 1.0)))
 	var sky_lum := (sky_light.x + sky_light.y + sky_light.z) * ex
 	var dark := clampf(1.0 - sky_lum * 7.0, 0.0, 1.0)
 	sky.stars.visible = dark > 0.01
@@ -672,9 +713,55 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	var au := D3.length(ref.pos) / (SolarSystem.AU_KM * SolarSystem.KM)
 	var sun_ang := sol.get_body("sun").radius / D3.length(ref.pos)
 	sky.sun_mat.set_shader_parameter("ang_radius", maxf(sun_ang, 0.0016) * 1.5)
-	sky.sun_mat.set_shader_parameter("color", sun_color * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))) if air else Vector3.ONE * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))))
-	sky.sun_mat.set_shader_parameter("glare", sun_visible)
-	sky.update(self, cam, ex)
+	var clear := exp(-mist * mist * THICK * 3000.0) if veil == 0.0 or above else 0.0       # the sun is a picture behind all clouds
+	sky.sun_mat.set_shader_parameter("color", (sun_color if air else Vector3.ONE) * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))) * clear)
+	sky.sun_mat.set_shader_parameter("glare", sun_visible * clear)
+	# an eye used to the night would see nothing but white where a planet stands in the sun
+	sky.update(self, cam, minf(ex, key / pow(0.87, 0.42) * exposure_bias))
+
+## The height of the ground at the camera, or of the cloud tops: there a floor that floats over them does not count.
+func _under(p: Vector3) -> float:
+	if not field.gas:
+		return surface_height(p)
+	var d := dir_at(p)
+	return field.height(d[0], d[1], d[2], false)
+
+## The night is never quite dark: the brightest world in the sky lights it, and the stars. Not by its real strength, eyes
+## get used to little light, but by its size, its phase and its height over the horizon.
+func _planet_shine(up: Vector3, sun: float) -> void:
+	var light := STARLIGHT
+	var from := up
+	var best := 0.0
+	for id: String in SHINE:
+		var g: Celestial.Globe = sky.globes[id]
+		if g.body == ref or g.ang < 0.006:
+			continue
+		var h := g.dir.dot(up)
+		var s := 0.085 * minf(g.ang * 4.0, 1.5) * (0.5 - 0.5 * g.dir.dot(sun_dir)) * smoothstep(-0.02, 0.10, h + g.ang)
+		if s > best:
+			best = s
+			light = STARLIGHT + (SHINE[id] as Vector3) * s
+			from = up.lerp((g.dir + up * maxf(0.35 - h, 0.0)).normalized(), s / (s + STARLIGHT.y)).normalized()
+	RenderingServer.global_shader_parameter_set("sh_shine", light * sun)
+	RenderingServer.global_shader_parameter_set("sh_shine_dir", from)
+
+## Around a camera inside a cloud it is white, or whatever colour its light has there.
+func _fill_mist(cam: Vector3, mu: float, sun: float) -> void:
+	mist = 0.0
+	var light := Vector3.ZERO
+	if veil > 0.0:
+		var gap := camera_alt - veil
+		mist = 1.0 - smoothstep(VEIL_DEEP * 0.2, VEIL_DEEP, absf(gap))
+		if mist > 0.0:
+			var a := _air_of(true)
+			light = (a.sun_transmittance(veil, mu) * maxf(mu, 0.0) * 0.6 + a.sky_irradiance(veil, mu)) * Vector3(1.0, 0.87, 0.64)
+			light *= lerpf(0.30, 1.0, smoothstep(-VEIL_DEEP, 30.0, gap))
+	elif field and field.gas and camera_alt < 9000.0:
+		var deep := camera_ground - camera_alt
+		mist = smoothstep(-14.0, 42.0, deep)
+		if mist > 0.0:
+			light = (sun_color * maxf(mu, 0.0) * 0.5 * sun_visible + sky_light + STARLIGHT) * ground_color() * exp(-maxf(deep, 0.0) / 800.0)
+	RenderingServer.global_shader_parameter_set("sh_mist", Vector4(light.x, light.y, light.z, 0.0) * (sun / PI) + Vector4(0, 0, 0, mist * mist * THICK))
 
 const LOOKS := 24                          ## points around the camera where the ground is measured
 var _looks := PackedFloat32Array()
@@ -705,6 +792,8 @@ func _basin(cam: Vector3, dt: float) -> float:
 
 ## Average colour of the landscape, for light bounced onto ships and suits.
 func ground_color() -> Vector3:
+	if above:
+		return Vector3(0.80, 0.70, 0.53)
 	if field == null:
 		return Vector3(0.2, 0.2, 0.2)
 	var a: Array = field.style.get("bounce_color", [0.2, 0.2, 0.2])

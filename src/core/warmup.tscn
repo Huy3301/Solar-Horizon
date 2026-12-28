@@ -27,6 +27,7 @@
 [ext_resource type="Shader" path="res://shaders/sun.gdshader" id="sun"]
 [ext_resource type="Shader" path="res://shaders/sun_map.gdshader" id="sun_map"]
 [ext_resource type="Shader" path="res://shaders/terrain_earth.gdshader" id="terrain_earth"]
+[ext_resource type="Shader" path="res://shaders/terrain_gas.gdshader" id="terrain_gas"]
 [ext_resource type="Shader" path="res://shaders/terrain_rock.gdshader" id="terrain_rock"]
 [ext_resource type="Shader" path="res://shaders/warp.gdshader" id="warp"]
 [ext_resource type="Shader" path="res://shaders/ending.gdshader" id="ending"]
@@ -110,6 +111,9 @@ shader = ExtResource("sun")
 
 [sub_resource type="ShaderMaterial" id="m_terrain_earth"]
 shader = ExtResource("terrain_earth")
+
+[sub_resource type="ShaderMaterial" id="m_terrain_gas"]
+shader = ExtResource("terrain_gas")
 
 [sub_resource type="ShaderMaterial" id="m_terrain_rock"]
 shader = ExtResource("terrain_rock")
@@ -235,6 +239,10 @@ mesh = SubResource("plane")
 
 [node name="terrain_earth" type="MeshInstance3D" parent="World"]
 material_override = SubResource("m_terrain_earth")
+mesh = SubResource("plane")
+
+[node name="terrain_gas" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_terrain_gas")
 mesh = SubResource("plane")
 
 [node name="terrain_rock" type="MeshInstance3D" parent="World"]

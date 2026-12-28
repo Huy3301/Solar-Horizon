@@ -4,8 +4,9 @@ extends RefCounted
 
 static var _params: Dictionary = {}
 
-var radius: float
-var top: float                  ## thickness in metres
+var radius: float               ## where it begins: the datum, or closed clouds
+var base := 0.0                 ## how high above the datum that is
+var top: float                  ## altitude of its upper end
 var p: Dictionary
 var tex_t: ImageTexture
 var tex_ms: ImageTexture
@@ -21,14 +22,17 @@ static func params() -> Dictionary:
 static func has(id: String) -> bool:
 	return params().has(id)
 
-static func load_body(b: SolarSystem.Body) -> Air:
-	if not has(b.id):
+## A world whose clouds never open has a second air above them: id_top.
+static func load_body(b: SolarSystem.Body, above := false) -> Air:
+	var id := b.id + ("_top" if above else "")
+	if not has(id):
 		return null
 	var a := Air.new()
-	a.p = params()[b.id]
-	a.radius = b.radius
-	a.top = a.p["height"]
-	var raw := FileAccess.get_file_as_bytes("res://assets/atmo/%s.atm" % b.id)
+	a.p = params()[id]
+	a.base = a.p.get("base", 0.0)
+	a.radius = b.radius + a.base
+	a.top = a.base + float(a.p["height"])
+	var raw := FileAccess.get_file_as_bytes("res://assets/atmo/%s.atm" % id)
 	var n1 := 128 * 32 * 8
 	var n2 := 32 * 32 * 8
 	var i1 := Image.create_from_data(128, 32, false, Image.FORMAT_RGBAH, raw.slice(0, n1))
@@ -62,9 +66,9 @@ func _bilinear(t: PackedFloat32Array, w: int, h: int, x: float, y: float) -> Vec
 
 ## Fraction of sunlight that reaches a point at this altitude, sun at sine-elevation mu.
 func sun_transmittance(alt: float, mu: float) -> Vector3:
-	alt = clampf(alt, 0.0, top)
+	alt = clampf(alt, base, top) - base
 	var r := radius + alt
-	var rt := radius + top
+	var rt := radius + top - base
 	var hh := sqrt(rt * rt - radius * radius)
 	var rho := sqrt(maxf(r * r - radius * radius, 0.0))
 	var d := maxf(0.0, -r * mu + sqrt(maxf(0.0, r * r * (mu * mu - 1.0) + rt * rt)))
@@ -77,14 +81,15 @@ func sun_transmittance(alt: float, mu: float) -> Vector3:
 func sky_irradiance(alt: float, mu: float) -> Vector3:
 	if alt > top:
 		return Vector3.ZERO
-	return _bilinear(_e, 32, 16, mu * 0.5 + 0.5, sqrt(clampf(alt / top, 0.0, 1.0)))
+	return _bilinear(_e, 32, 16, mu * 0.5 + 0.5, sqrt(clampf((alt - base) / (top - base), 0.0, 1.0)))
 
 ## Relative air density, 1 at the datum.
 func density(alt: float) -> float:
-	return exp(-maxf(alt, 0.0) / float(p["h_rayleigh"])) if alt < top else 0.0
+	return exp(-maxf(alt, 0.0) / float(p.get("h_air", p["h_rayleigh"]))) if alt < top else 0.0
 
 func apply_globals() -> void:
-	RenderingServer.global_shader_parameter_set("sh_atm_top", radius + top)
+	RenderingServer.global_shader_parameter_set("sh_radius", radius)
+	RenderingServer.global_shader_parameter_set("sh_atm_top", radius + top - base)
 	RenderingServer.global_shader_parameter_set("sh_atm_h", Vector4(p["h_rayleigh"], p["h_mie"], p.get("ozone_center", 1.0), p.get("ozone_width", 1.0)))
 	RenderingServer.global_shader_parameter_set("sh_atm_br", vec("rayleigh") * 1e-6)
 	RenderingServer.global_shader_parameter_set("sh_atm_bms", vec("mie_scatter") * 1e-6)

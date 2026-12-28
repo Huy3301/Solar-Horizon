@@ -10,7 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'assets')
 STEP = {'earth': 0.5, 'moon': 0.5, 'mars': 0.5, 'io': 0.5, 'europa': 0.25, 'titan': 0.1, 'pluto': 0.25,
-        'mercury': 0.5, 'venus': 0.5, 'ganymede': 0.25, 'callisto': 0.25, 'enceladus': 0.05, 'triton': 0.1, 'charon': 0.25}
+        'mercury': 0.5, 'venus': 0.5, 'ganymede': 0.25, 'callisto': 0.25, 'enceladus': 0.05, 'triton': 0.1, 'charon': 0.25,
+        'jupiter': 0.5, 'saturn': 0.5, 'uranus': 0.5, 'neptune': 0.5}
 
 
 def save(path, rgb):

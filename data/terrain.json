@@ -283,5 +283,49 @@
     "bounce_color": [0.27, 0.265, 0.26],
     "gloss": 0.12,
     "rough": 0.85
+  },
+  "jupiter": {
+    "gas": true,
+    "tiles": ["towers", "billows", "puffs"],
+    "amp": [1.0, 0.8, 1.0, 1.2],
+    "tint_hi": [1.10, 1.07, 1.02],
+    "tint_lo": [0.80, 0.60, 0.44],
+    "key": 1.5,
+    "haze": 0.7,
+    "bounce": 0.05,
+    "bounce_color": [0.62, 0.53, 0.42]
+  },
+  "saturn": {
+    "gas": true,
+    "tiles": ["towers", "billows", "puffs"],
+    "amp": [0.6, 0.6, 0.8, 1.0],
+    "tint_hi": [1.08, 1.06, 1.02],
+    "tint_lo": [0.86, 0.70, 0.48],
+    "key": 1.45,
+    "haze": 0.8,
+    "bounce": 0.05,
+    "bounce_color": [0.70, 0.58, 0.40]
+  },
+  "uranus": {
+    "gas": true,
+    "tiles": ["towers", "billows", "puffs"],
+    "amp": [0.35, 0.35, 0.5, 0.6],
+    "tint_hi": [1.12, 1.08, 1.05],
+    "tint_lo": [0.62, 0.82, 0.88],
+    "key": 1.45,
+    "haze": 0.8,
+    "bounce": 0.05,
+    "bounce_color": [0.42, 0.64, 0.68]
+  },
+  "neptune": {
+    "gas": true,
+    "tiles": ["towers", "billows", "puffs"],
+    "amp": [0.7, 0.5, 0.7, 0.9],
+    "tint_hi": [1.5, 1.32, 1.12],
+    "tint_lo": [0.55, 0.62, 0.80],
+    "key": 1.7,
+    "haze": 0.8,
+    "bounce": 0.05,
+    "bounce_color": [0.17, 0.30, 0.58]
   }
 }

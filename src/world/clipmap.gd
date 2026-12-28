@@ -4,11 +4,13 @@ extends Node3D
 ## projected onto a sphere. The CPU only slides 9 blocks per level; vertices do the rest.
 
 const BASE := 0.5               ## vertex spacing of the finest level, metres
+const BASE_WIDE := 4.0          ## on worlds so big that the rings would not reach the horizon
 const MAX_LEVELS := 16
 
 var n := 96                     ## quads per ring side, must be a multiple of 8
 var material: ShaderMaterial
 var radius := 1000.0
+var base := BASE
 var bounds := Vector2(-100, 100)
 var shadow_levels := 0
 
@@ -36,6 +38,7 @@ func setup(quads: int) -> void:
 func set_body(mat: ShaderMaterial, r: float, b: Vector2) -> void:
 	material = mat
 	radius = r
+	base = BASE_WIDE if r > 300000.0 else BASE
 	bounds = b
 	material.set_shader_parameter("half_quads", float(n) * 0.5)
 	for i in _inst:
@@ -120,23 +123,23 @@ func invalidate() -> void:
 ## alt: height over the datum; origin_alt: altitude of the render origin.
 func update(eye: Vector2, eye_h: float, alt: float, origin_alt: float) -> void:
 	var half := n * 0.5
-	var x := log(maxf(eye_h, 0.01) / (half * 0.40 * BASE)) / log(2.0)
+	var x := log(maxf(eye_h, 0.01) / (half * 0.40 * base)) / log(2.0)
 	var lmin := clampi(floori(x), 0, MAX_LEVELS - 3)
 	# reach to the horizon, plus whatever mountains can peek over it
 	var a := acos(radius / (radius + maxf(alt, 1.0))) + acos(radius / (radius + maxf(bounds.y, 1.0))) * 0.9
 	var reach := radius * tan(minf(a, 1.42)) * 1.05 + eye.length() + 200.0
 	var lmax := lmin
-	while lmax < MAX_LEVELS - 1 and BASE * pow(2.0, lmax) * (half - 3.0) < reach:
+	while lmax < MAX_LEVELS - 1 and base * pow(2.0, lmax) * (half - 3.0) < reach:
 		lmax += 1
 	for l in MAX_LEVELS:
-		var base := l * 9
+		var first := l * 9
 		if l < lmin or l > lmax:
 			for b in 9:
-				if _shown[base + b]:
-					RenderingServer.instance_set_visible(_inst[base + b], false)
-					_shown[base + b] = 0
+				if _shown[first + b]:
+					RenderingServer.instance_set_visible(_inst[first + b], false)
+					_shown[first + b] = 0
 			continue
-		var s := BASE * pow(2.0, l)
+		var s := base * pow(2.0, l)
 		var cx := floorf(eye.x / (2.0 * s))
 		var cz := floorf(eye.y / (2.0 * s))
 		var fx := floorf(eye.x / s)       # centre of the finer ring in units of s
@@ -146,7 +149,7 @@ func update(eye: Vector2, eye_h: float, alt: float, origin_alt: float) -> void:
 		var variant := dx + dz * 2
 		var key := (int(cx) + 0x100000) * 0x400000 * 4 + (int(cz) + 0x100000) * 4 + variant
 		for b in 9:
-			var i := base + b
+			var i := first + b
 			var show := b < 8 or l == lmin
 			if show != (_shown[i] == 1):
 				RenderingServer.instance_set_visible(_inst[i], show)

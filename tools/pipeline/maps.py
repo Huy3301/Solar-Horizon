@@ -691,12 +691,36 @@ def do_venus():
     solid('venus', rgb, -180, 1024, dem, np.clip(rugged(dem, 6, 90, 620) + 0.5 * smooth(0.45, 0.75, blur_wrap(small, 4)), 0, 1), -180, 1024, view_lon=(303, 195, 0, 95), name='ground')
 
 
+def gas(body, src, n, grade, relief, wind, seed, hn=512, width=4096):
+    """The cloud tops of a giant, as ground like any other: bright zones stand high, dark belts lie low, and where the
+    picture is busy the clouds tower. Metres of the game, not of the real world."""
+    R, lon0, _ = B(body)
+    a = load(src, width) / 255
+    f = cm.equirect_to_cube(srgb2lin(grade(a)).astype(np.float32), n, lon0, -180, ss=2)
+    save_cube(body, 'albedo', lin2srgb(f), 'jpg', 93)
+    L = cv2.resize(lum(a).astype(np.float32), (2048, 1024), interpolation=cv2.INTER_AREA)
+    d = dir_grid(1024, 2048, -180, lon0)
+    z = d * np.array([1, 5, 1])                              # drawn out along the wind
+    near = blur_wrap(L, 2)
+    t = near - blur_wrap(near, 90)
+    t = np.tanh(t / max(np.quantile(np.abs(t), 0.8), 0.006))
+    dem = relief * (t * 0.7 + 0.55 * fbm(z, 3, 4, seed) + 0.35 * fbm(d, 9, 4, seed + 1))
+    busy = np.sqrt(blur_wrap((L - blur_wrap(L, 5)) ** 2, 7))
+    lo, hi = np.quantile(busy, 0.5), np.quantile(busy, 0.97)
+    rug = smooth(lo, hi, busy) * smooth(0.003, 0.012, hi) + wind * smooth(0.0, 0.55, fbm(z, 7, 4, seed + 2))
+    h, m = height_arrays(dem.astype(np.float32), np.clip(rug, 0, 1).astype(np.float32), lon0, -180, hn)
+    save_height(body, h, m)
+    nrm = normals(dem.astype(np.float32), R, 256, lon0, -180)
+    save_cube(body, 'normal', nrm * .5 + .5, 'jpg', 93)
+    globe_preview(body, lin2srgb(f), nrm, lon0=lon0)
+
+
 def do_jupiter():
-    simple('jupiter', 'jupiter.jpg', -180, 1024, tone((1.02, 0.99, 0.95), 1.08, 1.05))
+    gas('jupiter', 'jupiter.jpg', 1024, tone((1.02, 0.99, 0.95), 1.08, 1.05), 700, 0.45, 501)
 
 
 def do_saturn():
-    simple('saturn', 'saturn.jpg', -180, 512, tone((1.0, 0.97, 0.90), 1.0, 1.0))
+    gas('saturn', 'saturn.jpg', 512, tone((1.0, 0.97, 0.90), 1.0, 1.0), 420, 0.40, 511)
     r = cv2.imread(os.path.join(SRC, 'saturn_ring.png'), cv2.IMREAD_UNCHANGED).astype(np.float32) / 255
     line = r[r.shape[0] // 2 - 8:r.shape[0] // 2 + 8].mean(0)
     line = cv2.resize(line[None], (2048, 1), interpolation=cv2.INTER_AREA)
@@ -705,11 +729,11 @@ def do_saturn():
 
 
 def do_uranus():
-    simple('uranus', 'uranus.jpg', -180, 256, tone((1.0, 1.0, 1.0), 0.9, 1.0), width=2048)
+    gas('uranus', 'uranus.jpg', 256, tone((1.0, 1.0, 1.0), 0.9, 1.0), 260, 0.30, 521, 256, 2048)
 
 
 def do_neptune():
-    simple('neptune', 'neptune.jpg', -180, 256, tone((0.95, 1.0, 1.05), 0.85, 0.95), width=2048)
+    gas('neptune', 'neptune.jpg', 256, tone((0.95, 1.0, 1.05), 0.85, 0.95), 420, 0.45, 531, 256, 2048)
 
 
 def do_ganymede():
@@ -727,7 +751,7 @@ def do_ganymede():
     # ice stands high, dust collects in the lows
     dem = 2300 * (blur_wrap(ls, 1.2) - blur_wrap(ls, 26)) + 500 * (blur_wrap(ls, 30) - 0.45) + 420 * fbm(d, 4, 5, 21) + 260 * fbm(d, 26, 4, 22)
     rug = np.clip(1.0 - bright, 0, 1)
-    solid('ganymede', rgb, 0, 1024, dem, rug, 0, 512, view_lon=(289, 200, 100, 20), lat=30)
+    solid('ganymede', rgb, 0, 1024, dem, rug, 0, 512, view_lon=(44, 135, 225, 315), lat=35)
 
 
 def do_callisto():
@@ -743,10 +767,10 @@ def do_callisto():
     v = cm.lonlat_to_dir(304.0, 14.7, B('callisto')[1])
     ang = np.degrees(np.arccos(np.clip(d @ v, -1, 1))) + 0.9 * fbm(d, 9, 4, 31)
     ring = (ang % 2.1) / 2.1
-    ring = np.where(ring < 0.75, ring / 0.75, (1 - ring) / 0.25) * smooth(6.5, 9.0, ang) * (1 - smooth(20, 36, ang))
+    ring = np.where(ring < 0.75, ring / 0.75, (1 - ring) / 0.25) * smooth(6.5, 9.0, ang) * (1 - 0.45 * smooth(16, 32, ang) - 0.55 * smooth(38, 46, ang))
     dem = 2600 * (blur_wrap(ls, 1.2) - blur_wrap(ls, 24)) + 700 * fbm(d, 5, 5, 32) + 420 * fbm(d, 30, 4, 33) + 900 * ring
     rug = np.clip(smooth(0.05, 0.5, fbm(d, 11, 4, 34) + ring * 0.6 + 0.12), 0, 1)
-    solid('callisto', rgb, 0, 1024, dem, rug, 0, 512, view_lon=(304, 40, 130, 220))
+    solid('callisto', rgb, 0, 1024, dem, rug, 0, 512, view_lon=(310, 40, 130, 220), lat=30)
 
 
 def do_enceladus():

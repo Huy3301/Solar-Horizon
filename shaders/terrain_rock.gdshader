@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode skip_vertex_transform, ambient_light_disabled, cull_back;
-// Moon, Mars, Io, Europa, Titan, Pluto.
+// Every world with solid ground except Earth.
 #define HAS_SPECULAR
 #include "res://shaders/lib/terrain.gdshaderinc"
 #include "res://shaders/lib/grade.gdshaderinc"
@@ -20,7 +20,7 @@ void fragment() {
 	ALBEDO = al * v_trans;
 	ROUGHNESS = clamp(ro * rough_scale, 0.08, 1.0);
 	float up = dot(nw, normalize(d * anchor)) * 0.5 + 0.5;
-	EMISSION = al * v_sky * ao * mix(0.35, 1.0, up) / A_PI * v_trans + v_inscatter;
+	EMISSION = al * (v_sky * mix(0.35, 1.0, up) + planet_shine(nw)) * (ao / A_PI) * v_trans + v_inscatter;
 	EMISSION += scan_ring((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	SPECULAR = 0.0;
 	v_gloss = gloss;

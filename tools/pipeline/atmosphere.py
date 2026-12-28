@@ -1,6 +1,6 @@
 """Pre-computed atmospheric scattering tables, after Hillaire 2020 (UE sky atmosphere).
 
-usage: python atmosphere.py <out_dir> [preview_dir]
+usage: python atmosphere.py <out_dir> [preview_dir [name...]]
 
 For each world with air, writes <out_dir>/<body>.atm with three half-float RGBA tables:
   transmittance 128x32, multiple scattering 32x32, sky irradiance 32x16
@@ -19,7 +19,8 @@ with open(os.path.join(HERE, '..', '..', 'data', 'bodies.json')) as fh:
 class Atmo:
     def __init__(s, name):
         a = ATM[name]
-        s.R = BODIES[name]['radius_km'] * 20.0
+        s.R = BODIES[name.split('_')[0]]['radius_km'] * 20.0 + a.get('base', 0)     # a world with closed clouds has a second air above them
+        s.cover = a.get('cover', 1.0)                                               # what closed clouds let through
         s.top = s.R + a['height']
         s.HR, s.HM = a['h_rayleigh'], a['h_mie']
         s.bR = np.array(a['rayleigh']) * 1e-6
@@ -65,7 +66,7 @@ class Atmo:
             t = d * (i + 0.5) / steps
             h = np.sqrt(r * r + t * t + 2 * r * mu * t) - s.R
             tau += s.ext(h) * (d / steps)[..., None]
-        s.T = np.exp(-tau)
+        s.T = np.exp(-tau) * s.cover
         return s.T
 
     def sample_T(s, r, mu):
@@ -174,7 +175,7 @@ def rgba16(a):
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
-    for name in ATM:
+    for name in sys.argv[3:] or ATM:
         a = Atmo(name)
         T = a.transmittance_table(); M = a.multiscatter_table(); E = a.irradiance_table()
         with open(os.path.join(out, name + '.atm'), 'wb') as f:

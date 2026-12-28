@@ -13,6 +13,7 @@ global uniform vec3 sh_atm_bme;
 global uniform vec3 sh_atm_bo;
 global uniform vec3 sh_atm_g;
 global uniform float sh_haze;            // thins the air in front of scenery (1 = physical)
+global uniform vec4 sh_mist;             // inside a cloud: its light, and how much of it hides every metre
 global uniform sampler2D sh_lut_t : filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform sampler2D sh_lut_ms : filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform sampler2D sh_lut_e : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -105,8 +106,7 @@ void atm_march(vec3 ro, vec3 rd, float t0, float t1, int steps, int spread, floa
 	}
 }
 
-// Haze between the camera and a surface point: call from vertex(), add in fragment().
-void atm_aerial(vec3 cam, vec3 pos, int steps, out vec3 inscatter, out vec3 trans) {
+void atm_haze(vec3 cam, vec3 pos, int steps, out vec3 inscatter, out vec3 trans) {
 	inscatter = vec3(0.0);
 	trans = vec3(1.0);
 	if (sh_atm_top <= 0.0) {
@@ -134,4 +134,14 @@ void atm_aerial(vec3 cam, vec3 pos, int steps, out vec3 inscatter, out vec3 tran
 	atm_march(ro, rd, t0, dist, steps, spread, sh_haze * near, lr, lm, lms, trans);
 	float c = dot(rd, sh_sun_dir);
 	inscatter = (lr * phase_r(c) + lm * phase_m(c, sh_atm_g * 0.88) * mix(0.6, 1.0, near) + lms) * sh_sun_e;
+}
+
+// Haze and clouds between the camera and a surface point: call from vertex(), add in fragment().
+void atm_aerial(vec3 cam, vec3 pos, int steps, out vec3 inscatter, out vec3 trans) {
+	atm_haze(cam, pos, steps, inscatter, trans);
+	if (sh_mist.w > 0.0) {
+		float k = exp(-distance(cam, pos) * sh_mist.w);
+		inscatter = inscatter * k + sh_mist.rgb * (1.0 - k);
+		trans *= k;
+	}
 }

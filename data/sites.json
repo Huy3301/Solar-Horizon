@@ -95,7 +95,7 @@
     "run": {"start": [320, 260], "dir": 60, "n": 12, "alt": 50, "gap": 260, "turn": 28}
   },
   "mercury": {
-    "name": "Rachmaninoff Basin", "lon": 58.4, "lat": 27.0, "codex": "rachmaninoff",
+    "name": "Rachmaninoff Basin", "lon": 58.4, "lat": 27.0, "hour": -62, "codex": "rachmaninoff",
     "pad": [40, 30], "heading": 320,
     "flats": [[-190, 120, 22, 60], [40, 30, 20, 52]],
     "props": [
@@ -106,7 +106,7 @@
     "run": {"start": [260, -240], "dir": 30, "n": 10, "alt": 50, "gap": 280, "turn": 24}
   },
   "venus": {
-    "name": "Venera Plain", "lon": 303.5, "lat": -7.5, "codex": "venera",
+    "name": "Venera Plain", "lon": 303.5, "lat": -7.5, "hour": -50, "codex": "venera",
     "pad": [50, 40], "heading": 300,
     "flats": [[-170, -150, 22, 60], [0, 0, 12, 40], [50, 40, 20, 52]],
     "props": [
@@ -117,7 +117,7 @@
     "run": {"start": [-260, 240], "dir": 80, "n": 10, "alt": 55, "gap": 260, "turn": 24}
   },
   "ganymede": {
-    "name": "Xibalba Sulcus", "lon": 288.9, "lat": 40.5, "codex": "xibalba",
+    "name": "Nun Sulci", "lon": 43.6, "lat": 49.5, "codex": "nun",
     "pad": [40, 40], "heading": 300,
     "flats": [[-190, -130, 22, 60], [40, 40, 20, 52]],
     "props": [
@@ -128,7 +128,7 @@
     "run": {"start": [240, 260], "dir": 330, "n": 11, "alt": 50, "gap": 270, "turn": 26}
   },
   "callisto": {
-    "name": "Valhalla", "lon": 304.0, "lat": 14.7, "codex": "valhalla",
+    "name": "Valhalla", "lon": 310.0, "lat": 50.0, "codex": "valhalla",
     "pad": [40, 40], "heading": 310,
     "flats": [[200, -150, 22, 60], [40, 40, 20, 52]],
     "props": [
@@ -161,7 +161,7 @@
     "run": {"start": [260, -200], "dir": 280, "n": 11, "alt": 50, "gap": 260, "turn": 28}
   },
   "charon": {
-    "name": "Mandjet Chasma", "lon": 295.0, "lat": 4.7, "codex": "mandjet",
+    "name": "Mordor Macula", "lon": 310.0, "lat": 66.0, "codex": "mordor",
     "pad": [30, 40], "heading": 0,
     "flats": [[-170, 160, 22, 60], [30, 40, 20, 50]],
     "props": [

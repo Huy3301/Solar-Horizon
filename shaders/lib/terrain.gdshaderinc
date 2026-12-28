@@ -42,7 +42,8 @@ uniform float rough_scale = 1.0;
 uniform float ground_sat = 1.0;                     // colourfulness of the scanned materials
 uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float bounce = 0.02;                        // light scattered back by the landscape itself
-uniform vec3 glow_light = vec3(0.0);                // starlight and planet-shine
+global uniform vec3 sh_shine;                       // light of the brightest world in the sky and of the stars
+global uniform vec3 sh_shine_dir;
 uniform int haze_steps = 6;
 uniform int shadow_steps = 6;
 uniform float sun_share = 1.0;                      // less when another world stands before the sun
@@ -116,10 +117,10 @@ void vertex() {
 	float mus = dot(dw, sh_sun_dir);
 	if (sh_atm_top > 0.0) {
 		v_sun = atm_sun_t(r + 2.0, mus) * sh_sun_e;
-		v_sky = atm_sky_e(r + 2.0, mus) * sh_sun_e + glow_light;
+		v_sky = atm_sky_e(r + 2.0, mus) * sh_sun_e;
 	} else {
 		v_sun = smoothstep(-0.01, 0.01, mus) * sh_sun_e;
-		v_sky = glow_light;
+		v_sky = vec3(0.0);
 	}
 	v_sun *= sun_share;
 	v_over = hv - shade_height(d, hv, s, pl);
@@ -211,14 +212,25 @@ Ground fetch_ground(sampler2D tc, sampler2D tn, vec2 pl, vec2 pb, vec2 gx, vec2 
 	f = smoothstep(0.35, 1.0, f);
 	float s0 = pow(OCTAVE, -i0) / size;
 	float s1 = s0 / OCTAVE;
+	// every other scale lies a quarter turn round, whichever of the two is the finer one at the moment
+	bool odd = mod(i0, 2.0) > 0.5;
 	vec2 p0 = i0 < 0.5 ? pl : pb;
-	vec4 c = textureGrad(tc, p0 * s0, gx * s0, gy * s0);
-	vec4 n = textureGrad(tn, p0 * s0, gx * s0, gy * s0);
+	vec2 x1 = vec2(gx.y, -gx.x);
+	vec2 y1 = vec2(gy.y, -gy.x);
+	vec2 q0 = odd ? vec2(p0.y, -p0.x) : p0;
+	vec4 c = textureGrad(tc, q0 * s0, (odd ? x1 : gx) * s0, (odd ? y1 : gy) * s0);
+	vec4 n = textureGrad(tn, q0 * s0, (odd ? x1 : gx) * s0, (odd ? y1 : gy) * s0);
+	if (odd) {
+		n.rg = vec2(1.0 - n.g, n.r);
+	}
 	if (f > 0.01) {
-		vec4 c1 = textureGrad(tc, vec2(pb.y, -pb.x) * s1, vec2(gx.y, -gx.x) * s1, vec2(gy.y, -gy.x) * s1);
-		vec4 n1 = textureGrad(tn, vec2(pb.y, -pb.x) * s1, vec2(gx.y, -gx.x) * s1, vec2(gy.y, -gy.x) * s1);
+		vec2 q1 = odd ? pb : vec2(pb.y, -pb.x);
+		vec4 c1 = textureGrad(tc, q1 * s1, (odd ? gx : x1) * s1, (odd ? gy : y1) * s1);
+		vec4 n1 = textureGrad(tn, q1 * s1, (odd ? gx : x1) * s1, (odd ? gy : y1) * s1);
+		if (!odd) {
+			n1.rg = vec2(1.0 - n1.g, n1.r);
+		}
 		c = mix(c, c1, f);
-		n1.rg = vec2(1.0 - n1.g, n1.r) * vec2(1.0, 1.0);
 		n = mix(n, n1, f);
 	}
 	Ground g;
@@ -292,11 +304,17 @@ void shade_ground(vec3 d, vec3 macro, float land_detail, Around near,
 	nw = n;
 }
 
+// Light that comes from no sun of its own: another world in the sky, and the stars. n in the space of the picture.
+vec3 planet_shine(vec3 n) {
+	return sh_shine * clamp(dot(n, sh_shine_dir) * 0.75 + 0.25, 0.0, 1.0);
+}
+
 // What the hills leave of the sun at this pixel.
 float hill_light() {
 	return clamp(v_over.y / max(v_over.y - v_over.x, 0.01), 0.0, 1.0);
 }
 
+#ifndef OWN_LIGHT
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		vec3 sun = v_sun * hill_light();
@@ -323,3 +341,4 @@ void light() {
 		DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / A_PI;
 	}
 }
+#endif

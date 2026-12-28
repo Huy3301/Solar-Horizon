@@ -22,13 +22,14 @@ GODOT=/path/to/godot tools/check.sh
 This runs without a screen. It imports the project and stops at any script or import error. Then it runs these side by
 side:
 
-* **Test suite** (`tests/run_tests.gd`): about 1400 checks. Data files fit together. Planets stand where they stood on
+* **Test suite** (`tests/run_tests.gd`): more than 1400 checks. Data files fit together. Planets stand where they stood on
   known dates, such as the eclipse of 2017. The ground you see is the one you stand on. Every world can be reached,
   and the ship comes down level at random places on each, over the hills in between and not through them. The ship can
   stand in the shade of a hill while the astronaut is in the sun. A save file that was cut off is survived. Whoever
   leaves right after the start is not kept waiting. Whatever a world needs is in memory before the ship gets there, and
   rocks and trees stand there in time even at full speed. Sounds that loop do so without a click. No button is too small
-  and no text is cut off on a long phone, an old phone and a tablet.
+  and no text is cut off on a long phone, an old phone and a tablet. The marks at the edge of the screen can all be read,
+  whichever way the player looks.
 * **Fingers** (`src/dev/touchtest.gd`): sends the touch events a phone would send. Walk, jump, scan, open and close the
   menus, board, fly, land, save, continue, and go to the Moon, all with taps and drags on the buttons.
 * **Story bot** (`src/dev/autoplay.gd`): plays the whole story in three parts with the same controls a player has.

@@ -1,0 +1,928 @@
+class_name Game
+extends Node3D
+## Runs one play session: owns the world, the ship, the astronaut and the story, and moves the
+## player between them. The interface only ever talks to this class.
+
+signal mode_changed
+signal said(who: String, text: String)
+signal toast(kind: String, title: String, text: String)
+signal objective_changed
+signal gained(item: String, n: int, at: Vector3)
+signal fade(to: float, seconds: float, color: Color)
+signal ended
+signal medal(place: int, seconds: float, best: bool)
+
+const REBASE := 1500.0
+const BOARD_RANGE := 10.5
+const MINE_RANGE := 9.0
+const ACCENTS: Array[Color] = [Color(1, 1, 1), Color(0.10, 0.50, 0.95), Color(0.80, 0.07, 0.09), Color(0.05, 0.62, 0.42), Color(0.95, 0.70, 0.05), Color(0.42, 0.22, 0.85), Color(0.09, 0.09, 0.10)]
+
+var state := GameState.new()
+var controls := Controls.new()
+var world: World
+var ship: Ship
+var hero: Astronaut
+var cam: CameraRig
+var story: Story
+var scanner: Scanner
+var beam: Beam
+var warp: Warp
+var site: Site
+var run: SurveyRun
+var scatter: Scatter
+
+var on_foot := true
+var playing := false                   ## false while the main menu is up
+var locked := 0.0                      ## no input for this long
+var arrived_at := ""
+var course := ""
+var clock := 0.0
+var mining: Deposit
+var ship_solids := Colliders.new()
+var dead := false
+
+var _save_in := -1.0
+var _autosave := 60.0
+var _last_ship := Vector3.ZERO
+var _prev_low := false
+var _pulse := 0.0
+var _fade_done := Callable()
+var _fade_t := -1.0
+
+func _ready() -> void:
+	Settings.load_all()
+	Controls.register_actions()
+	world = World.new()
+	world.name = "World"
+	Quality.apply_world(world)
+	add_child(world)
+	ship = Ship.new()
+	ship.name = "Ship"
+	ship.world = world
+	add_child(ship)
+	hero = Astronaut.new()
+	hero.name = "Astronaut"
+	hero.world = world
+	add_child(hero)
+	cam = CameraRig.new()
+	cam.name = "Camera"
+	cam.world = world
+	cam.ship = ship
+	cam.hero = hero
+	add_child(cam)
+	cam.make_current()
+	beam = Beam.new()
+	add_child(beam)
+	warp = Warp.new()
+	cam.add_child(warp)
+	scatter = Scatter.new()
+	scatter.name = "Scatter"
+	scatter.world = world
+	add_child(scatter)
+	story = Story.new()
+	story.game = self
+	scanner = Scanner.new()
+	scanner.game = self
+	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(0, 0.6, -0.4)), Vector3(1.5, 1.35, 7.6))
+	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(2.62, 0.2, 3.6)), Vector3(1.0, 0.95, 3.6))
+	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(-2.62, 0.2, 3.6)), Vector3(1.0, 0.95, 3.6))
+	world.rebased.connect(_on_rebased)
+	world.reference_changed.connect(_on_reference)
+	world.surface_ready.connect(func(_id: String) -> void: _ensure_site())
+	ship.landed.connect(_on_landed)
+	ship.took_off.connect(func() -> void: Sfx.play("takeoff"))
+	ship.arrived.connect(_on_arrived)
+	ship.drive_changed.connect(_on_drive)
+	ship.scraped.connect(func(d: float) -> void:
+		cam.shake(0.35 + d)
+		Sfx.play("impact", 0.0, randf_range(0.8, 1.0))
+		Settings.buzz(80, 0.9))
+	ship.message.connect(func(t: String) -> void: toast.emit("info", t, ""))
+	hero.touched.connect(func(v: float) -> void:
+		Sfx.play("land_foot", linear_to_db(clampf(v / 9.0, 0.15, 1.0)))
+		if v > 5.0:
+			cam.shake(clampf(v / 40.0, 0.05, 0.5))
+			Settings.buzz(25, 0.5))
+	hero.footstep.connect(func(k: float) -> void: Sfx.step(world.ref.id, k))
+	hero.hurt.connect(func(a: float) -> void:
+		if a > 0.03:
+			cam.shake(0.3 + a)
+			Sfx.play("hurt")
+			Settings.buzz(60, 0.8))
+	hero.fainted.connect(_on_fainted)
+	scanner.result.connect(_on_scan)
+	scanner.nothing.connect(func() -> void: pass)
+	story.step_started.connect(_on_step)
+	story.step_done.connect(_on_step_done)
+	story.say.connect(func(w: String, t: String) -> void: said.emit(w, t))
+
+# ---------------------------------------------------------------- starting
+
+func new_game() -> void:
+	state = GameState.new()
+	_wire_state()
+	var d := Db.site("earth")
+	var earth := world.sol.get_body("earth")
+	world.sol.time = 0.0
+	world.sol.set_local_time(earth, d["lon"], d["hour"])
+	var mars := Db.site("mars")
+	world.sol.set_local_time(world.sol.get_body("mars"), mars["lon"], mars["hour"])
+	_enter("earth", d["lon"], d["lat"])
+	_park_on_pad()
+	var s: Array = d["spawn"]
+	hero.place(site.transform * site.on_ground(s[0], s[1]), site.transform.basis * Vector3(sin(deg_to_rad(s[2])), 0, -cos(deg_to_rad(s[2]))))
+	cam.aim = hero.face.rotated(world.up_at(hero.position), 0.35)
+	_set_foot(true)
+	arrived_at = "earth"
+
+func load_game(s: GameState) -> void:
+	state = s
+	_wire_state()
+	world.sol.time = s.sol_time
+	for id: String in s.spins:
+		if world.sol.bodies.has(id):
+			world.sol.get_body(id).spin0 = float(s.spins[id])
+	world.sol.advance(0.0)
+	_drop_site()
+	var b := world.sol.get_body(s.body)
+	var sh: Dictionary = s.ship
+	var p := PackedFloat64Array(sh.get("bp", [0, b.radius + 100.0, 0]))
+	var ll := SolarSystem.lonlat_from_dir(b, D3.normalized(p))
+	var alt := D3.length(p) - b.radius
+	world.enter(s.body, ll.x, ll.y, alt)
+	if HeightField.exists(s.body):
+		world.ensure_loaded_blocking()
+	_ensure_site()
+	var ax := PackedFloat64Array(sh.get("axes", [1, 0, 0, 0, 1, 0, 0, 0, 1]))
+	var ba := World._relative(world.frame, ax)
+	if bool(sh.get("landed", true)) and world.field:
+		ship.lift = _pad_lift(world.from_body(p))
+		ship.park(world.from_body(p), -ba.z)
+	else:
+		ship.place_flying(world.from_body(p), ba, 0.0, 0.0)
+	ship.hull = 1.0
+	if s.on_foot and s.foot.has("bp") and world.field:
+		hero.place(world.from_body(PackedFloat64Array(s.foot["bp"])), -ship.basis.z)
+		cam.aim = hero.face
+	arrived_at = s.body
+	_set_foot(s.on_foot and world.field != null)
+	if s.step > Db.step_index("gate_key") and site and site.gate:
+		site.gate.set_open()
+
+func _wire_state() -> void:
+	_apply_upgrades()
+	state.upgraded.connect(func(id: String, t: int) -> void:
+		_apply_upgrades()
+		toast.emit("upgrade", Db.upgrade(id)["name"], Db.upgrade(id)["tiers"][t]["name"])
+		Sfx.play("upgrade")
+		save_soon())
+	state.discovered.connect(func(_id: String) -> void: save_soon())
+	ship.set_accent(ACCENTS[clampi(state.accent, 0, ACCENTS.size() - 1)])
+
+func _apply_upgrades() -> void:
+	var e := state.tier_data("engine")
+	ship.engine_mult = e["mult"]
+	ship.boost_drain = e["drain"]
+	ship.shield_mult = state.tier_data("shield")["mult"]
+	var j := state.tier_data("jet")
+	hero.fuel_seconds = j["fuel"]
+	hero.jet_power = j["thrust"]
+	hero.oxygen_seconds = state.tier_data("oxygen")["seconds"]
+
+func _enter(id: String, lon: float, lat: float) -> void:
+	_drop_site()
+	world.enter(id, lon, lat, 0.0)
+	world.ensure_loaded_blocking()
+	world.enter(id, lon, lat, world.surface_height(Vector3.ZERO))
+	_ensure_site()
+
+func _park_on_pad() -> void:
+	ship.lift = site.pad_height
+	ship.park(site.point("pad"), _pad_heading())
+
+func _pad_heading() -> Vector3:
+	var a := deg_to_rad(float(site.data["heading"]))
+	return site.transform.basis * Vector3(sin(a), 0, -cos(a))
+
+func _pad_lift(p: Vector3) -> float:
+	return site.pad_height if site and p.distance_to(site.point("pad")) < site.pad_radius else 0.0
+
+## The pretty view behind the main menu.
+func menu_scene() -> void:
+	playing = false
+	hero.visible = false
+	cam.orbit_target = ship.position + world.up_at(ship.position) * 1.2
+	cam.orbit_dist = 25.0
+	cam.orbit_pitch = 0.11
+	cam.orbit_speed = 0.045
+	cam.set_orbit(2.5)
+	cam.switch(CameraRig.Mode.ORBIT, 0.0)
+
+func begin(resume: bool) -> void:
+	playing = true
+	hero.visible = on_foot
+	cam.switch(CameraRig.Mode.FOOT if on_foot else CameraRig.Mode.SHIP, 2.2)
+	locked = 1.6
+	story.begin(resume)
+	objective_changed.emit()
+	mode_changed.emit()
+
+# ---------------------------------------------------------------- frame
+
+func player_position() -> Vector3:
+	return hero.position if on_foot else ship.position
+
+func _process(delta: float) -> void:
+	var dt := minf(delta, 0.05)
+	step(dt)
+
+func step(dt: float) -> void:
+	if world.ref == null:
+		return
+	clock += dt
+	locked = maxf(locked - dt, 0.0)
+	if locked > 0.0 or not playing:
+		controls.clear()
+	world.advance(dt)
+	_last_ship = ship.position
+	if playing:
+		state.play_time += dt
+		if on_foot:
+			_foot(dt)
+			ship.simulate(dt, _idle())
+		else:
+			_fly(dt)
+	else:
+		ship.simulate(dt, _idle())
+	# ---- keep the origin close
+	var p := player_position()
+	if p.length() > REBASE:
+		world.rebase(p)
+	world.update_reference(player_position())
+	if world.camera_alt < world.ref.radius * 0.10:
+		arrived_at = world.ref.id
+	_ensure_site()
+	if site:
+		site.tick(dt)
+	# ---- camera, sky, ground
+	cam.solids = _solids()
+	cam.update(dt, controls.look)
+	world.update_view(cam.position, dt)
+	scatter.update(cam.position, dt)
+	_atmospherics(dt)
+	if playing:
+		scanner.tick(dt)
+		story.tick(dt)
+		if run:
+			run.tick(_last_ship, ship.position, dt)
+		_low_supplies()
+		_saving(dt)
+	_fading(dt)
+	controls.end_frame()
+
+var _still := Controls.new()
+func _idle() -> Controls:
+	_still.clear()
+	return _still
+
+func _solids() -> Array:
+	var out: Array = []
+	if site:
+		out.append([site.transform, site.solids])
+	if on_foot and ship.phase == Ship.Phase.LANDED:
+		out.append([ship.transform, ship_solids])
+	out.append_array(scatter.solids)
+	return out
+
+func _foot(dt: float) -> void:
+	hero.solids = _solids()
+	hero.hazard = _hazard
+	var up := world.up_at(hero.position)
+	var near_ship := hero.position.distance_to(ship.position) < 14.0
+	hero.breathing = world.ref.id == "earth" or near_ship
+	hero.lamp_on = world.sun_dir.dot(up) < 0.0 or (world.sun_visible < 0.25 and world.air == null)
+	hero.scanning = scanner.busy
+	_mine(dt)
+	hero.simulate(dt, controls, cam.aim)
+	if site and site.relay and site.relay.state != Relay.State.ASLEEP:
+		site.relay.tick(site.relay.global_transform.affine_inverse() * hero.chest(), dt)
+	for a: String in ["interact", "land"]:
+		if controls.take(a):
+			interact()
+	if controls.take("scan"):
+		scan()
+
+func _hazard(p: Vector3) -> float:
+	if site and site.lava_radius > 0.0:
+		var l := site.transform.affine_inverse() * p - site.lava
+		if Vector2(l.x, l.z).length() < site.lava_radius * 0.97 and l.y < 0.25:
+			return 0.45
+	return 0.0
+
+func _mine(dt: float) -> void:
+	var was := mining
+	mining = null
+	if controls.use and site:
+		mining = near_deposit()
+	if mining == null:
+		if was:
+			beam.hide_beam()
+			Sfx.loop("beam", 0.0)
+		hero.aim = Vector3.INF
+		return
+	var up := world.up_at(hero.position)
+	var hit := site.transform * mining.position + up * 0.45 * mining.size * maxf(mining.left, 0.3)
+	hero.aim = hit
+	var c := Db.item_color(mining.item)
+	beam.show_beam(hero.muzzle(), hit, up, hero.feel(0), Color(1.0, 0.75, 0.4).lerp(c, 0.4).srgb_to_linear(), Vector3(c.r, c.g, c.b) * 0.5, dt)
+	Sfx.loop("beam", 1.0, 0.9 + 0.35 * (1.0 - mining.left))
+	var l := state.tier_data("laser")
+	var got := mining.cut(dt, l["rate"], l["yield"])
+	_pulse -= dt
+	if _pulse <= 0.0:
+		_pulse = 0.09
+		Settings.buzz(12, 0.35)
+	if got > 0:
+		state.add(mining.item, got)
+		gained.emit(mining.item, got, hit)
+		Sfx.play("pickup", 0.0, randf_range(0.95, 1.1))
+	if not mining.alive():
+		state.mined[mining.key] = state.play_time
+		site.solids.remove(mining.shape)
+		Sfx.play("shatter")
+		Settings.buzz(45, 0.8)
+		cam.shake(0.18)
+		save_soon()
+
+func near_deposit() -> Deposit:
+	if site == null or not on_foot:
+		return null
+	var best: Deposit = null
+	var score := INF
+	var fwd := cam.forward()
+	for d in site.deposits:
+		if not d.alive():
+			continue
+		var to := site.transform * d.position - hero.position
+		var l := to.length()
+		if l > MINE_RANGE:
+			continue
+		var s := l * (1.7 - 0.7 * fwd.dot(to / maxf(l, 0.1)))
+		if s < score:
+			score = s
+			best = d
+	return best
+
+func _fly(dt: float) -> void:
+	if controls.take("interact"):
+		interact()
+	if controls.take("land") and ship.phase != Ship.Phase.DRIVE:
+		land_or_launch()
+	if controls.take("scan"):
+		scan()
+	var c := controls
+	if Settings.invert_fly:
+		c.steer.y = -c.steer.y
+	ship.simulate(dt, c)
+	if site and ship.altitude < 3000.0 and ship.phase == Ship.Phase.FLY:
+		_ship_vs_buildings()
+	if ship.hull <= 0.0 and not dead:
+		_lose_ship()
+	if site and site.gate and site.gate.crossed(_last_ship, ship.position):
+		if story.kind() == "gate_fly":
+			_finale()
+
+func _ship_vs_buildings() -> void:
+	var inv := site.transform.affine_inverse()
+	var q := inv * ship.position
+	var r := site.solids.resolve(q - Vector3(0, 1.6, 0), 3.4, 3.2, 0.0)
+	if r["hit"]:
+		var p: Vector3 = site.transform * ((r["pos"] as Vector3) + Vector3(0, 1.6, 0))
+		var push := p - ship.position
+		if push.length() > 0.02:
+			ship.position = p
+			var n := push.normalized()
+			var into := -ship.vel.dot(n)
+			if into > 4.0:
+				ship.vel += n * into * 1.5
+				ship.damage(clampf(into / 220.0, 0.04, 0.4))
+				ship.scraped.emit(0.2)
+				ship.speed *= 0.4
+
+func _atmospherics(dt: float) -> void:
+	var k := 0.0
+	var warm := 0.0
+	if not on_foot and playing:
+		if ship.phase == Ship.Phase.DRIVE:
+			k = clampf(remap(log(maxf(ship.speed, 1.0)), log(1500.0), log(4.0e6), 0.15, 1.0), 0.0, 1.0)
+		elif ship.boost:
+			k = clampf(ship.speed / 900.0, 0.0, 0.32)
+		elif ship.speed > 260.0:
+			k = clampf((ship.speed - 260.0) / 3000.0, 0.0, 0.3)
+		warm = ship.heat
+	warp.set_level(k, warm, dt)
+	if ship.heat > 0.15 and not on_foot:
+		cam.shake(ship.heat * dt * 2.2)
+	Sfx.ambience(self, dt)
+
+# ---------------------------------------------------------------- actions
+
+## What the big context button says right now; empty = hidden.
+func prompt() -> String:
+	if not playing or locked > 0.0 or dead:
+		return ""
+	if on_foot:
+		if site and site.relay and site.relay.state == Relay.State.ASLEEP and hero.position.distance_to(site.point("relay")) < 5.0:
+			return "TOUCH"
+		if story.kind() == "gate_key" and site and site.gate and hero.position.distance_to(site.point("gate")) < 13.0:
+			return "PLACE SHARDS"
+		if hero.position.distance_to(ship.position) < BOARD_RANGE and ship.phase == Ship.Phase.LANDED:
+			return "BOARD"
+	elif ship.phase == Ship.Phase.LANDED:
+		return "EXIT SHIP"
+	return ""
+
+func interact() -> void:
+	match prompt():
+		"TOUCH":
+			site.relay.begin()
+			Sfx.play("relay_start")
+			cam.shake(0.3)
+			Settings.buzz(90, 0.8)
+		"PLACE SHARDS":
+			site.gate.place_shards(maxi(state.shards.size(), 5))
+			Sfx.play("gate_open")
+			cam.shake(0.5)
+			story.notify("gate_key")
+		"BOARD":
+			board()
+		"EXIT SHIP":
+			leave_ship()
+
+func board() -> void:
+	_set_foot(false)
+	cam.switch(CameraRig.Mode.SHIP, 1.3)
+	Sfx.play("hatch")
+	Settings.buzz(30, 0.5)
+	hero.oxygen = 1.0
+	locked = 0.4
+	save_soon()
+
+func leave_ship() -> void:
+	if ship.phase != Ship.Phase.LANDED or world.field == null:
+		return
+	var up := world.up_at(ship.position)
+	var p := ship.position - ship.basis.x * 5.4 - ship.basis.z * 4.6
+	hero.place(p, -ship.basis.x - ship.basis.z * 0.4)
+	hero.oxygen = 1.0
+	hero.health = 1.0
+	_set_foot(true)
+	cam.aim = (ship.basis.z * -0.2 - ship.basis.x - up * 0.1).normalized()
+	cam.switch(CameraRig.Mode.FOOT, 1.3)
+	Sfx.play("hatch")
+	Settings.buzz(30, 0.5)
+	locked = 0.4
+	save_soon()
+
+func _set_foot(f: bool) -> void:
+	on_foot = f
+	hero.visible = f and playing
+	beam.hide_beam()
+	Sfx.loop("beam", 0.0)
+	hero.aim = Vector3.INF
+	mode_changed.emit()
+
+func land_or_launch() -> void:
+	match ship.phase:
+		Ship.Phase.LANDED:
+			ship.take_off()
+			Settings.buzz(120, 0.7)
+			cam.shake(0.25)
+		Ship.Phase.FLY:
+			land()
+
+func land() -> void:
+	if world.field == null:
+		toast.emit("info", "Nothing solid to land on", "")
+		return
+	if ship.ground > 6000.0:
+		toast.emit("info", "Too high to land", "Get below 6 km first")
+		return
+	var spot := Vector3.INF
+	var heading := Vector3.ZERO
+	ship.lift = 0.0
+	if site and ship.position.distance_to(site.point("pad")) < 2600.0:
+		spot = site.point("pad")
+		heading = _pad_heading()
+		ship.lift = site.pad_height
+	if ship.begin_landing(spot, heading):
+		Sfx.play("gear")
+
+func can_land() -> bool:
+	return not on_foot and ship.phase == Ship.Phase.FLY and world.field != null and ship.ground < 2600.0
+
+func set_course(id: String) -> bool:
+	if not state.can_reach(id):
+		toast.emit("info", "Out of range", "Needs Drive %s" % Db.upgrade("drive")["tiers"][Db.drive_tier(id)]["name"])
+		return false
+	course = id
+	objective_changed.emit()
+	return true
+
+func can_drive() -> bool:
+	if on_foot or course == "" or not (ship.phase == Ship.Phase.FLY or ship.phase == Ship.Phase.DRIVE):
+		return false
+	if ship.phase == Ship.Phase.DRIVE:
+		return true
+	if course == world.ref.id:
+		return site == null or ship.position.distance_to(site.point("pad")) > 4000.0
+	return ship.ground > 25.0
+
+func drive() -> void:
+	if ship.phase == Ship.Phase.DRIVE:
+		ship.disengage()
+		return
+	if not can_drive():
+		return
+	var d := Db.site(course)
+	var dir := PackedFloat64Array()
+	if not d.is_empty():
+		var b := world.sol.get_body(course)
+		var pad: Array = d["pad"]
+		var c := SolarSystem.dir_from_lonlat(b, d["lon"], d["lat"])
+		var f := D3.tangent_frame(c)
+		dir = D3.normalized(D3.add(D3.mul(c, b.radius), D3.xform(f, PackedFloat64Array([pad[0], 0.0, pad[1]]))))
+	ship.engage_drive(course, dir)
+
+func scan() -> void:
+	if scanner.start():
+		Sfx.play("scan")
+		Settings.buzz(25, 0.5)
+
+## Brings the ship to the player.
+func call_ship() -> void:
+	if not on_foot or ship.phase != Ship.Phase.LANDED or world.field == null:
+		return
+	var up := world.up_at(hero.position)
+	var f := cam.aim - up * cam.aim.dot(up)
+	f = f.normalized()
+	var best := Vector3.INF
+	var score := INF
+	for i in 20:
+		var a := i * 2.4
+		var p := hero.position + (f * 20.0) + (f * cos(a) + f.cross(up) * sin(a)) * (1.5 * i)
+		if hero.position.distance_to(p) < 13.0 or (world.field.sea and world.ground_height(p) < 0.6):
+			continue
+		var s := 1.0 - world.surface_normal(p, 4.0).dot(up) + i * 0.0006
+		if s < score:
+			score = s
+			best = p
+	if best == Vector3.INF:
+		toast.emit("info", "No room to land here", "Try more open ground")
+		return
+	var h := (f.cross(up) + f * 0.3).normalized()
+	ship.place_flying(best + up * 95.0 - h * 160.0, Basis.looking_at(h, up), 40.0, 0.0)
+	ship.lift = _pad_lift(best)
+	ship.begin_landing(best, h)
+	Sfx.play("takeoff")
+
+# ---------------------------------------------------------------- events
+
+func _on_rebased(xf: Transform3D) -> void:
+	ship.on_rebased(xf)
+	hero.on_rebased(xf)
+	cam.on_rebased(xf)
+	scanner.on_rebased(xf)
+	_last_ship = xf * _last_ship
+	if site:
+		site.refresh()
+	scatter.refresh()
+
+func _on_reference(_id: String) -> void:
+	_drop_site()
+	arrived_at = ""
+	objective_changed.emit()
+
+func _drop_site() -> void:
+	_drop_run()
+	scanner.clear()
+	scatter.clear()
+	if site:
+		site.queue_free()
+		site = null
+
+func _drop_run() -> void:
+	if run:
+		run.queue_free()
+		run = null
+
+func _ensure_site() -> void:
+	if site or world.field == null or Db.site(world.ref.id).is_empty() or world.camera_alt > world.ref.radius * 1.2:
+		return
+	site = Site.new()
+	add_child(site)
+	site.build(world, state)
+	scatter.set_body(world.ref.id, site)
+	if site.relay:
+		site.relay.node_caught.connect(func(left: int) -> void:
+			Sfx.play("node", 0.0, 1.0 + 0.12 * (site.relay.count - left))
+			Settings.buzz(40, 0.8))
+		site.relay.failed.connect(func() -> void:
+			Sfx.play("fail")
+			toast.emit("info", "The lights went out", "Touch the stone to try again"))
+		site.relay.solved.connect(func() -> void:
+			Sfx.play("relay_solved")
+			cam.shake(0.35))
+		site.relay.taken.connect(_on_shard)
+	if site.gate and state.step > Db.step_index("gate_key"):
+		site.gate.set_open()
+	var seen: bool = site.relay.state == Relay.State.DONE if site.relay else state.step > Db.step_index("to_moon" if site.body_id == "earth" else "gate_fly")
+	if seen or state.finished:
+		_make_run()
+
+func _make_run() -> void:
+	if run or site == null or not site.data.has("run") or story.kind() == "rings":
+		return
+	var d: Dictionary = site.data["run"]
+	run = SurveyRun.new()
+	site.add_child(run)
+	run.setup(site, Vector2(d["start"][0], d["start"][1]), d["dir"], d["n"], d["alt"], d["gap"], d["turn"], true)
+	_wire_run()
+
+func _wire_run() -> void:
+	run.passed.connect(func(i: int, _n: int) -> void:
+		Sfx.play("ring", 0.0, 1.0 + 0.05 * i)
+		Settings.buzz(30, 0.6)
+		objective_changed.emit())
+	run.finished.connect(func(t: float, _b: bool) -> void:
+		if not run.timed:
+			story.notify("rings")
+			_drop_run_later()
+			return
+		var old := float(state.runs.get(world.ref.id, 1e9))
+		var best := t < old
+		if best:
+			state.runs[world.ref.id] = t
+		medal.emit(run.medal(t), t, best)
+		Sfx.play("medal")
+		save_soon()
+		run.reset())
+	run.cancelled.connect(func() -> void: toast.emit("info", "Survey run abandoned", "Fly through the orange ring to start again"))
+
+func _drop_run_later() -> void:
+	var r := run
+	run = null
+	r.create_tween().tween_callback(r.queue_free).set_delay(0.6)
+
+func _on_shard() -> void:
+	var id := world.ref.id
+	if id not in state.shards:
+		state.shards.append(id)
+	state.learn("shard")
+	state.learn("relay")
+	Sfx.play("shard")
+	Settings.buzz(200, 1.0)
+	toast.emit("shard", "Horizon shard", "%d of 5" % state.shards.size())
+	_make_run()
+	save_soon()
+
+func _on_landed() -> void:
+	cam.shake(0.22)
+	Sfx.play("land_ship")
+	Settings.buzz(70, 0.7)
+	if site and near_site(500.0):
+		var place: String = site.data["codex"]
+		if state.learn(place):
+			toast.emit("codex", Db.codex(place)["name"], "New place in the codex")
+	if state.learn(world.ref.id):
+		pass
+	save_soon()
+
+func near_site(d: float) -> bool:
+	return site != null and player_position().distance_to(site.point("pad")) < d
+
+func _on_arrived(id: String) -> void:
+	arrived_at = id
+	Sfx.play("drive_off")
+	Settings.buzz(80, 0.7)
+	if course == id:
+		course = ""
+	if state.learn(id):
+		toast.emit("codex", Db.codex(id)["name"], "New world in the codex")
+	objective_changed.emit()
+	save_soon()
+
+func _on_drive(on: bool) -> void:
+	if on:
+		Sfx.play("drive_on")
+		cam.shake(0.45)
+		Settings.buzz(180, 0.9)
+	else:
+		Sfx.play("drive_off")
+	mode_changed.emit()
+
+func _on_scan(id: String, tag: String, item: String, fresh: bool) -> void:
+	if fresh:
+		Sfx.play("discover")
+		toast.emit("codex", Db.codex(id)["name"], "Added to the codex")
+	else:
+		Sfx.play("tick")
+	story.notify("scan", id, tag, item)
+
+func _on_step(s: Dictionary) -> void:
+	objective_changed.emit()
+	match str(s["kind"]):
+		"rings":
+			_drop_run()
+			run = SurveyRun.new()
+			site.add_child(run)
+			var a := float(site.data["heading"])
+			var p := Vector2(site.pad.x, site.pad.z) + Vector2(sin(deg_to_rad(a)), -cos(deg_to_rad(a))) * 190.0
+			run.setup(site, p, a, int(s["count"]), 42.0, 230.0, 9.0, false)
+			_wire_run()
+		"travel":
+			course = s["body"]
+		"free":
+			_make_run()
+	if s.has("body") and s["kind"] != "travel" and s["body"] != world.ref.id and state.can_reach(s["body"]):
+		course = s["body"]
+
+func _on_step_done(_s: Dictionary) -> void:
+	Sfx.play("objective")
+	objective_changed.emit()
+
+func _on_fainted() -> void:
+	if dead:
+		return
+	dead = true
+	locked = 4.0
+	Sfx.play("faint")
+	_fade_then(0.9, func() -> void:
+		hero.health = 1.0
+		hero.oxygen = 1.0
+		var p := ship.position - ship.basis.x * 5.4 - ship.basis.z * 4.6
+		hero.place(p, -ship.basis.x)
+		cam.aim = hero.face
+		cam.switch(CameraRig.Mode.FOOT, 0.0)
+		cam.snap()
+		if site and site.relay and site.relay.state == Relay.State.RUNNING:
+			site.relay.time_left = 0.0
+		dead = false
+		toast.emit("info", "Emergency recall", "HORIZON carried you back to the ship"))
+
+func _lose_ship() -> void:
+	dead = true
+	locked = 4.0
+	Sfx.play("impact")
+	cam.shake(1.0)
+	_fade_then(0.7, func() -> void:
+		ship.hull = 1.0
+		ship.shield = 1.0
+		if site:
+			_park_on_pad()
+		else:
+			var up := world.up_at(ship.position)
+			ship.place_flying(ship.position + up * 600.0, Basis.looking_at(ship.basis.y.cross(up).normalized() if absf(ship.basis.y.dot(up)) < 0.9 else ship.basis.x, up), 40.0, 0.3)
+		cam.switch(CameraRig.Mode.SHIP, 0.0)
+		cam.snap()
+		dead = false
+		toast.emit("info", "Hull lost", "Rebuilt from backup at the landing pad"))
+
+func _finale() -> void:
+	locked = 60.0
+	Sfx.play("gate_cross")
+	state.finished = true
+	story.notify("gate_fly")
+	fade.emit(1.0, 1.2, Color.WHITE)
+	save_now()
+	ended.emit()
+
+## Back from the other side.
+func return_from_gate() -> void:
+	if site and site.gate:
+		var g := site.gate.global_transform
+		var out := g.basis.z.normalized()
+		ship.place_flying(g * Gate.CENTER + out * 70.0, Basis.looking_at(out, world.up_at(ship.position)), 60.0, 0.35)
+	locked = 0.8
+	cam.switch(CameraRig.Mode.SHIP, 0.0)
+	cam.snap()
+	fade.emit(0.0, 2.5, Color.WHITE)
+	save_soon()
+
+func _fade_then(seconds: float, f: Callable) -> void:
+	fade.emit(1.0, seconds, Color.BLACK)
+	_fade_done = f
+	_fade_t = seconds + 0.35
+
+func _fading(dt: float) -> void:
+	if _fade_t > 0.0:
+		_fade_t -= dt
+		if _fade_t <= 0.0:
+			_fade_done.call()
+			locked = 0.6
+			fade.emit(0.0, 1.0, Color.BLACK)
+
+func _low_supplies() -> void:
+	var low := on_foot and hero.oxygen < 0.2 and not hero.breathing
+	if low and not _prev_low:
+		toast.emit("warn", "Oxygen low", "Return to the ship")
+		Sfx.play("warning")
+	_prev_low = low
+
+# ---------------------------------------------------------------- saving
+
+func save_soon() -> void:
+	if _save_in < 0.0:
+		_save_in = 1.5
+
+func _saving(dt: float) -> void:
+	_autosave -= dt
+	if _autosave <= 0.0:
+		_autosave = 60.0
+		save_soon()
+	if _save_in >= 0.0:
+		_save_in -= dt
+		if _save_in < 0.0:
+			save_now()
+
+func save_now() -> void:
+	if not playing or dead:
+		return
+	state.body = world.ref.id
+	var ax := PackedFloat64Array()
+	for c: Vector3 in [ship.basis.x, ship.basis.y, ship.basis.z]:
+		ax.append_array(D3.xform(world.frame, D3.from3(c)))
+	var landed := ship.phase == Ship.Phase.LANDED or ship.phase == Ship.Phase.LANDING
+	state.ship = {"bp": Array(world.to_body(ship.position)), "axes": Array(ax), "landed": landed}
+	state.foot = {"bp": Array(world.to_body(hero.position))}
+	state.on_foot = on_foot
+	state.sol_time = world.sol.time
+	state.spins = {}
+	for id: String in ["earth", "mars"]:
+		state.spins[id] = world.sol.get_body(id).spin0
+	state.write()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if world and world.ref:
+			save_now()
+
+# ---------------------------------------------------------------- for the interface
+
+class Mark:
+	var pos: Vector3
+	var text := ""
+	var dist := 0.0
+	var kind := ""                     ## goal, ship, item, thing, body, ring
+	var color := Color.WHITE
+	var space := false
+
+func markers() -> Array[Mark]:
+	var out: Array[Mark] = []
+	if not playing:
+		return out
+	var me := player_position()
+	var goal := story.marker()
+	if goal != Vector3.INF:
+		out.append(_mark(goal, "goal", "", Color(1.0, 0.55, 0.16), me))
+	if on_foot:
+		if ship.position.distance_to(me) > 14.0:
+			out.append(_mark(ship.position + world.up_at(ship.position) * 3.2, "ship", "HORIZON", Color(0.85, 0.93, 1.0), me))
+	elif run and run.timed and run.current() != Vector3.INF and (run.running or run.current().distance_to(me) < 1500.0):
+		out.append(_mark(run.current(), "ring", "", Color(1.0, 0.55, 0.16), me))
+	for t: Site.Thing in scanner.revealed:
+		var p := site.transform * t.pos if site else Vector3.INF
+		if p == Vector3.INF or (goal != Vector3.INF and p.distance_to(goal) < 4.0):
+			continue
+		if t.item != "":
+			out.append(_mark(p, "item", Db.item(t.item)["symbol"], Db.item_color(t.item), me))
+		else:
+			out.append(_mark(p, "thing", "" if state.codex.has(t.codex) else "?", Color(0.55, 0.9, 1.0), me))
+	if site and site.relay and site.relay.state == Relay.State.RUNNING:
+		for n in site.relay.nodes:
+			out.append(_mark(n.global_position, "node", "", Color(0.4, 0.9, 1.0), me))
+	if not on_foot and course != "":
+		out.append(body_mark(course))
+	return out
+
+func _mark(p: Vector3, kind: String, text: String, c: Color, me: Vector3) -> Mark:
+	var m := Mark.new()
+	m.pos = p
+	m.kind = kind
+	m.text = text
+	m.color = c
+	m.dist = p.distance_to(me)
+	return m
+
+func body_mark(id: String) -> Mark:
+	var b := world.sol.get_body(id)
+	var o := world.body_offset(b, cam.position)
+	var d := D3.length(o)
+	var m := Mark.new()
+	m.kind = "body"
+	m.text = b.name.to_upper()
+	m.color = Color(1.0, 0.55, 0.16)
+	m.dist = maxf(d - b.radius, 0.0)
+	m.space = true
+	m.pos = cam.position + Vector3(o[0] / d, o[1] / d, o[2] / d) * 5000.0
+	return m

@@ -1,0 +1,202 @@
+class_name CameraRig
+extends Camera3D
+## One camera for walking, flying and the moments in between.
+
+enum Mode { FOOT, SHIP, ORBIT }
+
+var world: World
+var ship: Ship
+var hero: Astronaut
+var mode := Mode.FOOT
+var aim := Vector3.FORWARD             ## where the player looks (render space)
+var dist := 4.1
+var trauma := 0.0
+var solids: Array = []
+var orbit_speed := 0.12                ## for menus and endings
+var orbit_dist := 24.0
+var orbit_pitch := 0.16
+var orbit_target := Vector3.ZERO
+
+var _free := Vector2.ZERO              # looking around the ship
+var _free_idle := 0.0
+var _look_idle := 0.0
+var _q := Quaternion.IDENTITY
+var _sway := Vector3.ZERO
+var _from := Transform3D.IDENTITY
+var _blend := 1.0
+var _blend_len := 1.0
+var _fov := 62.0
+var _t := 0.0
+var _orbit := 0.0
+var _pivot := Vector3.ZERO
+var _pull := 1.0
+var _shoulder := 0.45
+
+func _ready() -> void:
+	near = 0.12
+	far = 9.0e5
+	keep_aspect = Camera3D.KEEP_HEIGHT
+	fov = _fov
+
+func on_rebased(xf: Transform3D) -> void:
+	transform = xf * transform
+	aim = xf.basis * aim
+	_q = (xf.basis * Basis(_q)).get_rotation_quaternion()
+	_from = xf * _from
+	_pivot = xf * _pivot
+	orbit_target = xf * orbit_target
+
+## Eases from wherever the camera is now into another mode.
+func switch(m: Mode, seconds := 1.1) -> void:
+	_from = transform
+	_blend = 0.0 if seconds > 0.0 else 1.0
+	_blend_len = maxf(seconds, 0.01)
+	mode = m
+	_free = Vector2.ZERO
+	if m == Mode.SHIP:
+		_q = ship.basis.get_rotation_quaternion()
+	elif m == Mode.FOOT:
+		_pivot = hero.position
+
+func snap() -> void:
+	_blend = 1.0
+	if mode == Mode.SHIP:
+		_q = ship.basis.get_rotation_quaternion()
+	elif mode == Mode.FOOT:
+		_pivot = hero.position
+
+func shake(a: float) -> void:
+	if Settings.shake:
+		trauma = clampf(trauma + a, 0.0, 1.0)
+
+func forward() -> Vector3:
+	return -basis.z
+
+func update(dt: float, look: Vector2) -> void:
+	_t += dt
+	var l := look * Settings.look
+	if Settings.invert_look:
+		l.y = -l.y
+	var goal: Transform3D
+	var want_fov := 62.0
+	match mode:
+		Mode.FOOT:
+			goal = _foot(dt, l)
+			want_fov = 62.0 + clampf(hero.speed - 6.5, 0.0, 6.0) * 1.2 + (4.0 if hero.jetting else 0.0)
+		Mode.SHIP:
+			goal = _chase(dt, l)
+			var k := clampf(ship.speed / 450.0, 0.0, 1.0)
+			want_fov = 58.0 + 10.0 * k + (9.0 if ship.boost else 0.0)
+			if ship.phase == Ship.Phase.DRIVE:
+				want_fov = 82.0
+			elif ship.phase == Ship.Phase.LANDING or ship.phase == Ship.Phase.LANDED:
+				want_fov = 58.0
+		_:
+			goal = _turntable(dt)
+			want_fov = 50.0
+	_blend = minf(_blend + dt / _blend_len, 1.0)
+	if _blend < 1.0:
+		var k2 := smoothstep(0.0, 1.0, _blend)
+		goal = Transform3D(Basis(_from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), k2)), _from.origin.lerp(goal.origin, k2))
+		goal.origin = _above_ground(goal.origin, 0.4)
+	_fov = lerpf(_fov, want_fov, 1.0 - exp(-dt * 3.0))
+	# phones are wide: keep the vertical angle modest so the sides do not stretch
+	fov = _fov * 0.88
+	trauma = maxf(trauma - dt * 1.5, 0.0)
+	if trauma > 0.001:
+		var a := trauma * trauma
+		goal.basis = goal.basis * Basis.from_euler(Vector3(sin(_t * 61.0) + sin(_t * 37.0 + 1.0), sin(_t * 53.0 + 2.0) + sin(_t * 29.0), sin(_t * 47.0 + 4.0)) * a * 0.022)
+	transform = goal
+	near = clampf(world.camera_alt * 0.0002, 0.12, 4.0) if mode == Mode.SHIP else 0.12
+	far = clampf(near * 8.0e6, 9.0e5, 4.0e6)       # any further apart and 32-bit projection breaks
+
+func _above_ground(p: Vector3, m: float) -> Vector3:
+	if world.field == null or world.altitude(p) > 9000.0:
+		return p
+	var gap := world.altitude(p) - world.surface_height(p)
+	return p + world.up_at(p) * (m - gap) if gap < m else p
+
+func _foot(dt: float, l: Vector2) -> Transform3D:
+	var up := world.up_at(hero.position)
+	aim = aim.rotated(up, -l.x)
+	var right := aim.cross(up).normalized()
+	var el := asin(clampf(aim.dot(up), -1.0, 1.0))
+	var ne := clampf(el + l.y, -1.2, 1.15)
+	aim = aim.rotated(right, ne - el).normalized()
+	_look_idle = 0.0 if l.length() > 0.0005 else _look_idle + dt
+	# drift behind the player's back while walking, so one thumb is enough
+	if _look_idle > 1.0 and hero.speed > 1.5 and hero.aim == Vector3.INF:
+		var flat := (aim - up * aim.dot(up)).normalized()
+		var a := flat.signed_angle_to(hero.face, up)
+		if absf(a) < 2.4:
+			aim = aim.rotated(up, a * dt * 0.75 * clampf(_look_idle - 1.0, 0.0, 1.0))
+		aim = aim.rotated(right, (-0.10 - asin(clampf(aim.dot(up), -1.0, 1.0))) * dt * 0.5)
+	var d := hero.position - _pivot
+	var v := d.dot(up)
+	_pivot += (d - up * v) * (1.0 - exp(-dt * 16.0)) + up * v * (1.0 - exp(-dt * 9.0))
+	if d.length() > 6.0:
+		_pivot = hero.position
+	var head := _pivot + up * 1.62
+	var b := Basis.looking_at(aim, up)
+	var want := dist * (1.0 + 0.25 * clampf(-aim.dot(up), 0.0, 1.0)) * (0.72 if hero.aim != Vector3.INF else 1.0)
+	var back := -aim
+	var origin := head + b.x * _shoulder
+	# keep out of hills and walls
+	var free := want
+	if world.field:
+		for i in 6:
+			var t := want * (i + 1) / 6.0
+			var p := origin + back * t
+			var gap := world.altitude(p) - world.surface_height(p)
+			if gap < 0.25:
+				free = minf(free, maxf(t - want / 6.0, 0.5))
+				break
+	for s: Array in solids:
+		var inv: Transform3D = (s[0] as Transform3D).affine_inverse()
+		var hit: float = (s[1] as Colliders).ray(inv * origin, inv.basis * back, free)
+		if hit < free:
+			free = maxf(hit - 0.25, 0.4)
+	_pull = lerpf(_pull, free, 1.0 - exp(-dt * (22.0 if free < _pull else 5.0)))
+	return Transform3D(b, _above_ground(origin + back * minf(_pull, want), 0.25))
+
+func _chase(dt: float, l: Vector2) -> Transform3D:
+	_free_idle = 0.0 if l.length() > 0.0005 else _free_idle + dt
+	_free.x -= l.x
+	_free.y = clampf(_free.y + l.y, -1.1, 1.2)
+	var landed := ship.phase == Ship.Phase.LANDED
+	if _free_idle > (6.0 if landed else 1.4):
+		_free *= exp(-dt * 2.2)
+	var up := world.up_at(ship.position)
+	var goal := ship.basis.get_rotation_quaternion()
+	var settling := ship.phase == Ship.Phase.LANDING or landed or ship.phase == Ship.Phase.TAKEOFF
+	_q = _q.slerp(goal, 1.0 - exp(-dt * (3.0 if settling else 5.2)))
+	var b := Basis(_q)
+	var look := b * Basis.from_euler(Vector3(_free.y, _free.x, 0.0), EULER_ORDER_YXZ)
+	var k := clampf(ship.speed / 500.0, 0.0, 1.0)
+	var back := lerpf(17.5, 21.0, k) + (3.5 if ship.boost else 0.0)
+	var high := 4.4
+	if settling:
+		back = 23.0
+		high = 8.5
+	_sway = _sway.lerp(Vector3(-ship.steer.x * 1.6, ship.steer.y * -0.9, 0.0), 1.0 - exp(-dt * 2.6))
+	var p := ship.position + look * (Vector3(0, high, back) + _sway)
+	p = _above_ground(p, 2.2)
+	var target := ship.position + b * Vector3(-_sway.x * 0.8, 1.6, 0) - look.z * 26.0 * (0.0 if settling else 1.0)
+	if settling:
+		target = ship.position + up * 1.0
+	var d := (target - p).normalized()
+	var u := look.y if absf(d.dot(look.y)) < 0.98 else up
+	return Transform3D(Basis.looking_at(d, u), p)
+
+func _turntable(dt: float) -> Transform3D:
+	_orbit += dt * orbit_speed
+	var up := world.up_at(orbit_target)
+	var n := world.north_at(orbit_target)
+	var e := n.cross(up)
+	var h := n * cos(_orbit) + e * sin(_orbit)
+	var p := orbit_target + (h * cos(orbit_pitch) + up * sin(orbit_pitch)) * orbit_dist
+	p = _above_ground(p, 0.8)
+	return Transform3D(Basis.looking_at(orbit_target - p, up), p)
+
+func set_orbit(angle: float) -> void:
+	_orbit = angle

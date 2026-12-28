@@ -1,0 +1,173 @@
+extends Node
+## Developer tool: plays a scripted scene and takes pictures of it.
+##   godot --path . res://src/dev/director.tscn -- script=<file.json> out=<dir> [ui=1]
+## The simulation is stepped at 30 Hz without drawing; frames are only rendered for "shot".
+
+const DT := 1.0 / 30.0
+
+var game: Game
+var ui: Node
+var out := "user://"
+var args := {}
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		var kv := a.split("=", true, 1)
+		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	out = args.get("out", out)
+	DirAccess.make_dir_recursive_absolute(out)
+	if args.has("fresh"):
+		GameState.erase()
+	game = Game.new()
+	game.set_process(false)
+	add_child(game)
+	if args.get("ui", "1") == "1" and ResourceLoader.exists("res://src/ui/hud.gd"):
+		ui = (load("res://src/ui/hud.gd") as GDScript).new()
+		ui.set("game", game)
+		add_child(ui)
+	var cmds: Array = JSON.parse_string(FileAccess.get_file_as_string(args["script"]))
+	for c: Dictionary in cmds:
+		var t0 := Time.get_ticks_msec()
+		await perform(c)
+		var ms := Time.get_ticks_msec() - t0
+		if ms > 1500:
+			print("  (%s took %.1f s)" % [c["do"], ms / 1000.0])
+	get_tree().quit()
+
+func perform(c: Dictionary) -> void:
+	match str(c["do"]):
+		"new":
+			game.new_game()
+			game.begin(false)
+		"menu":
+			game.new_game()
+			game.menu_scene()
+		"run":
+			await simulate(c)
+		"tap":
+			game.controls.tap(c["a"])
+			game.step(DT)
+		"call":
+			game.call(c["f"])
+		"trip":
+			await trip(c)
+		"story":
+			game.story.jump_to(c["step"])
+		"give":
+			for k: String in c["items"]:
+				game.state.add(k, int(c["items"][k]))
+		"tiers":
+			game.state.tiers = c["t"]
+			game._apply_upgrades()
+		"visit":
+			visit(c)
+		"tag":
+			var p := game.site.point(c["tag"])
+			var up := game.world.up_at(p)
+			var off := game.site.transform.basis * Vector3(c.get("x", 0.0), 0, c.get("z", 5.0))
+			game.hero.place(game.world.surface_point(p + off), -off)
+			game.cam.aim = (-off.normalized() - up * float(c.get("down", 0.12))).normalized()
+			game.cam.snap()
+		"aim":
+			var up2 := game.world.up_at(game.player_position())
+			var n := game.world.north_at(game.player_position())
+			game.cam.aim = (n.rotated(up2, -deg_to_rad(float(c.get("yaw", 0)))) + up2 * tan(deg_to_rad(float(c.get("pitch", -6))))).normalized()
+			game.hero.face = (game.cam.aim - up2 * game.cam.aim.dot(up2)).normalized()
+			game.cam.snap()
+		"orbit":
+			game.cam.orbit_target = game.ship.position + game.world.up_at(game.ship.position) * float(c.get("up", 1.2))
+			game.cam.orbit_dist = c.get("dist", 25.0)
+			game.cam.orbit_pitch = c.get("pitch", 0.12)
+			game.cam.set_orbit(deg_to_rad(c.get("a", 140.0)))
+			game.cam.switch(CameraRig.Mode.ORBIT, 0.0)
+		"fill":
+			game.scatter.fill_now(game.cam.position)
+		"ui":
+			if ui and ui.has_method(c["f"]):
+				ui.callv(c["f"], c.get("args", []))
+		"shot":
+			await shot(c)
+		"print":
+			status(c.get("note", ""))
+
+func visit(c: Dictionary) -> void:
+	var id: String = c["body"]
+	var d := Db.site(id)
+	var w := game.world
+	if c.has("hour"):
+		w.sol.set_local_time(w.sol.get_body(id), d["lon"], c["hour"])
+	if game.site:
+		game._on_reference(id)
+	game._enter(id, d["lon"], d["lat"])
+	game._park_on_pad()
+	game._set_foot(c.get("foot", true))
+	game.leave_ship()
+	game.locked = 0.0
+	game.cam.switch(CameraRig.Mode.FOOT if game.on_foot else CameraRig.Mode.SHIP, 0.0)
+	game.cam.snap()
+
+func simulate(c: Dictionary) -> void:
+	var n := ceili(float(c["t"]) / DT)
+	for i in n:
+		var k := game.controls
+		var s: Array = c.get("steer", [0, 0])
+		k.steer = Vector2(s[0], s[1])
+		k.throttle = c.get("throttle", -1.0)
+		k.boost = c.get("boost", false)
+		k.jump = c.get("jump", false)
+		k.use = c.get("use", false)
+		var l: Array = c.get("look", [0, 0])
+		k.look = Vector2(l[0], l[1]) * DT
+		game.step(DT)
+		if ui and ui.has_method("tick"):
+			ui.call("tick", DT)
+		if i % 60 == 59:
+			await get_tree().process_frame
+
+## Flies to a world with the drive and reports how long it took.
+func trip(c: Dictionary) -> void:
+	game.state.tiers["drive"] = 4
+	if game.on_foot:
+		game.hero.place(game.ship.position - game.ship.basis.x * 6.0, game.ship.basis.x)
+		game.board()
+	await simulate({"t": 0.6})
+	game.land_or_launch()
+	await simulate({"t": 3.0})
+	await simulate({"t": 2.0, "throttle": 0.6, "steer": [0, 0.4]})
+	game.set_course(c["to"])
+	game.drive()
+	var t := 0.0
+	var low := INF
+	while game.ship.phase == Ship.Phase.DRIVE and t < 150.0:
+		await simulate({"t": 0.5})
+		t += 0.5
+		if c.has("log") and fmod(t, float(c["log"])) < 0.01:
+			status("t%.0f" % t)
+		if t > 8.0:
+			low = minf(low, game.ship.ground)
+	print("TRIP to %s: %.1f s, lowest %.0f m" % [c["to"], t, low])
+	await simulate({"t": 1.0})
+	status("arrived")
+	if game.world.field:
+		game.land()
+		await simulate({"t": 13.0})
+		status("down")
+
+func shot(c: Dictionary) -> void:
+	game.scatter.fill_now(game.cam.position)
+	for i in int(c.get("warm", 2)):
+		game.step(DT * float(c.get("dt", 0.2)))
+		if ui and ui.has_method("tick"):
+			ui.call("tick", DT)
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png("%s/%s.png" % [out, c["name"]])
+	print("SHOT ", c["name"], "  draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		" tris=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+
+func status(note: String) -> void:
+	var g := game
+	var p := g.player_position()
+	print("[%s] body=%s foot=%s phase=%s alt=%.1f ground=%.1f speed=%.1f step=%s items=%s |p|=%.0f site=%s" % [note, g.world.ref.id, g.on_foot, Ship.Phase.keys()[g.ship.phase],
+		g.world.altitude(p), g.world.altitude(p) - g.world.surface_height(p) if g.world.field else -1.0, g.hero.speed if g.on_foot else g.ship.speed, g.story.current()["id"], g.state.items, p.length(), g.site.name if g.site else "-"])

@@ -129,7 +129,9 @@ void atm_aerial(vec3 cam, vec3 pos, int steps, out vec3 inscatter, out vec3 tran
 		spread = 1;
 	}
 	vec3 lr, lm, lms;
-	atm_march(ro, rd, t0, dist, steps, spread, sh_haze, lr, lm, lms, trans);
+	// At 1:50 scale every metre holds fifty metres of haze: thin it out close to the eye.
+	float near = mix(0.10, 1.0, smoothstep(100.0, 7000.0, dist));
+	atm_march(ro, rd, t0, dist, steps, spread, sh_haze * near, lr, lm, lms, trans);
 	float c = dot(rd, sh_sun_dir);
-	inscatter = (lr * phase_r(c) + lm * phase_m(c, sh_atm_g) + lms) * sh_sun_e;
+	inscatter = (lr * phase_r(c) + lm * phase_m(c, sh_atm_g * 0.88) * mix(0.6, 1.0, near) + lms) * sh_sun_e;
 }

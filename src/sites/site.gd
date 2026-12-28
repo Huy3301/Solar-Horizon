@@ -1,0 +1,188 @@
+class_name Site
+extends Anchor
+## One landing site: buildings, history, deposits and the relay, all described in data/sites.json.
+
+class Thing:                           ## something the scanner can recognise
+	var codex := ""
+	var tag := ""
+	var item := ""
+	var pos := Vector3.ZERO            ## local
+	var radius := 1.0
+	var node: Node3D
+
+var data: Dictionary
+var solids := Colliders.new()
+var things: Array[Thing] = []
+var deposits: Array[Deposit] = []
+var relay: Relay
+var pad := Vector3.ZERO
+var pad_radius := 15.0
+var pad_height := 0.0
+var lava := Vector3.ZERO
+var lava_radius := 0.0
+var gate: Gate
+var dish: Node3D
+var tags: Dictionary = {}              ## tag -> local position
+var _lava_mat: ShaderMaterial
+var _t := 0.0
+
+## Levels the ground for buildings. Must run before anything reads heights at the site.
+static func level_ground(w: World) -> void:
+	var d := Db.site(w.ref.id)
+	if d.is_empty() or w.field == null or not w.field.flats.is_empty():
+		return
+	var a := Anchor.new()
+	a.world = w
+	a.body_id = w.ref.id
+	var c := SolarSystem.dir_from_lonlat(w.ref, d["lon"], d["lat"])
+	a.bp = D3.mul(c, w.ref.radius)
+	a.axes = D3.tangent_frame(c)
+	var todo: Array = (d["flats"] as Array).duplicate()
+	if d.has("lava"):
+		var l: Array = d["lava"]
+		todo.append([l[0], l[1], l[2] + 3.0, l[2] + 24.0, -2.2])
+	var made: Array = []
+	for f: Array in todo:
+		var sum := 0.0
+		for i in 9:
+			var r := 0.0 if i == 0 else float(f[2]) * 0.8
+			var dir := a.dir_of(f[0] + cos(i * TAU / 8.0) * r, f[1] + sin(i * TAU / 8.0) * r)
+			sum += w.field.height(dir[0], dir[1], dir[2])
+		var h := sum / 9.0 + (float(f[4]) if f.size() > 4 else 0.0)
+		if w.field.sea:
+			h = maxf(h, 5.0)
+		made.append([a.dir_of(f[0], f[1]), f[2], f[3], h])
+	for m: Array in made:
+		w.field.add_flat(m[0], m[1], m[2], m[3])
+	a.free()
+	w.refresh_flats()
+
+func build(w: World, state: GameState) -> void:
+	data = Db.site(w.ref.id)
+	name = "Site_" + w.ref.id
+	level_ground(w)
+	var c := SolarSystem.dir_from_lonlat(w.ref, data["lon"], data["lat"])
+	pin(w, c, w.field.height(c[0], c[1], c[2]))
+	var dust := w.dust_color()
+	pad = on_ground(data["pad"][0], data["pad"][1])
+	tags["pad"] = pad
+	for p: Dictionary in data["props"]:
+		_prop(p, dust)
+	for i in (data["deposits"] as Array).size():
+		var q: Array = data["deposits"][i]
+		_deposit(q, "%s:%d" % [w.ref.id, i], state, dust)
+	if data.has("relay"):
+		var r: Array = data["relay"]
+		relay = Relay.new()
+		relay.name = "Relay"
+		add_child(relay)
+		relay.setup(w.ref.id, int(data["nodes"]), w.ref.gravity, dust)
+		relay.position = on_ground(r[0], r[1])
+		relay.basis = Basis(Vector3.UP, atan2(r[0], r[1]) )
+		solids.drum(Transform3D(Basis.IDENTITY, relay.position - Vector3.UP), 1.5, 9.0)
+		tags["relay"] = relay.position
+		_thing("relay", "relay", relay.position + Vector3(0, 2, 0), 4.0, relay.stone)
+		if w.ref.id in state.shards:
+			relay.mark_done()
+	if data.has("lava"):
+		_make_lava(data["lava"])
+
+func _face(x: float, z: float, deg: float) -> Basis:
+	return Basis(Quaternion(Vector3.UP, up_of(x, z))) * Basis(Vector3.UP, -deg_to_rad(deg))
+
+func _prop(p: Dictionary, dust: Vector3) -> void:
+	var m: String = p["m"]
+	var x := float(p["x"])
+	var z := float(p["z"])
+	var s := float(p.get("s", 1.0))
+	var xf := Transform3D(_face(x, z, p.get("r", 0.0)), on_ground(x, z))
+	if m == "gate":
+		gate = Gate.new()
+		add_child(gate)
+		gate.setup(dust)
+		gate.transform = xf
+	else:
+		var n := Props.spawn(m, Props.material(p.get("dust", 0.12), dust))
+		if m == "base_pad":
+			xf.origin += xf.basis.y * 0.22
+			pad_height = 0.22
+			solids.drum(xf.translated_local(Vector3(0, -1.0, 0)), 16.0, 1.0)
+		n.transform = xf.scaled_local(Vector3.ONE * s)
+		add_child(n)
+		if m == "base_dish":
+			dish = n.find_child("DishHead")
+			if dish:
+				dish.rotation.x = deg_to_rad(float(p.get("tilt", 30.0)))
+	Props.add_solids(solids, m, xf, s)
+	if p.has("tag"):
+		tags[p["tag"]] = xf.origin
+	if p.has("codex"):
+		var h := {"base_dish": 8.0, "gate": 6.0}.get(m, 1.2) as float
+		_thing(p["codex"], p.get("tag", ""), xf.origin + xf.basis.y * h, {"base_dish": 16.0, "gate": 30.0, "apollo": 6.0}.get(m, 3.0), get_child(-1))
+
+func _thing(codex: String, tag: String, pos: Vector3, radius: float, node: Node3D, item := "") -> void:
+	var t := Thing.new()
+	t.codex = codex
+	t.tag = tag
+	t.pos = pos
+	t.radius = radius
+	t.node = node
+	t.item = item
+	things.append(t)
+
+func _deposit(q: Array, key: String, state: GameState, dust: Vector3) -> void:
+	var d := Deposit.new()
+	var s := 1.25 + 0.35 * sin(float(key.hash() % 100))
+	d.setup(q[0], key, s, dust)
+	d.position = on_ground(q[1], q[2], -0.06)
+	d.basis = Basis(Quaternion(Vector3.UP, normal_of(q[1], q[2]))) * Basis(Vector3.UP, float(key.hash() % 628) * 0.01)
+	add_child(d)
+	d.solids = solids
+	d.shape = solids.drum(Transform3D(Basis.IDENTITY, d.position - Vector3(0, 0.5, 0)), 0.75 * s, 1.1 * s)
+	deposits.append(d)
+	var gone: Variant = state.mined.get(key)
+	if gone != null and state.play_time - float(gone) < Deposit.REGROW:
+		d.vanish()
+		solids.remove(d.shape)
+	_thing(Db.item(q[0])["codex"], "", d.position + Vector3(0, 0.6, 0), 1.2, d, q[0])
+
+func _make_lava(l: Array) -> void:
+	lava = on_ground(l[0], l[1], 0.55)
+	lava_radius = l[2]
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(l[2], l[2]) * 2.5
+	pm.subdivide_width = 24
+	pm.subdivide_depth = 24
+	mi.mesh = pm
+	_lava_mat = ShaderMaterial.new()
+	_lava_mat.shader = load("res://shaders/lava.gdshader")
+	_lava_mat.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
+	_lava_mat.set_shader_parameter("radius", l[2])
+	mi.material_override = _lava_mat
+	mi.position = lava
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	for i in 3:
+		var o := OmniLight3D.new()
+		o.position = lava + Vector3(cos(i * 2.1) * l[2] * 0.55, 3.0, sin(i * 2.1) * l[2] * 0.55)
+		o.omni_range = 34.0
+		o.light_color = Color(1.0, 0.42, 0.12)
+		o.light_energy = 5.0
+		add_child(o)
+	tags["lava"] = lava + Vector3(0, 0.5, 0)
+	_thing("loki", "lava", lava, l[2], mi)
+
+func tick(dt: float) -> void:
+	_t += dt
+	for d in deposits:
+		d.animate(dt)
+	if relay:
+		relay.animate(dt)
+	if gate:
+		gate.animate(dt)
+	if dish:
+		dish.rotation.y = sin(_t * 0.05) * 0.5
+
+func point(tag: String) -> Vector3:
+	return transform * (tags.get(tag, Vector3.ZERO) as Vector3)

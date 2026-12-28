@@ -6,6 +6,7 @@
 
 #include "res://shaders/lib/height.gdshaderinc"
 #include "res://shaders/lib/atmo.gdshaderinc"
+#include "res://shaders/lib/scan.gdshaderinc"
 
 uniform mat3 anchor;               // body directions of render-space X, Y, Z
 uniform float anchor_alt;          // height of the render origin above the datum

@@ -59,6 +59,7 @@ var _near := LOCAL_SPEED
 var _pull := 0.0
 var _hurt_wait := 0.0
 var _hover := 0.0
+var lift := 0.0                        ## height of the pad under the gear
 
 var body_node: Node3D                  ## visual, banks and shakes
 var _gears: Array[Node3D] = []
@@ -190,7 +191,7 @@ func forward() -> Vector3:
 func park(p: Vector3, heading: Vector3) -> void:
 	var up := world.surface_normal(p, 3.0).slerp(world.up_at(p), 0.35)
 	basis = Basis.looking_at((heading - up * heading.dot(up)).normalized(), up)
-	position = world.surface_point(p) + up * GEAR_HEIGHT
+	position = world.surface_point(p, lift) + up * GEAR_HEIGHT
 	phase = Phase.LANDED
 	throttle = 0.0
 	speed = 0.0
@@ -252,7 +253,7 @@ func begin_landing(spot := Vector3.INF, heading := Vector3.ZERO) -> bool:
 	_land_t = 0.0
 	var up := world.up_at(p)
 	_land_up = world.surface_normal(p, 3.0).slerp(up, 0.35).normalized()
-	_land_pos = world.surface_point(p) + _land_up * GEAR_HEIGHT
+	_land_pos = world.surface_point(p, lift) + _land_up * GEAR_HEIGHT
 	var f := heading if heading != Vector3.ZERO else forward()
 	f = (f - _land_up * f.dot(_land_up))
 	_land_fwd = f.normalized() if f.length() > 0.01 else (basis.y - _land_up * basis.y.dot(_land_up)).normalized()
@@ -516,13 +517,24 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	var goal := rel
 	var stop := b.radius * 1.55
 	var on_site := auto_site.size() == 3
+	var up_here := world.up_at(position)
 	if on_site:
-		# aim above the site, not at the middle of the planet
+		# come down on the site from above, never along the ground
 		var up_site := world.body_dir_to_render(b, auto_site)
-		var hover := b.radius + clampf(b.radius * 0.012, 420.0, 1400.0)
-		goal = D3.add(rel, D3.mul(D3.from3(up_site), hover))
+		var from_center := D3.mul(rel, -1.0)
+		var r_now := D3.length(from_center)
+		var cosang := (from_center[0] * up_site.x + from_center[1] * up_site.y + from_center[2] * up_site.z) / r_now
+		var along := b.radius * acos(clampf(cosang, -1.0, 1.0))
+		var hover := clampf(b.radius * 0.012, 420.0, 1400.0) + clampf((along - 1500.0) * 0.32, 0.0, b.radius * 0.5)
+		goal = D3.add(rel, D3.mul(D3.from3(up_site), b.radius + hover))
 	var dist := D3.length(goal)
 	var dir := Vector3(goal[0] / dist, goal[1] / dist, goal[2] / dist)
+	if b != world.ref:
+		# leave the old world behind before turning to the new one
+		var clear := altitude / (world.ref.radius * 0.55)
+		if clear < 1.0:
+			var side := dir - up_here * minf(dir.dot(up_here), 0.0)
+			dir = (up_here * (1.0 - clear * 0.75) + side.normalized() * (0.25 + 0.75 * clear)).normalized()
 	dir = _around(dir, dist)
 	var near := minf(_near, world.nearest_other(position))
 	vmax = maxf(_local_limit() * 1.6, drive_k * near)
@@ -539,9 +551,8 @@ func _sim_drive(dt: float, c: Controls) -> void:
 		var turn := minf(ang, (0.25 + ang * 1.3) * dt * 1.4)
 		rotate_basis(axis.normalized(), turn)
 		_bank = lerpf(_bank, clampf(-axis.dot(basis.y) * 1.4, -0.8, 0.8), 1.0 - exp(-2.5 * dt))
-	var up := world.up_at(position)
-	if altitude < world.ref.radius * 0.6 and absf(forward().dot(up)) < 0.95:
-		rotate_basis(basis.z, clampf(-atan2(basis.x.dot(up), basis.y.dot(up)), -1.0, 1.0) * 1.2 * dt)
+	if altitude < world.ref.radius * 0.6 and absf(forward().dot(up_here)) < 0.95:
+		rotate_basis(basis.z, clampf(-atan2(basis.x.dot(up_here), basis.y.dot(up_here)), -1.0, 1.0) * 1.2 * dt)
 	engine_level = lerpf(engine_level, 1.55, 1.0 - exp(-dt * 2.0))
 	var step := minf(speed * dt, dist * 0.9)
 	if speed < 3000.0:
@@ -605,14 +616,14 @@ func _visuals(dt: float) -> void:
 	for m in _flames:
 		m.set_shader_parameter("power", flame)
 	_glow.set_shader_parameter("power", flame)
-	var lift := 0.0
+	var jets := 0.0
 	if phase == Phase.TAKEOFF or phase == Phase.LANDING:
-		lift = 1.0
+		jets = 1.0
 	elif phase == Phase.FLY:
-		lift = (1.0 - smoothstep(8.0, 60.0, speed)) * 0.75
+		jets = (1.0 - smoothstep(8.0, 60.0, speed)) * 0.75
 	for i in _lifts.size():
-		_lifts[i].set_shader_parameter("power", lift)
-		_lift_nodes[i].visible = lift > 0.02
+		_lifts[i].set_shader_parameter("power", jets)
+		_lift_nodes[i].visible = jets > 0.02
 	_wash.light_energy = flame * 1.2
 	_beam.light_energy = move_toward(_beam.light_energy, 9.0 if lights_on else 0.0, dt * 20.0)
 	_beam.visible = _beam.light_energy > 0.05
@@ -622,7 +633,7 @@ func _visuals(dt: float) -> void:
 	_mat.set_shader_parameter("heat_dir", (forward() - basis.y * 0.55).normalized())
 	_mat.set_shader_parameter("lamp", 0.55 + 0.45 * float(fmod(Time.get_ticks_msec() * 0.001, 1.6) < 0.8))
 	# dust blown off the ground
-	var near_ground := world.field != null and altitude < 4000.0 and ground < 24.0 and (lift > 0.1 or speed > 40.0) and phase != Phase.LANDED
+	var near_ground := world.field != null and altitude < 4000.0 and ground < 24.0 and (jets > 0.1 or speed > 40.0) and phase != Phase.LANDED
 	_dust.emitting = near_ground
 	if near_ground:
 		var up := world.up_at(position)

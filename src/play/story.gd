@@ -1,0 +1,200 @@
+class_name Story
+extends RefCounted
+## Walks through data/story.json one step at a time.
+
+signal step_started(step: Dictionary)
+signal step_done(step: Dictionary)
+signal say(who: String, text: String)
+signal ending
+
+var game: Game
+var steps: Array = Db.steps()
+var waiting := 0.0                     ## breathing space between steps
+var moved := 0.0
+var _lines: Array = []
+var _line_wait := 0.0
+var _started := false
+
+func current() -> Dictionary:
+	return steps[game.state.step]
+
+func kind() -> String:
+	return current()["kind"]
+
+func begin(resume := false) -> void:
+	_started = true
+	moved = 0.0
+	var s := current()
+	if not resume:
+		game.state.step_progress = 0.0
+	for l: Array in s.get("say", []):
+		_lines.append(l)
+	step_started.emit(s)
+
+func speaking() -> bool:
+	return not _lines.is_empty() or _line_wait > 0.0
+
+func skip_line() -> void:
+	_line_wait = 0.0
+
+func queue(lines: Array) -> void:
+	_lines.append_array(lines)
+
+func tick(dt: float) -> void:
+	_line_wait = maxf(_line_wait - dt, 0.0)
+	if _line_wait <= 0.0 and not _lines.is_empty():
+		var l: Array = _lines.pop_front()
+		say.emit(l[0], l[1])
+		_line_wait = 1.9 + str(l[1]).length() * 0.052
+	if waiting > 0.0:
+		waiting -= dt
+		if waiting <= 0.0:
+			begin()
+		return
+	if _started and _check(dt):
+		complete()
+
+func complete() -> void:
+	var s := current()
+	step_done.emit(s)
+	for l: Array in s.get("after", []):
+		_lines.append(l)
+	if game.state.step < steps.size() - 1:
+		game.state.step += 1
+		game.state.step_progress = 0.0
+	waiting = 1.2
+	game.save_soon()
+
+func jump_to(id: String) -> void:
+	game.state.step = Db.step_index(id)
+	_lines.clear()
+	waiting = 0.0
+	begin()
+
+func _check(dt: float) -> bool:
+	var s := current()
+	var st := game.state
+	match str(s["kind"]):
+		"move":
+			if game.on_foot:
+				st.step_progress += game.hero.speed * dt
+			return st.step_progress >= float(s["amount"])
+		"mine":
+			for k: String in s["need"]:
+				if st.count(k) < int(s["need"][k]):
+					return false
+			return true
+		"jet":
+			if game.on_foot and not game.hero.grounded:
+				st.step_progress = maxf(st.step_progress, game.world.altitude(game.hero.position) - game.world.ground_height(game.hero.position))
+			return st.step_progress >= float(s["amount"]) and game.hero.grounded
+		"board":
+			return not game.on_foot
+		"takeoff":
+			return not game.on_foot and game.ship.phase != Ship.Phase.LANDED and game.ship.phase != Ship.Phase.TAKEOFF
+		"travel":
+			return game.world.ref.id == s["body"] and game.arrived_at == s["body"] and game.ship.phase != Ship.Phase.DRIVE
+		"land":
+			return game.world.ref.id == s["body"] and game.ship.phase == Ship.Phase.LANDED and game.near_site(420.0)
+		"goto":
+			return game.world.ref.id == s["body"] and game.site != null and game.on_foot and game.hero.position.distance_to(game.site.point(s["tag"])) < float(s["radius"])
+		"relay":
+			return str(s["body"]) in st.shards
+		"craft":
+			return st.tier(s["upgrade"]) >= int(s["tier"])
+	return false
+
+## Things that happen elsewhere: scans, rings, the gate.
+func notify(event: String, a := "", b := "", c := "") -> void:
+	if waiting > 0.0:
+		return
+	var s := current()
+	match event:
+		"scan":
+			if s["kind"] == "scan" and (a == s["codex"]) and (not s.has("item") or c == s["item"]):
+				complete()
+		"rings", "gate_key", "gate_fly":
+			if s["kind"] == event:
+				complete()
+
+## Where the objective marker belongs, in render space, or INF.
+func marker() -> Vector3:
+	if waiting > 0.0:
+		return Vector3.INF
+	var s := current()
+	var here := game.world.ref.id
+	if s.has("body") and s["kind"] != "travel" and s["body"] != here:
+		return Vector3.INF
+	match str(s["kind"]):
+		"scan":
+			if s.has("item"):
+				return _deposit(s["item"])
+			return game.site.point(s["tag"]) if game.site else Vector3.INF
+		"goto", "relay", "gate_key", "gate_fly":
+			var tag: String = s.get("tag", "relay")
+			if game.site == null:
+				return Vector3.INF
+			var up := game.world.up_at(game.site.point(tag))
+			if s["kind"] == "relay" and game.site.relay and game.site.relay.state == Relay.State.RUNNING:
+				return game.site.transform * game.site.relay.transform * game.site.relay.nearest(game.site.relay.global_transform.affine_inverse() * game.hero.chest())
+			return game.site.point(tag) + up * (26.0 if s["kind"] == "gate_fly" else 3.0)
+		"mine":
+			for k: String in s["need"]:
+				if game.state.count(k) < int(s["need"][k]):
+					return _deposit(k)
+		"craft":
+			var up2 := Db.upgrade(s["upgrade"])
+			var cost: Dictionary = up2["tiers"][int(s["tier"])]["cost"]
+			for k: String in cost:
+				if game.state.count(k) < int(cost[k]):
+					var p := _deposit(k)
+					if p != Vector3.INF:
+						return p
+			return game.ship.position + game.world.up_at(game.ship.position) * 3.0 if game.on_foot else Vector3.INF
+		"board":
+			return game.ship.position + game.world.up_at(game.ship.position) * 3.0
+		"land":
+			return game.site.point("pad") if game.site else Vector3.INF
+		"rings":
+			return game.run.current() if game.run else Vector3.INF
+	return Vector3.INF
+
+func _deposit(item: String) -> Vector3:
+	if game.site == null:
+		return Vector3.INF
+	var best := Vector3.INF
+	var bd := INF
+	var me := game.player_position()
+	for d in game.site.deposits:
+		if d.item == item and d.alive():
+			var p := game.site.transform * d.position
+			var l := p.distance_to(me)
+			if l < bd:
+				bd = l
+				best = p
+	return best + game.world.up_at(best) * 1.2 if best != Vector3.INF else best
+
+## "4 / 12 titanium" and the like for the objective card.
+func progress_text() -> String:
+	var s := current()
+	var st := game.state
+	match str(s["kind"]):
+		"mine":
+			return _counts(s["need"])
+		"craft":
+			if st.tier(s["upgrade"]) >= int(s["tier"]):
+				return ""
+			var t := _counts(Db.upgrade(s["upgrade"])["tiers"][int(s["tier"])]["cost"])
+			return t
+		"rings":
+			return "%d / %d" % [game.run.next, game.run.points.size()] if game.run else ""
+		"relay":
+			if game.site and game.site.relay and game.site.relay.state == Relay.State.RUNNING:
+				return "%d left   %d s" % [game.site.relay.nodes.size(), ceili(game.site.relay.time_left)]
+	return ""
+
+func _counts(need: Dictionary) -> String:
+	var out: PackedStringArray = []
+	for k: String in need:
+		out.append("%s %d/%d" % [Db.item(k)["name"], mini(game.state.count(k), int(need[k])), int(need[k])])
+	return "   ".join(out)

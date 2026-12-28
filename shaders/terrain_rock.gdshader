@@ -18,5 +18,6 @@ void fragment() {
 	ROUGHNESS = clamp(ro * rough_scale, 0.08, 1.0);
 	float up = dot(nw, normalize(d * anchor)) * 0.5 + 0.5;
 	EMISSION = al * v_sky * ao * mix(0.35, 1.0, up) / A_PI * v_trans + v_inscatter;
+	EMISSION += scan_ring((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	SPECULAR = 0.0;
 }

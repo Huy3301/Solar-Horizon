@@ -48,3 +48,5 @@ for f in sorted(glob.glob('assets/noise/*.png')):
     write(f, 'texture', TEX2D, compress__high_quality='true')
 for f in sorted(glob.glob('assets/models/*.png')):
     write(f, 'texture', TEX2D, compress__high_quality='true', compress__normal_map=1 if f.endswith('_normal.png') else 2)
+for f in sorted(glob.glob('assets/scatter/*.png')):
+    write(f, 'texture', TEX2D, compress__high_quality='true', compress__normal_map=2)

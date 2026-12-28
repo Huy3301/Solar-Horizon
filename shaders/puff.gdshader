@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode unshaded, depth_draw_never, blend_mix, cull_disabled, fog_disabled, shadows_disabled;
 // Billboard dust: noise-eroded, lit by sky and sun like everything else.
 #include "res://shaders/lib/lit.gdshaderinc"
-uniform vec3 color : source_color = vec3(0.6, 0.5, 0.4);
+uniform vec3 color = vec3(0.33, 0.22, 0.13);
 uniform sampler2D tex_noise : filter_linear_mipmap, repeat_enable;
 varying float v_seed;
 varying vec3 v_light;

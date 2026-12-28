@@ -91,4 +91,5 @@ void fragment() {
 	EMISSION += al * v_sky * ao * mix(0.35, 1.0, upk) / A_PI * v_trans * mix(0.8, 1.0, shade) + v_inscatter;
 	float nl = texture(tex_night, d).r;
 	EMISSION += vec3(1.0, 0.70, 0.38) * nl * nl * 1.6 * smoothstep(0.05, -0.10, mus) * v_trans;
+	EMISSION += scan_ring((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }

@@ -1,0 +1,103 @@
+class_name Quality
+## Graphics level, and a governor that keeps the phone cool and the frame rate steady.
+##
+## Resolution scale is the first thing to give: it follows a slow average of frame time and
+## Android's thermal headroom forecast, so quality drifts down gently instead of the phone
+## throttling hard a few minutes in.
+
+const LEVELS := ["low", "medium", "high", "ultra"]
+const SET := {
+	"low":    {"scale": 0.60, "msaa": 0, "shadow": 1024, "quads": 64, "haze": 4, "tshadow": 3, "scatter": 0.35, "glow": true, "clouds": 1, "lod": 1.4},
+	"medium": {"scale": 0.72, "msaa": 1, "shadow": 1536, "quads": 80, "haze": 5, "tshadow": 5, "scatter": 0.65, "glow": true, "clouds": 2, "lod": 1.0},
+	"high":   {"scale": 0.85, "msaa": 1, "shadow": 2048, "quads": 96, "haze": 6, "tshadow": 6, "scatter": 1.0, "glow": true, "clouds": 2, "lod": 1.0},
+	"ultra":  {"scale": 1.00, "msaa": 2, "shadow": 4096, "quads": 128, "haze": 8, "tshadow": 8, "scatter": 1.35, "glow": true, "clouds": 3, "lod": 0.8}}
+
+static var level := "high"
+static var scale := 0.85               ## what the governor currently allows
+static var _slow := 0.0
+static var _good := 0.0
+static var _avg := 0.0
+static var _therm := 0.0
+static var _pm: Object
+static var _pm_tried := false
+static var headroom := 0.0
+
+static func opt(k: String) -> Variant:
+	return SET[level][k]
+
+static func detect() -> String:
+	if not OS.has_feature("mobile"):
+		return "high"
+	var gpu := RenderingServer.get_video_adapter_name().to_lower()
+	var ram := int(OS.get_memory_info().get("physical", 0)) / 1073741824.0
+	var digits := RegEx.create_from_string("[0-9]{3,4}").search(gpu)
+	var n := digits.get_string().to_int() if digits else 0
+	if gpu.contains("adreno"):
+		if n >= 740 and ram > 7.0:
+			return "high"
+		return "medium" if n >= 640 else "low"
+	if gpu.contains("xclipse"):
+		return "high" if n >= 940 else "medium"
+	if gpu.contains("immortalis"):
+		return "high"
+	if gpu.contains("mali"):
+		return "medium" if n >= 710 or (n >= 76 and n < 100) else "low"
+	return "medium" if ram > 5.5 else "low"
+
+static func refresh() -> void:
+	level = Settings.quality if Settings.quality in LEVELS else detect()
+	scale = SET[level]["scale"]
+
+static func apply_world(w: World) -> void:
+	refresh()
+	w.quality["terrain_quads"] = opt("quads")
+	w.quality["haze_steps"] = opt("haze")
+	w.quality["terrain_shadow_steps"] = opt("tshadow")
+
+static func apply_view(v: Viewport) -> void:
+	v.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	v.scaling_3d_scale = scale
+	v.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][opt("msaa")]
+	RenderingServer.directional_shadow_atlas_set_size(opt("shadow"), true)
+	Engine.max_fps = Settings.fps
+
+## Call every frame with the real, unclamped frame time.
+static func govern(v: Viewport, dt: float) -> void:
+	if not OS.has_feature("mobile") or dt > 0.4:
+		return
+	var goal := 1.0 / Settings.fps
+	_avg = lerpf(_avg if _avg > 0.0 else dt, dt, 0.03)
+	_therm -= dt
+	if _therm <= 0.0:
+		_therm = 10.0
+		headroom = _thermal()
+	var hot := headroom > 0.92
+	if _avg > goal * 1.16 or hot:
+		_slow += dt
+		_good = 0.0
+	elif _avg < goal * 1.05 and headroom < 0.80:
+		_good += dt
+		_slow = maxf(_slow - dt, 0.0)
+	var top: float = SET[level]["scale"]
+	if _slow > 3.0 and scale > 0.5:
+		scale = maxf(scale - 0.08, 0.5)
+		_slow = 0.0
+		v.scaling_3d_scale = scale
+	elif _good > 25.0 and scale < top:
+		scale = minf(scale + 0.05, top)
+		_good = 0.0
+		v.scaling_3d_scale = scale
+
+## 0 = cool, 1 = about to throttle severely; forecast for 10 s from now.
+static func _thermal() -> float:
+	if not _pm_tried:
+		_pm_tried = true
+		if Engine.has_singleton("AndroidRuntime"):
+			var rt := Engine.get_singleton("AndroidRuntime")
+			var ctx: Object = rt.call("getApplicationContext")
+			if ctx:
+				_pm = ctx.call("getSystemService", "power")
+	if _pm == null:
+		return 0.0
+	var h: Variant = _pm.call("getThermalHeadroom", 10)
+	return float(h) if (h is float or h is int) and is_finite(float(h)) else 0.0

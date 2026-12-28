@@ -1,0 +1,97 @@
+{
+  "earth": {
+    "name": "Adelaide Base", "lon": 138.60, "lat": -34.93, "hour": -52, "codex": "adelaide",
+    "pad": [0, 0], "heading": 20, "spawn": [-33, 27, 40],
+    "flats": [[0, 0, 120, 230]],
+    "props": [
+      {"m": "base_pad", "x": 0, "z": 0, "on": "pad"},
+      {"m": "base_hangar", "x": -62, "z": -26, "r": 70, "dust": 0.1},
+      {"m": "base_dome", "x": -44, "z": 48, "r": 30},
+      {"m": "base_dome", "x": -72, "z": 34, "r": 95, "s": 0.8},
+      {"m": "base_tower", "x": 34, "z": 52, "r": 200},
+      {"m": "base_dish", "x": 62, "z": -44, "r": 215, "codex": "dish", "tag": "dish", "tilt": 38},
+      {"m": "solar_array", "x": 52, "z": 14, "r": 0}, {"m": "solar_array", "x": 59, "z": 14, "r": 0}, {"m": "solar_array", "x": 66, "z": 14, "r": 0},
+      {"m": "solar_array", "x": 52, "z": 21, "r": 0}, {"m": "solar_array", "x": 59, "z": 21, "r": 0}, {"m": "solar_array", "x": 66, "z": 21, "r": 0},
+      {"m": "solar_array", "x": 52, "z": 28, "r": 0}, {"m": "solar_array", "x": 59, "z": 28, "r": 0}, {"m": "solar_array", "x": 66, "z": 28, "r": 0},
+      {"m": "container", "x": -34, "z": -24, "r": 12}, {"m": "container", "x": -33.2, "z": -30.6, "r": 8}, {"m": "container", "x": -29, "z": -38, "r": 62},
+      {"m": "container", "x": 24, "z": 40, "r": 85},
+      {"m": "light_mast", "x": 21, "z": -13, "r": 120}, {"m": "light_mast", "x": -21, "z": -13, "r": 240}, {"m": "light_mast", "x": 0, "z": 25, "r": 0},
+      {"m": "light_mast", "x": -30, "z": 38, "r": 200}, {"m": "light_mast", "x": 44, "z": -30, "r": 60}
+    ],
+    "deposits": [["iron", 24, -34], ["iron", 33, -27], ["iron", -60, 78], ["carbon", 92, -70]],
+    "run": {"start": [0, -320], "dir": -10, "n": 10, "alt": 70, "gap": 300, "turn": 17}
+  },
+  "moon": {
+    "name": "Tranquility Base", "lon": 23.47, "lat": 0.67, "codex": "tranquility",
+    "pad": [70, 40], "heading": 300,
+    "flats": [[0, 0, 16, 40], [70, 40, 20, 44], [-190, -150, 24, 60]],
+    "props": [
+      {"m": "apollo", "x": 0, "z": 0, "r": 20, "codex": "apollo11", "tag": "relic"},
+      {"m": "beacon", "x": 54, "z": 40, "r": 0}, {"m": "beacon", "x": 86, "z": 40, "r": 0},
+      {"m": "drill", "x": 104, "z": 88, "r": 15, "dust": 0.4}, {"m": "container", "x": 93, "z": 98, "r": 70, "dust": 0.4}
+    ],
+    "relay": [-190, -150], "nodes": 3,
+    "deposits": [["titanium", 34, -26], ["titanium", 58, -60], ["titanium", -52, -30], ["titanium", 118, 30], ["helium", 22, 52], ["helium", -36, 34], ["helium", 96, -18], ["helium", -110, -70], ["titanium", -140, -118]],
+    "run": {"start": [120, -420], "dir": 25, "n": 10, "alt": 45, "gap": 280, "turn": 22}
+  },
+  "mars": {
+    "name": "Jezero Crater", "lon": 77.45, "lat": 18.44, "hour": -40, "codex": "jezero",
+    "pad": [60, 60], "heading": 310,
+    "flats": [[0, 0, 12, 40], [60, 60, 20, 48], [-220, 130, 24, 64]],
+    "props": [
+      {"m": "perseverance", "x": 0, "z": 0, "r": 60, "codex": "perseverance", "tag": "relic", "dust": 0.75},
+      {"m": "beacon", "x": 44, "z": 60, "r": 0}, {"m": "beacon", "x": 76, "z": 60, "r": 0},
+      {"m": "solar_array", "x": 96, "z": 34, "r": 10, "dust": 0.8}, {"m": "container", "x": 98, "z": 44, "r": 100, "dust": 0.6}
+    ],
+    "relay": [-220, 130], "nodes": 4,
+    "deposits": [["iron", 24, 30], ["iron", -34, 52], ["iron", 90, 100], ["carbon", 40, -30], ["carbon", -60, 10], ["carbon", -90, 88], ["carbon", 120, 40], ["iron", -150, 96]],
+    "run": {"start": [260, -260], "dir": 40, "n": 11, "alt": 50, "gap": 280, "turn": 26}
+  },
+  "io": {
+    "name": "Loki Patera", "lon": 51.0, "lat": 13.0, "codex": "loki",
+    "pad": [50, 50], "heading": 300,
+    "flats": [[50, 50, 20, 50], [-170, -140, 24, 64]],
+    "props": [
+      {"m": "beacon", "x": 34, "z": 50, "r": 0}, {"m": "beacon", "x": 66, "z": 50, "r": 0}
+    ],
+    "lava": [-30, 30, 26],
+    "relay": [-170, -140], "nodes": 4,
+    "deposits": [["sulfur", 20, 10], ["sulfur", 84, 24], ["sulfur", -10, 82], ["sulfur", -70, -40], ["iron", 60, -30], ["sulfur", 110, 84], ["sulfur", -120, -90]],
+    "run": {"start": [-300, 260], "dir": 100, "n": 11, "alt": 50, "gap": 270, "turn": 26}
+  },
+  "europa": {
+    "name": "Conamara Chaos", "lon": 87.3, "lat": 9.7, "codex": "conamara",
+    "pad": [40, 40], "heading": 320,
+    "flats": [[40, 40, 20, 50], [180, -170, 24, 64]],
+    "props": [
+      {"m": "beacon", "x": 24, "z": 40, "r": 0}, {"m": "beacon", "x": 56, "z": 40, "r": 0}, {"m": "drill", "x": 78, "z": 70, "r": 30}
+    ],
+    "relay": [180, -170], "nodes": 5,
+    "deposits": [["ice", 10, 10], ["ice", 74, 20], ["ice", -10, 60], ["ice", 100, -60], ["ice", 60, 96], ["ice", 140, -110], ["carbon", -50, 20]],
+    "run": {"start": [-260, -300], "dir": 200, "n": 11, "alt": 45, "gap": 270, "turn": 28}
+  },
+  "titan": {
+    "name": "Shangri-La shore", "lon": 167.7, "lat": -10.3, "codex": "shangrila",
+    "pad": [50, 40], "heading": 300,
+    "flats": [[0, 0, 14, 40], [50, 40, 20, 50], [-160, 190, 24, 64]],
+    "props": [
+      {"m": "huygens", "x": 0, "z": 0, "r": 30, "codex": "huygens", "tag": "relic", "dust": 0.5},
+      {"m": "beacon", "x": 34, "z": 40, "r": 0}, {"m": "beacon", "x": 66, "z": 40, "r": 0}
+    ],
+    "relay": [-160, 190], "nodes": 5,
+    "deposits": [["tholin", 16, 34], ["tholin", -30, 20], ["tholin", 80, 0], ["ice", 30, -30], ["tholin", -60, 80], ["ice", 90, 70], ["tholin", -110, 140], ["tholin", 100, 40]],
+    "run": {"start": [300, 200], "dir": 150, "n": 12, "alt": 60, "gap": 260, "turn": 28}
+  },
+  "pluto": {
+    "name": "Sputnik Planitia", "lon": 172.0, "lat": 20.0, "codex": "sputnik",
+    "pad": [0, 150], "heading": 0,
+    "flats": [[0, 150, 22, 60], [0, 0, 46, 110], [48, 96, 10, 30]],
+    "props": [
+      {"m": "gate", "x": 0, "z": 0, "r": 0, "tag": "gate", "codex": "gate"},
+      {"m": "newhorizons", "x": 48, "z": 96, "r": 200, "codex": "newhorizons", "tag": "relic"},
+      {"m": "beacon", "x": -16, "z": 150, "r": 0}, {"m": "beacon", "x": 16, "z": 150, "r": 0}
+    ],
+    "deposits": [["nitrogen", 30, 130], ["nitrogen", -44, 120], ["nitrogen", 70, 170], ["ice", -70, 160], ["nitrogen", -60, 60], ["ice", 90, 60]],
+    "run": {"start": [320, 260], "dir": 60, "n": 12, "alt": 50, "gap": 260, "turn": 28}
+  }
+}

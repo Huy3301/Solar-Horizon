@@ -2,11 +2,12 @@ shader_type spatial;
 render_mode ambient_light_disabled, cull_back, specular_schlick_ggx, diffuse_lambert;
 // Buildings, probes, relics: vertex colour + occlusion, UV2 = roughness / metallic-or-lamp.
 #include "res://shaders/lib/lit.gdshaderinc"
+#include "res://shaders/lib/scan.gdshaderinc"
 
 global uniform float sh_time;
 uniform sampler2D tex_noise : filter_linear_mipmap, repeat_enable;
 uniform float grime = 0.5;
-uniform vec3 dust_color : source_color = vec3(0.5, 0.4, 0.3);
+uniform vec3 dust_color = vec3(0.5, 0.4, 0.3);
 uniform float dust = 0.0;              // settles on upward faces
 uniform vec3 lamp_tint = vec3(1.0);
 uniform float lamp = 1.0;
@@ -49,5 +50,5 @@ void fragment() {
 	float br = 1.0 + pulse * 0.45 * sin(sh_time * 1.7 + UV.y * 1.1 + UV.x * 0.7);
 	e = mix(e, COLOR.rgb * lamp_tint * glow * lamp * br, step(0.0001, glow));
 	e += vec3(0.2, 0.75, 1.0) * selected * (0.25 + pow(1.0 - clamp(dot(nw, vw), 0.0, 1.0), 2.5) * 1.6);
-	EMISSION = e * v_tr + v_ins;
+	EMISSION = e * v_tr + v_ins + scan_ring((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz) * 0.7;
 }

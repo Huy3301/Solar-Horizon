@@ -84,7 +84,7 @@ func _ready() -> void:
 	env.ambient_light_color = Color.BLACK
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_agx_white = 6.0
-	env.tonemap_agx_contrast = 1.32
+	env.tonemap_agx_contrast = 1.24
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.08
 	env.glow_enabled = true

@@ -1,0 +1,400 @@
+class_name Scatter
+extends Node3D
+## Rocks and plants around the player.
+##
+## The surface is divided into cells on a cube-sphere grid. Whatever grows or lies in a cell is a
+## pure function of its address, so nothing has to be stored and the same boulder is there when
+## you come back. Cells are filled on worker threads and drawn as multimeshes.
+
+class Layer:
+	var meshes: Array = []             ## [Mesh, low-detail Mesh]
+	var mats: Array = []
+	var d: Dictionary
+	var cell := 10.0
+	var reach := 50.0
+	var count := 10
+
+class Cell:
+	var node: MultiMeshInstance3D
+	var bp: PackedFloat64Array
+	var axes: PackedFloat64Array
+	var solids: Colliders
+	var layer := 0
+	var near := true
+	var mesh: Array
+
+const MAX_JOBS := 3
+
+var world: World
+var solids: Array = []                 ## [Transform3D, Colliders] of cells close to the player
+var active := true
+var amount := 1.0
+var body := ""
+
+var _layers: Array[Layer] = []
+var _cells: Dictionary = {}            # key -> Cell
+var _jobs: Dictionary = {}             # key -> task id
+var _done: Array = []
+var _lock := Mutex.new()
+var _gen := 0
+var _clock := 0.0
+var _avoid: Array[PackedFloat64Array] = []   # x y z radius (body space)
+static var _lib: Dictionary = {}
+
+func _exit_tree() -> void:
+	_finish_jobs()
+
+func _finish_jobs() -> void:
+	for k: Vector4i in _jobs:
+		WorkerThreadPool.wait_for_task_completion(_jobs[k])
+	_jobs.clear()
+	_done.clear()
+
+func clear() -> void:
+	_gen += 1
+	_finish_jobs()
+	for k: Vector4i in _cells:
+		(_cells[k] as Cell).node.queue_free()
+	_cells.clear()
+	_layers.clear()
+	solids.clear()
+	body = ""
+
+static func library() -> Dictionary:
+	if _lib.is_empty():
+		for f: String in ["rocks", "plants"]:
+			var p := "res://assets/scatter/%s.glb" % f
+			if not ResourceLoader.exists(p):
+				continue
+			var n: Node3D = (load(p) as PackedScene).instantiate()
+			for mi in Props.meshes(n):
+				_lib[str(mi.name)] = mi.mesh
+			n.free()
+	return _lib
+
+func set_body(id: String, site: Site) -> void:
+	clear()
+	var all := Db.table("scatter")
+	if not all.has(id):
+		return
+	body = id
+	var d: Dictionary = all[id]
+	amount = float(Quality.opt("scatter"))
+	var lib := library()
+	var rock := ShaderMaterial.new()
+	rock.shader = load("res://shaders/rock.gdshader")
+	rock.set_shader_parameter("tex_c", load("res://assets/scatter/rocks_c.png"))
+	rock.set_shader_parameter("tex_n", load("res://assets/scatter/rocks_n.png"))
+	rock.set_shader_parameter("tint", Vector3(d["tint"][0], d["tint"][1], d["tint"][2]) / 0.22)
+	rock.set_shader_parameter("dust", d["dust"])
+	rock.set_shader_parameter("dust_color", world.dust_color() * 0.62)
+	rock.set_shader_parameter("rough_scale", d.get("rough", 1.0))
+	for l: Dictionary in d["layers"]:
+		var y := Layer.new()
+		y.d = l
+		y.cell = l["cell"]
+		y.reach = l["range"]
+		y.count = maxi(roundi(float(l["n"]) * amount), 1)
+		for m: Variant in l["m"]:
+			var plant := m is String
+			var name_: String = str(m) if plant else "rock%d" % int(m)
+			if not lib.has(name_):
+				continue
+			var mesh: Mesh = lib[name_]
+			y.meshes.append([mesh, lib.get(name_ + "_lo", mesh)])
+			if plant:
+				for s in mesh.get_surface_count():
+					var bark: bool = l.get("tree", false) and s == 0
+					mesh.surface_set_material(s, _plant_material(bark, y.reach, l.get("tree", false)))
+				y.mats.append(null)
+			else:
+				y.mats.append(rock)
+		_layers.append(y)
+	_avoid.clear()
+	if site:
+		var c := D3.mul(D3.normalized(site.bp), D3.length(site.bp))
+		var add := func(p: Vector3, r: float) -> void:
+			var q := D3.add(c, D3.xform(site.axes, D3.from3(p)))
+			_avoid.append(PackedFloat64Array([q[0], q[1], q[2], r]))
+		add.call(site.pad, 21.0)
+		for s in site.solids.shapes:
+			add.call(s.xf.origin, Vector2(s.half.x, s.half.z).length() + 1.4)
+		if site.relay:
+			add.call(site.relay.position, 10.0)
+		if site.lava_radius > 0.0:
+			add.call(site.lava, site.lava_radius + 2.0)
+		if site.gate:
+			add.call(site.gate.position, 40.0)
+
+func _plant_material(bark: bool, reach: float, tree: bool) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/bark.gdshader" if bark else "res://shaders/foliage.gdshader")
+	m.set_shader_parameter("reach", reach)
+	if bark:
+		m.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
+	else:
+		m.set_shader_parameter("tex", load("res://assets/scatter/plants_c.png"))
+		m.set_shader_parameter("flutter", 0.05 if tree else 0.16)
+		if not tree:
+			m.set_shader_parameter("tone", Vector3(0.74, 0.78, 0.74))
+			m.set_shader_parameter("root", Vector3(0.42, 0.46, 0.34))
+			m.set_shader_parameter("saturation", 0.80)
+	return m
+
+func refresh() -> void:
+	for k: Vector4i in _cells:
+		_pose(_cells[k])
+
+func _pose(c: Cell) -> void:
+	c.node.transform = Transform3D(World._relative(world.frame, c.axes), world.from_body(c.bp))
+
+# cube-sphere address of a direction: metres along the face
+static func _address(d: PackedFloat64Array, r: float) -> Array:
+	var x := d[0]
+	var y := d[1]
+	var z := d[2]
+	var ax := absf(x)
+	var ay := absf(y)
+	var az := absf(z)
+	if ax >= ay and ax >= az:
+		return [0 if x > 0.0 else 1, atan(y / ax) * r, atan(z / ax) * r]
+	if ay >= az:
+		return [2 if y > 0.0 else 3, atan(x / ay) * r, atan(z / ay) * r]
+	return [4 if z > 0.0 else 5, atan(x / az) * r, atan(y / az) * r]
+
+static func _direction(face: int, u: float, v: float, r: float) -> PackedFloat64Array:
+	var a := tan(u / r)
+	var b := tan(v / r)
+	var l := 1.0 / sqrt(1.0 + a * a + b * b)
+	match face:
+		0: return PackedFloat64Array([l, a * l, b * l])
+		1: return PackedFloat64Array([-l, a * l, b * l])
+		2: return PackedFloat64Array([a * l, l, b * l])
+		3: return PackedFloat64Array([a * l, -l, b * l])
+		4: return PackedFloat64Array([a * l, b * l, l])
+	return PackedFloat64Array([a * l, b * l, -l])
+
+func update(cam: Vector3, dt: float) -> void:
+	_collect()
+	_clock -= dt
+	if _clock > 0.0 or body == "" or world.field == null or body != world.ref.id:
+		return
+	_clock = 0.2
+	var over := world.camera_alt - world.camera_ground
+	var r := world.ref.radius
+	var here := world.to_body(cam)
+	var want: Dictionary = {}
+	var todo: Array = []
+	var dirc := D3.normalized(here)
+	var fr := D3.tangent_frame(dirc)
+	solids = []
+	for li in _layers.size():
+		var y := _layers[li]
+		if over > y.reach * 0.85:
+			continue
+		var st := y.cell * 0.72
+		var k := ceili(y.reach / st)
+		for i in range(-k, k + 1):
+			for j in range(-k, k + 1):
+				var px := i * st
+				var pz := j * st
+				if px * px + pz * pz > y.reach * y.reach * 1.1:
+					continue
+				var q := D3.normalized(D3.add(D3.mul(dirc, r), D3.xform(fr, PackedFloat64Array([px, 0.0, pz]))))
+				var a := _address(q, r)
+				var key := Vector4i(li * 8 + int(a[0]), floori(a[1] / y.cell), floori(a[2] / y.cell), 0)
+				if want.has(key):
+					continue
+				want[key] = true
+				if not _cells.has(key) and not _jobs.has(key):
+					todo.append([px * px + pz * pz + li * 10.0, key])
+	for key: Vector4i in _cells.keys():
+		var c: Cell = _cells[key]
+		if not want.has(key):
+			c.node.queue_free()
+			_cells.erase(key)
+			continue
+		if c.node.multimesh == null:
+			continue
+		var dist := c.node.position.distance_to(cam)
+		var near := dist < _layers[c.layer].reach * 0.45
+		if near != c.near:
+			c.near = near
+			c.node.multimesh.mesh = c.mesh[0 if near else 1]
+		if c.solids and dist < _layers[c.layer].cell * 1.2 + 12.0 and over < 40.0:
+			solids.append([c.node.transform, c.solids])
+	todo.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for t: Array in todo:
+		if _jobs.size() >= MAX_JOBS:
+			break
+		_start(t[1])
+
+func _start(key: Vector4i) -> void:
+	var f := world.field
+	var r := world.ref.radius
+	var li := key.x / 8
+	var y := _layers[li]
+	var g := _gen
+	var avoid := _avoid
+	_jobs[key] = WorkerThreadPool.add_task(func() -> void:
+		var res := _fill(key, f, r, y, avoid)
+		_lock.lock()
+		_done.append([g, key, li, res])
+		_lock.unlock(), false, "scatter")
+
+## Fills everything around the camera before the first frame is shown.
+func fill_now(cam: Vector3) -> void:
+	for i in 400:
+		_clock = 0.0
+		update(cam, 0.0)
+		if _jobs.is_empty():
+			break
+		for k: Vector4i in _jobs.keys():
+			WorkerThreadPool.wait_for_task_completion(_jobs[k])
+			_jobs[k] = -1
+		_collect()
+
+func _collect() -> void:
+	if _done.is_empty():
+		return
+	_lock.lock()
+	var got := _done
+	_done = []
+	_lock.unlock()
+	for q: Array in got:
+		var key: Vector4i = q[1]
+		if _jobs.has(key):
+			if _jobs[key] >= 0:
+				WorkerThreadPool.wait_for_task_completion(_jobs[key])
+			_jobs.erase(key)
+		if q[0] != _gen or _cells.has(key):
+			continue
+		var res: Dictionary = q[3]
+		var c := Cell.new()
+		c.layer = q[2]
+		c.node = MultiMeshInstance3D.new()
+		c.bp = res["bp"]
+		c.axes = res["axes"]
+		var n: int = res["n"]
+		if n > 0:
+			var y := _layers[c.layer]
+			c.mesh = y.meshes[res["mesh"]]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = c.mesh[0]
+			mm.instance_count = n
+			mm.buffer = res["buf"]
+			c.node.multimesh = mm
+			c.node.material_override = y.mats[res["mesh"]]
+			c.node.custom_aabb = res["aabb"]
+			c.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if y.d.get("shadow", false) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			c.solids = res["solids"]
+		add_child(c.node)
+		_pose(c)
+		_cells[key] = c
+
+static func _hash2(x: int, y: int) -> float:
+	var h := (x * 374761393 + y * 668265263) & 0x7fffffff
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
+	return float((h ^ (h >> 16)) & 0xffff) / 65535.0
+
+static func _patch(u: float, v: float) -> float:
+	var x := floori(u)
+	var y := floori(v)
+	var fx := u - x
+	var fy := v - y
+	fx = fx * fx * (3.0 - 2.0 * fx)
+	fy = fy * fy * (3.0 - 2.0 * fy)
+	return lerpf(lerpf(_hash2(x, y), _hash2(x + 1, y), fx), lerpf(_hash2(x, y + 1), _hash2(x + 1, y + 1), fx), fy)
+
+static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Array[PackedFloat64Array]) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key) * 7919 + 17
+	var face := key.x % 8
+	var c := y.cell
+	var cu := (key.y + 0.5) * c
+	var cv := (key.z + 0.5) * c
+	var lim := r * PI * 0.25
+	var d0 := _direction(face, clampf(cu, -lim, lim), clampf(cv, -lim, lim), r)
+	var h0 := f.height(d0[0], d0[1], d0[2])
+	var bp := D3.mul(d0, r + h0)
+	var axes := D3.tangent_frame(d0)
+	var res := {"bp": bp, "axes": axes, "n": 0, "mesh": rng.randi() % maxi(y.meshes.size(), 1), "solids": null}
+	if y.meshes.is_empty():
+		return res
+	var smin := float(y.d["s"][0])
+	var smax := float(y.d["s"][1])
+	var pk := float(y.d["k"])
+	var upmin := float(y.d.get("up", 0.45))
+	var hr: Array = y.d.get("h", [-1e9, 1e9])
+	var patch := float(y.d.get("patch", 0.0))
+	var align := float(y.d.get("align", 0.5))
+	var solid := float(y.d.get("solid", 0.0))
+	var tree: bool = y.d.get("tree", false)
+	var buf := PackedFloat32Array()
+	var n := 0
+	var lo := Vector3(INF, INF, INF)
+	var hi := -lo
+	var col: Colliders = null
+	var sea_cut := 0.35 if f.sea else -1e9
+	for i in y.count:
+		var u := cu + (rng.randf() - 0.5) * c
+		var v := cv + (rng.randf() - 0.5) * c
+		var rs := rng.randf()
+		var yaw := rng.randf() * TAU
+		var tilt := rng.randf()
+		var tone := rng.randf()
+		if absf(u) > lim or absf(v) > lim:
+			continue
+		if patch > 0.0 and _patch(u / 37.0 + 91.0 * face, v / 37.0) * 0.65 + _patch(u / 9.0, v / 9.0 + 13.0) * 0.35 < patch * (0.75 + 0.5 * tone):
+			continue
+		var d := _direction(face, u, v, r)
+		var h := f.height(d[0], d[1], d[2])
+		if h < sea_cut or h < float(hr[0]) or h > float(hr[1]):
+			continue
+		var p := D3.mul(d, r + h)
+		var skip := false
+		for a in avoid:
+			var ex := p[0] - a[0]
+			var ey := p[1] - a[1]
+			var ez := p[2] - a[2]
+			if ex * ex + ey * ey + ez * ez < a[3] * a[3]:
+				skip = true
+				break
+		if skip:
+			continue
+		# slope from two neighbours
+		var e := 1.2 / r
+		var fr := D3.tangent_frame(d)
+		var dx := D3.normalized(PackedFloat64Array([d[0] + fr[0] * e, d[1] + fr[1] * e, d[2] + fr[2] * e]))
+		var dz := D3.normalized(PackedFloat64Array([d[0] + fr[6] * e, d[1] + fr[7] * e, d[2] + fr[8] * e]))
+		var nl := Vector3(-(f.height(dx[0], dx[1], dx[2]) - h) / 1.2, 1.0, -(f.height(dz[0], dz[1], dz[2]) - h) / 1.2).normalized()
+		if nl.y < upmin:
+			continue
+		var s := smin * pow(smax / smin, pow(rs, pk))
+		var up := Vector3.UP.lerp(nl, align).normalized()
+		var b := Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, yaw)
+		if align > 0.0 and not (y.d["m"][0] is String):
+			b = b * Basis(Vector3.RIGHT, (tilt - 0.5) * 0.5)
+		var loc := D3.to3(D3.xform_inv(axes, D3.sub(p, bp)))
+		var sink := 0.16 * s if not (y.d["m"][0] is String) else 0.02 * s
+		loc -= up * sink
+		if solid > 0.0 and (s > 0.65 or tree):
+			if col == null:
+				col = Colliders.new()
+			if tree:
+				col.drum(Transform3D(Basis.IDENTITY, loc), solid * s, 5.0)
+			else:
+				col.drum(Transform3D(Basis(Quaternion(Vector3.UP, up)), loc - up * 0.3 * s), solid * s, 0.78 * s)
+		var sb := b * Basis.from_scale(Vector3(s, s * lerpf(0.8, 1.15, tone), s))
+		buf.append_array([sb.x.x, sb.y.x, sb.z.x, loc.x, sb.x.y, sb.y.y, sb.z.y, loc.y, sb.x.z, sb.y.z, sb.z.z, loc.z, rs, tone, y.reach, s])
+		n += 1
+		var e2 := Vector3.ONE * s * (11.0 if tree else 1.2)
+		lo = lo.min(loc - e2)
+		hi = hi.max(loc + e2)
+	res["n"] = n
+	res["buf"] = buf
+	res["solids"] = col
+	res["aabb"] = AABB(lo, hi - lo) if n > 0 else AABB()
+	return res

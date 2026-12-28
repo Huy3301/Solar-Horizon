@@ -242,7 +242,7 @@ def base_dish():
     back.data.flip_normals() if back.data.polygons[len(back.data.polygons) // 2].normal.z > 0 else None
     front.data.flip_normals() if front.data.polygons[len(front.data.polygons) // 2].normal.z < 0 else None
     q.append(V(back, LIGHT, 0.5, 0.2))
-    q.append(V(lathe('lip', [(R - 0.02, 2.95), (R + 0.12, 2.98), (R + 0.12, 2.82), (R - 0.02, 2.80)], 56, 'Z'), ORANGE, 0.5))
+    q.append(V(lathe('lip', [(R - 0.02, 2.95), (R + 0.12, 2.98), (R + 0.12, 2.82), (R - 0.02, 2.80)], 56, 'Z', sharp=180), ORANGE, 0.5))
     for i in range(16):
         a = TAU * i / 16
         q.append(V(tube('rib', [(math.cos(a) * r, math.sin(a) * r, 3.0 * (r / R) ** 2 - 0.45 + 0.25 * (r / R)) for r in (1.2, 4, 7, 9.5)], [0.14, 0.12, 0.09, 0.05], 5), GREY, 0.5, 0.5))

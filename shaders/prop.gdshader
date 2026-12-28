@@ -34,6 +34,7 @@ void fragment() {
 	if (glow > 0.0) {
 		metal = 0.0;
 	}
+	NORMAL = calm_normal(NORMAL, VIEW);
 	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vec3 vw = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	vec4 n1 = texture(tex_noise, UV * 0.13);

@@ -197,7 +197,7 @@ def tube(name, pts, r, n=10, mat=None, caps=True):
         f.append(tuple(range((len(pts) - 1) * n, len(pts) * n)))
     ob = new_obj(name, v, f, True, uv, mat)
     fix_normals(ob)
-    auto_smooth(ob, 50)
+    auto_smooth(ob, max(50, 360 / n + 6))        # round, however few sides: a flat side in the sun is a row of sparks from afar
     return ob
 
 

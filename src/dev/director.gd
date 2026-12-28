@@ -169,8 +169,13 @@ func visit(c: Dictionary) -> void:
 	game.cam.switch(CameraRig.Mode.FOOT if game.on_foot else CameraRig.Mode.SHIP, 0.0)
 	game.cam.snap()
 
+## With "film" every step is drawn and kept as film_0001.jpg and so on. Start Godot with --fixed-fps 30 for that.
 func simulate(c: Dictionary) -> void:
-	get_viewport().disable_3d = true
+	var film: String = c.get("film", "")
+	get_viewport().disable_3d = film == ""
+	if film != "":                              # shadows need a frame after 3D was off
+		await get_tree().process_frame
+		await get_tree().process_frame
 	var n := ceili(float(c["t"]) / DT)
 	for i in n:
 		var k := game.controls
@@ -185,7 +190,11 @@ func simulate(c: Dictionary) -> void:
 		game.step(DT)
 		if ui and ui.has_method("tick"):
 			ui.call("tick", DT)
-		if i % 60 == 59:
+		if film != "":
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [out, film, i], 0.93)
+			await get_tree().process_frame
+		elif i % 60 == 59:
 			await get_tree().process_frame
 	get_viewport().disable_3d = false
 

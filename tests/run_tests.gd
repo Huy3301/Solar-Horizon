@@ -4,7 +4,8 @@ extends SceneTree
 ## The long check, a bot that plays the whole story, is src/dev/autoplay.tscn.
 
 const J2000 := 2451545.0
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "trial", "layout"]
+const Steady := preload("res://src/dev/steady.gd")
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "smooth", "trial", "layout"]
 
 var passed := 0
 var failed := 0
@@ -739,6 +740,7 @@ func test_landing() -> void:
 	g.state.tiers["drive"] = 4
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 43
+	var eye := Steady.new(g)
 	for body: String in Db.table("sites"):
 		g._on_reference(body)
 		for i in 3:
@@ -753,8 +755,17 @@ func test_landing() -> void:
 			g._set_foot(false)
 			g.locked = 0.0
 			g.ship.place_flying(g.world.surface_point(Vector3.ZERO) + Vector3.UP * 400.0, Basis.IDENTITY, 80.0, 0.3)
+			g.cam.switch(CameraRig.Mode.SHIP, 0.0)
 			g.land_or_launch()
-			_fly(g, 16.0, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+			eye.forget()
+			eye.faults.clear()
+			var room := [INF]
+			_fly(g, 16.0, func() -> bool:
+				eye.look(1.0 / 30.0, where)
+				if g.ship.phase == Ship.Phase.LANDING and g.ship._land_t < 0.6:
+					room[0] = minf(room[0], g.world.altitude(g.ship.position) - g.world.surface_height(g.ship.position))
+				return g.ship.phase == Ship.Phase.LANDED)
+			check(room[0] > 4.0 and eye.faults.is_empty(), "%s: the glide clears the hills (by %.1f m) %s" % [where, room[0], eye.faults.slice(0, 2)])
 			var tilt := rad_to_deg(g.ship.basis.y.angle_to(g.world.up_at(g.ship.position)))
 			if not check(g.ship.phase == Ship.Phase.LANDED and tilt < 27.0, "%s: the ship comes down level (%.0f degrees)" % [where, tilt]):
 				continue
@@ -786,6 +797,30 @@ func test_landing() -> void:
 		g.drive()
 		_fly(g, 5.0, func() -> bool: return false)
 		check(g.world.altitude(g.ship.position) > 800.0 and g.ship.hull == 1.0, "%s: and it leaves unharmed" % body)
+	# low, with a ridge between the ship and the only level ground: over it, not up along its side
+	for q: Array in [["moon", 172.01, -12.60, 15.0, 1.81, 76.0], ["mars", -133.57, 17.43, 50.0, 4.10, 122.0], ["io", -20.03, -54.24, 33.0, 3.74, 28.0], ["pluto", -162.55, -19.81, 31.0, 1.06, 88.0]]:
+		var where := "%s at %.0f, %.0f, behind a ridge" % [q[0], q[1], q[2]]
+		g._on_reference(q[0])
+		g._enter(q[0], q[1], q[2])
+		g._set_foot(false)
+		g.locked = 0.0
+		g.ship.place_flying(g.world.surface_point(Vector3.ZERO) + Vector3.UP * q[3], Basis(Vector3.UP, q[4]), q[5], 0.4)
+		g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+		g.step(1.0 / 60.0)
+		g.land_or_launch()
+		eye.forget()
+		eye.faults.clear()
+		var room := INF
+		for i in 900:
+			g.world._loaded(g.world._loading)
+			g.step(1.0 / 60.0)
+			eye.look(1.0 / 60.0, where)
+			if g.ship.phase == Ship.Phase.LANDING and g.ship._land_t < 0.6:
+				room = minf(room, g.world.altitude(g.ship.position) - g.world.surface_height(g.ship.position))
+			if g.ship.phase == Ship.Phase.LANDED:
+				break
+		check(g.ship.phase == Ship.Phase.LANDED and room > 3.0, "%s: over it and down (%.1f m to spare)" % [where, room])
+		check(eye.faults.is_empty(), "nothing leaps: %s" % [eye.faults.slice(0, 2)])
 	g.queue_free()
 	await process_frame
 
@@ -955,6 +990,99 @@ func test_camera() -> void:
 		check(in_the_way == 0, "%s: the astronaut never fills the screen (%d of 24)" % [id, in_the_way])
 		check(inside == 0, "%s: the camera stays out of the stone (%d of 24)" % [id, inside])
 		check(lost == 0, "%s: and is back behind the player in the open (%d of 8)" % [id, lost])
+	g.queue_free()
+	await process_frame
+
+## What the eye follows must never leap, and nothing may stutter or blink: a whole outing at 60 frames a second.
+func test_smooth() -> void:
+	var g := Game.new()
+	g.set_process(false)
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	g.new_game()
+	g.begin(false)
+	g.state.tiers["drive"] = 4
+	var c := g.controls
+	var eye := Steady.new(g, h)
+	# plays on for a while and checks how steady it was
+	var watch := func(what: String, seconds: float, burns: int, hold: Callable, done: Callable) -> void:
+		eye.reset()
+		var before := eye.faults.size()
+		for i in int(seconds * 60.0):
+			if done.call():
+				break
+			c.clear()
+			hold.call()
+			g.world._loaded(g.world._loading)
+			g.step(1.0 / 60.0)
+			h.tick(1.0 / 60.0)
+			eye.look(1.0 / 60.0, what)
+		check(eye.faults.size() == before, "nothing leaps or blinks: %s" % [eye.faults.slice(before, before + 3)])
+		check(eye.most[0] < 0.9 and eye.most[1] < 3.0 and eye.most[2] < 1.6, "%s: the view moves softly (%.2f m, %.1f degrees, zoom %.2f in one frame)" % [what, eye.most[0], eye.most[1], eye.most[2]])
+		check(eye.burns <= burns, "%s: the burner does not stutter (on or off %d times)" % [what, eye.burns])
+	var never := func() -> bool: return false
+	var nothing := func() -> void: pass
+	var elsewhere := func() -> void:                # cut: what comes now is another scene
+		g.cam.snap()
+		_fly(g, 1.0, never)
+		eye.forget()
+	_fly(g, 0.1, never)
+	watch.call("standing", 1.0, 0, nothing, never)
+	watch.call("walking", 2.0, 0, func() -> void: c.steer = Vector2(0.3, 1.0), never)
+	watch.call("jetpack until empty", 6.0, 4, func() -> void: c.jump = true, never)
+	watch.call("coming down", 4.0, 2, nothing, never)
+	var ore: Deposit = g.site.deposits.filter(func(d: Deposit) -> bool: return d.alive())[0]
+	var at := g.site.transform * ore.position
+	g.hero.place(g.world.surface_point(at + g.world.north_at(at) * 3.0), -g.world.north_at(at))
+	g.cam.aim = -g.world.north_at(at)
+	elsewhere.call()
+	watch.call("mining", 1.0, 0, func() -> void: c.use = true, never)
+	watch.call("mining no more", 1.0, 0, nothing, never)
+	g.hero.place(g.ship.position - g.ship.basis.x * 6.0, g.ship.basis.x)
+	g.cam.aim = g.ship.basis.x
+	elsewhere.call()
+	g.board()
+	watch.call("getting in", 2.0, 0, nothing, never)
+	g.land_or_launch()
+	watch.call("take-off", 6.0, 0, nothing, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	watch.call("hovering", 2.0, 0, nothing, never)
+	watch.call("boost held for longer than it lasts", 14.0, 5, func() -> void:
+		c.throttle = 1.0
+		c.boost = true
+		c.steer = Vector2(0.0, 0.5 if g.ship.altitude < 600.0 else 0.0), never)
+	watch.call("boost let go", 2.0, 1, func() -> void: c.throttle = 0.7, never)
+	watch.call("turning hard", 3.0, 0, func() -> void: c.steer = Vector2(1.0, -0.4), never)
+	var pad := g.site.point("pad")
+	var north := g.world.north_at(pad)
+	g.ship.place_flying(pad + g.world.up_at(pad) * 260.0 + north * 500.0, Basis.looking_at(-north, g.world.up_at(pad)), 90.0, 0.4)
+	elsewhere.call()
+	g.land_or_launch()
+	watch.call("landing begins", 2.0, 0, nothing, never)
+	g.land_or_launch()
+	watch.call("landing called off", 2.0, 0, nothing, never)
+	g.land_or_launch()
+	watch.call("landing", 16.0, 0, nothing, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+	watch.call("landed", 1.0, 0, nothing, never)
+	g.leave_ship()
+	watch.call("getting out, looking about", 2.0, 0, func() -> void: c.look = Vector2(0.018, 0.0), never)
+	g.board()
+	watch.call("getting in again", 2.0, 0, nothing, never)
+	g.land_or_launch()
+	watch.call("take-off again", 6.0, 0, nothing, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	g.set_course("moon")
+	g.cam.switch(CameraRig.Mode.SHIP, 2.2)                 # as after CONTINUE in the title screen
+	g.drive()
+	watch.call("drive begins", 6.0, 0, nothing, never)
+	g.drive()
+	watch.call("drive stopped on the way", 2.0, 0, nothing, never)
+	g.drive()
+	watch.call("drive to the Moon", 90.0, 0, nothing, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	watch.call("arrived", 3.0, 0, nothing, never)
+	h.queue_free()
 	g.queue_free()
 	await process_frame
 

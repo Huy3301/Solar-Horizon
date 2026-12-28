@@ -17,6 +17,7 @@ const GEAR_HEIGHT := 2.05
 const LOCAL_SPEED := 230.0
 const HOVER_TAKEOFF := 16.0
 const STEEP := 0.10                    ## no landing where 1 - cos(slope) is more than this: 26 degrees
+const BOOST_AGAIN := 0.3               ## an empty boost tank must fill up this far before it can be used again
 const ARRIVE_HEIGHT := 460.0               ## the drive ends this high above the ground ...
 const ARRIVE_SHORT := 1250.0               ## ... and this far before the landing site
 
@@ -27,6 +28,7 @@ var speed := 0.0                       ## forward, m/s; can be astronomically la
 var vel := Vector3.ZERO                ## actual velocity while below ~10 km/s
 var boost := false
 var boost_energy := 1.0
+var boost_dry := false                 ## ran empty, and has not filled up to BOOST_AGAIN yet
 var hull := 1.0
 var shield := 1.0
 var altitude := 0.0                    ## over the datum
@@ -58,6 +60,7 @@ var _land_fwd := Vector3.FORWARD
 var _land_t := 0.0
 var _hands_off := false                 # the controls have been let go of since the landing began
 var _land_len := 1.0
+var _land_arch := 0.0
 var _ang := Vector3.ZERO
 var _bank := 0.0
 var _near := LOCAL_SPEED
@@ -261,8 +264,34 @@ func begin_landing(spot := Vector3.INF, heading := Vector3.ZERO) -> bool:
 	f = (f - _land_up * f.dot(_land_up))
 	_land_fwd = f.normalized() if f.length() > 0.01 else (basis.y - _land_up * basis.y.dot(_land_up)).normalized()
 	_land_len = clampf(1.6 + position.distance_to(_land_pos) / 55.0, 3.6, 12.0)
+	_land_arch = 0.0
+	_land_arch = _arch()
 	gear_target = 1.0
 	return true
+
+## Where the ship is on its way down, t from 0 to 1: first a glide to a point over the spot, then straight down.
+func _glide(t: float) -> Vector3:
+	var up := world.up_at(_land_pos)
+	var over := _land_pos + up * clampf(_land_from.origin.distance_to(_land_pos) * 0.35, 9.0, 42.0)
+	var t1 := smoothstep(0.0, 1.0, clampf(t / 0.62, 0.0, 1.0))
+	var t2 := smoothstep(0.0, 1.0, clampf((t - 0.5) / 0.5, 0.0, 1.0))
+	return _land_from.origin.lerp(over, t1).lerp(_land_pos, t2) + up * _land_arch * _bow(t)
+
+## Rises and falls without a kink at either end.
+func _bow(t: float) -> float:
+	return pow(sin(PI * minf(t / 0.8, 1.0)), 2.0)
+
+## How far that glide must bend upwards to clear the hills in between.
+func _arch() -> float:
+	var clear := func(t: float) -> float:
+		var p := _glide(t)
+		return world.altitude(p) - world.surface_height(p)
+	var room := clampf(minf(clear.call(0.0), 13.0) * 0.7, 0.0, 9.0)
+	var need := 0.0
+	for i in range(1, 41):
+		var t := i / 40.0 * 0.6
+		need = maxf(need, (room - clear.call(t)) / _bow(t))
+	return minf(need, 400.0)
 
 ## A dry patch near where the ship is heading: the nearest that is level. On a mountain side it can be 400 m away.
 func find_landing_spot() -> Vector3:
@@ -338,6 +367,8 @@ func simulate(dt: float, c: Controls) -> void:
 		_near = maxf(ground, 1.0)
 	else:
 		ground = altitude
+	if phase != Phase.FLY:
+		boost = false
 	match phase:
 		Phase.LANDED:
 			_sim_landed(dt)
@@ -349,6 +380,11 @@ func simulate(dt: float, c: Controls) -> void:
 			_sim_drive(dt, c)
 		_:
 			_sim_fly(dt, c)
+	# without this a held button would light the burner for one frame in every three
+	if boost_energy <= 0.0:
+		boost_dry = true
+	elif boost_energy >= BOOST_AGAIN:
+		boost_dry = false
 	_hurt_wait -= dt
 	if _hurt_wait <= 0.0:
 		shield = minf(shield + dt * 0.12, 1.0)
@@ -386,11 +422,9 @@ func _sim_landing(dt: float, c: Controls) -> void:
 	var before := position
 	_land_t = minf(_land_t + dt / _land_len, 1.0)
 	var up := world.up_at(_land_pos)
-	# first glide over the spot, then sink straight down
-	var over := _land_pos + up * clampf(_land_from.origin.distance_to(_land_pos) * 0.35, 9.0, 42.0)
 	var t1 := smoothstep(0.0, 1.0, clampf(_land_t / 0.62, 0.0, 1.0))
 	var t2 := smoothstep(0.0, 1.0, clampf((_land_t - 0.5) / 0.5, 0.0, 1.0))
-	position = _land_from.origin.lerp(over, t1).lerp(_land_pos, t2)
+	position = _glide(_land_t)
 	var h := world.surface_height(position) + GEAR_HEIGHT
 	var a := world.altitude(position)
 	if a < h:
@@ -433,7 +467,7 @@ func _sim_fly(dt: float, c: Controls) -> void:
 	if c.throttle >= 0.0:
 		throttle = c.throttle
 	throttle = clampf(throttle + c.throttle_delta, 0.0, 1.0)
-	boost = c.boost and boost_energy > 0.02 and throttle > 0.05
+	boost = c.boost and throttle > 0.05 and not boost_dry
 	boost_energy = clampf(boost_energy + (-boost_drain if boost else 0.10) * dt, 0.0, 1.0)
 	var others := world.nearest_other(position)
 	var h := minf(_near, others)

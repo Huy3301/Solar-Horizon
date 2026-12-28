@@ -7,6 +7,7 @@ extends Node
 ## ship, spends what the story needs on something else. The number picks what happens when.
 
 const DT := 1.0 / 30.0
+const Steady := preload("res://src/dev/steady.gd")
 
 var game: Game
 var hud: Hud
@@ -33,6 +34,11 @@ var _since := 0.0
 var _filmed := {}
 var _walk := [0, 0, 0]                 ## steps on foot, those seen from inside the helmet, and how often that began
 var _was_aside := false
+var _calm := 0.0                       ## how long nothing has changed
+var _doing: Array = []
+var _aloft := 0.0
+var _rich := 0.0
+var steady: Steady                     ## watches for leaps of the camera and things that blink
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -56,6 +62,7 @@ func _ready() -> void:
 	add_child(hud)
 	hud.title.visible = false
 	hud.toasted.connect(func(k: String, h: String, x: String) -> void: print("      [%s] %s  %s" % [k, h, x]))
+	steady = Steady.new(game, hud)
 	game.new_game()
 	var from: String = args.get("from", "wake")
 	if from != "wake":
@@ -68,6 +75,10 @@ func _ready() -> void:
 	print("view from the helmet: %.1f %% of the time on foot, %d times" % [100.0 * _walk[1] / maxi(_walk[0], 1), _walk[2]])
 	for r: String in report:
 		print(r)
+	print("UNSTEADY %d times" % steady.faults.size())
+	for f: String in steady.faults.slice(0, 40):
+		print("  ", f)
+	failed = failed or not steady.faults.is_empty()
 	print("RESULT ", "FAILED" if failed else "OK")
 	GameState.leave_folder()
 	get_tree().quit(1 if failed else 0)
@@ -122,8 +133,14 @@ func play(to: String) -> void:
 				have_ideas()
 		if not game.dead and not astray():
 			act()
+		steady.looked = game.controls.look
 		game.step(DT)
 		hud.tick(DT)
+		steady.look(DT, "%s after %.1f s" % [id, step_t])
+		var doing := [game.on_foot, game.ship.phase, game.can_land(), game.can_drive()]
+		_calm = _calm + DT if doing == _doing else 0.0
+		_doing = doing
+		_aloft = _aloft + DT if game.ship.phase == Ship.Phase.FLY else 0.0
 		t += DT
 		step_t += DT
 		_cool -= DT
@@ -209,7 +226,7 @@ func act() -> void:
 		"scan":
 			if not on_foot():
 				return
-			if walk_to(goal(), 9.0) and _cool <= 0.0:
+			if walk_to(goal(), 9.0) and rested():
 				c.tap("scan")
 				_cool = 3.0
 		"mine":
@@ -218,7 +235,7 @@ func act() -> void:
 			if on_foot():
 				c.jump = game.hero.fuel > 0.05 and s["amount"] > game.state.step_progress
 		"board":
-			if walk_to(game.ship.position, 8.0) and _cool <= 0.0:
+			if walk_to(game.ship.position, 8.0) and rested():
 				c.tap("interact")
 				_cool = 1.0
 		"takeoff":
@@ -238,12 +255,13 @@ func act() -> void:
 			relay()
 		"craft":
 			var u: String = s["upgrade"]
-			if game.state.can_afford(Db.upgrade(u)["tiers"][int(s["tier"])]["cost"]):
-				game.state.buy(u)
-			else:
+			if not game.state.can_afford(Db.upgrade(u)["tiers"][int(s["tier"])]["cost"]):
 				mine()
+				_rich = t
+			elif t - _rich > 0.5:                      # the time it takes to see the button
+				game.state.buy(u)
 		"gate_key":
-			if on_foot() and walk_to(goal(), 9.0) and _cool <= 0.0:
+			if on_foot() and walk_to(goal(), 9.0) and rested():
 				c.tap("interact")
 				_cool = 1.0
 		"gate_fly":
@@ -317,6 +335,8 @@ func land_anywhere() -> bool:
 		game._set_foot(false)
 		game.ship.lift = 0.0
 		game.ship.place_flying(game.world.surface_point(Vector3.ZERO) + Vector3.UP * 400.0, Basis.IDENTITY, 80.0, 0.3)
+		game.cam.switch(CameraRig.Mode.SHIP, 0.0)
+		steady.forget()
 		print("      (is at %.0f, %.0f on %s)" % [lon, lat, b.id])
 	if t - _spot > 40.0 or (game.on_foot and t - _spot > 25.0):
 		_spot = 0.0
@@ -325,7 +345,7 @@ func land_anywhere() -> bool:
 		walk_to(game.hero.position + game.world.north_at(game.hero.position) * 30.0, 0.0)
 	elif game.ship.phase == Ship.Phase.LANDED:
 		on_foot()
-	elif game.can_land() and _cool <= 0.0:
+	elif game.can_land() and rested():
 		game.controls.tap("land")
 		_cool = 4.0
 	return false
@@ -339,13 +359,14 @@ func quit_and_continue() -> void:
 		hud.tick(DT)
 	game.load_game(GameState.read())
 	game.begin(true)
+	steady.forget()
 
 ## Goes where the DRIVE button leads. If the game does not offer the way back to the story, the bot is stuck.
 func follow() -> void:
 	if not launch():
 		return
 	if game.can_drive():
-		if game.ship.phase != Ship.Phase.DRIVE and _cool <= 0.0:
+		if game.ship.phase != Ship.Phase.DRIVE and rested():
 			game.drive()
 			_cool = 4.0
 	else:
@@ -360,7 +381,7 @@ func on_foot() -> bool:
 	if game.on_foot:
 		return true
 	if game.ship.phase == Ship.Phase.LANDED:
-		if _cool <= 0.0:
+		if rested():
 			game.controls.tap("interact")
 			_cool = 1.0
 	else:
@@ -369,7 +390,7 @@ func on_foot() -> bool:
 
 func launch() -> bool:
 	if game.on_foot:
-		if walk_to(game.ship.position, 8.0) and _cool <= 0.0:
+		if walk_to(game.ship.position, 8.0) and rested():
 			if game.prompt() == "BOARD":
 				game.controls.tap("interact")
 			else:                              # it is right above
@@ -377,11 +398,15 @@ func launch() -> bool:
 			_cool = 1.0
 		return false
 	if game.ship.phase == Ship.Phase.LANDED:
-		if _cool <= 0.0:
+		if rested():
 			game.controls.tap("land")
 			_cool = 1.0
 		return false
-	return game.ship.phase == Ship.Phase.FLY
+	return game.ship.phase == Ship.Phase.FLY and _aloft > 0.4
+
+## Nobody presses a button in the moment it appears.
+func rested() -> bool:
+	return _cool <= 0.0 and _calm > 0.4
 
 func mine() -> void:
 	if not on_foot():
@@ -399,7 +424,7 @@ func relay() -> void:
 	var c := game.controls
 	match r.state:
 		Relay.State.ASLEEP:
-			if walk_to(game.site.point("relay"), 4.0) and _cool <= 0.0:
+			if walk_to(game.site.point("relay"), 4.0) and rested():
 				c.tap("interact")
 				_cool = 1.0
 		Relay.State.RUNNING:
@@ -438,7 +463,7 @@ func travel(body: String) -> void:
 	if game.course != body:
 		game.set_course(body)
 	if game.can_drive():
-		if game.ship.phase != Ship.Phase.DRIVE and _cool <= 0.0:
+		if game.ship.phase != Ship.Phase.DRIVE and rested():
 			game.drive()
 			_cool = 4.0
 	else:
@@ -452,7 +477,7 @@ func land() -> void:
 	var pad := game.site.point("pad")
 	var d := sh.position.distance_to(pad)
 	if d < 1500.0 and game.can_land():
-		if _cool <= 0.0:
+		if rested():
 			game.controls.tap("land")
 			_cool = 2.0
 	else:

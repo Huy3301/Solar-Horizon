@@ -22,16 +22,20 @@ GODOT=/path/to/godot tools/check.sh
 This runs without a screen. It imports the project and stops at any script or import error. Then it runs these side by
 side:
 
-* **Test suite** (`tests/run_tests.gd`): about 1200 checks. Data files fit together. Planets stand where they stood on
-  known dates, such as the eclipse of 2017. The ground you see is the one you stand on. Every world can be reached, and
-  the ship comes down level at random places on each. A save file that was cut off is survived. No button is too small
-  and no text is cut off on a long phone, an old phone and a tablet.
+* **Test suite** (`tests/run_tests.gd`): about 1300 checks. Data files fit together. Planets stand where they stood on
+  known dates, such as the eclipse of 2017. The ground you see is the one you stand on. Every world can be reached,
+  and the ship comes down level at random places on each, over the hills in between and not through them. A save file
+  that was cut off is survived. No button is too small and no text is cut off on a long phone, an old phone and a
+  tablet.
 * **Fingers** (`src/dev/touchtest.gd`): sends the touch events a phone would send. Walk, jump, scan, open and close the
   menus, board, fly, land, save, continue, and go to the Moon, all with taps and drags on the buttons.
 * **Story bot** (`src/dev/autoplay.gd`): plays the whole story in three parts with the same controls a player has.
 * **Restless bot** (the same file): a player who does things in the wrong order. At every step it may fly off to another
   world, quit and continue, faint, lose the ship, or spend what the story needs on something else. After that it only
   follows what the game shows. If the game does not lead it back to the story, the check fails.
+
+Both bots and one group of the tests also watch every step for what a still picture does not show: a camera that leaps,
+a burner that stutters, buttons and marks that blink (`src/dev/steady.gd`). One of those is enough to fail.
 
 `tools/check.sh import` and `tools/check.sh play` do one half each. `tools/check.sh play 7` sends out another restless
 player: every number is a different one. Logs are in `build/check/`.
@@ -120,6 +124,9 @@ look over the whole game after a change. A director script is a JSON list. This 
  {"do": "hover", "alt": 1500, "yaw": -14, "pitch": -9, "speed": 200},
  {"do": "run", "t": 1.2, "throttle": 0.6}, {"do": "shot", "name": "tokyo"}]
 ```
+
+With `"film": "tokyo"` in the `run` step it keeps every frame of it, to look for things that flicker or pop up. Start Godot
+with `--fixed-fps 30` for that.
 
 ## Changing the game
 

@@ -150,7 +150,7 @@ func _choose() -> void:
 		var boost := pad("boost")
 		boost.shown = flying
 		boost.ring = sh.boost_energy
-		boost.ring_color = Look.CYAN if sh.boost_energy > 0.25 else Look.RED
+		boost.ring_color = Look.RED if sh.boost_dry or sh.boost_energy < 0.25 else Look.CYAN
 		scan.shown = flying or landed
 		scan.hot = false
 		var land := pad("land")

@@ -144,6 +144,9 @@ These are guides by platform and engine companies. I found no independent study 
   follow the lever.
 * Field of view is the cheapest way to show speed (blogs). It opens from 51° at rest to 60° at full speed, 8° more with
   boost, and 72° in the drive.
+* Continuous also means that nothing leaps. The camera eases into every new distance and direction, rises before a ridge
+  gets in its way, and a boost tank that ran dry fills up to 30 % before the burner lights again. Without that last
+  rule a held button switched the burner, and with it the camera, 364 times in 14 seconds.
 * Shake sparingly, for things that move air or ground (blogs). Entry heat, hard landings, collisions, the gate.
   It can be switched off, as can vibration.
 

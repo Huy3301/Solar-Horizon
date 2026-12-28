@@ -49,6 +49,7 @@ var _air := 0.0
 var _phase := 0.0
 var _hold := 0.0
 var _was_jump := false
+var _catching := false                 # the jetpack is breaking a fall by itself
 var _land_squash := 0.0
 var _gap := 0.0                        # to the floor
 var _hurt_wait := 0.0
@@ -208,6 +209,7 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 		vh = vh.move_toward(wish * AIR_SPEED, ctrl * dt * maxf(mag, 0.6 if jetting else 0.22))
 	# ---- jump, then jet
 	var pressed := c.jump and not _was_jump
+	var again := pressed and not grounded                # a second press in the air lights the jet at once
 	_was_jump = c.jump
 	_hold = _hold + dt if c.jump else 0.0
 	if pressed and grounded and in_water < 0.8:
@@ -217,7 +219,7 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 		_land_squash = -0.4
 		position += up * 0.06
 		footstep.emit(1.0)
-	var jet := c.jump and not grounded and fuel > 0.0 and (_air > 0.22 or pressed)
+	var jet := c.jump and not grounded and fuel > 0.0 and (_air > 0.22 or again)
 	if jet:
 		fuel = maxf(fuel - dt / fuel_seconds, 0.0)
 		var lift := g + (7.5 + g * 0.25) * jet_power
@@ -229,7 +231,11 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 		elif not c.jump:
 			fuel = minf(fuel + dt / 9.0, 1.0)
 	# the pack keeps a reserve for landing: it catches a hard fall by itself, just in time
-	if not jet and not grounded and vs < -SOFT * 1.6 and _gap < (vs * vs - SOFT * SOFT) / (2.0 * CATCH) + 0.6:
+	if jet or grounded:
+		_catching = false
+	elif vs < -SOFT * 1.6 and _gap < (vs * vs - SOFT * SOFT) / (2.0 * CATCH) + 0.6:
+		_catching = true
+	if _catching:
 		vs = minf(vs + (CATCH + g) * dt, -SOFT)
 		jet = true
 	if jet != jetting:

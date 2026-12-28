@@ -7,6 +7,14 @@ global uniform vec3 sh_amb_ground;     // light leaving the ground * exposure
 global uniform float sh_ground_k;      // 1 on the surface, fading to 0 in deep space
 global uniform vec3 sh_up;
 
+// A pipe or a bevel narrower than a few pixels shows its highlight on one pixel and not on the next, and that sparkles
+// with every step. Where the surface turns this fast it is seen by its mean direction: towards the eye.
+// n and v in view space; call it only outside of branches, it reads the neighbouring pixels.
+vec3 calm_normal(vec3 n, vec3 v) {
+	float turn = length(dFdx(n)) + length(dFdy(n));
+	return normalize(mix(n, v, smoothstep(0.4, 1.1, turn)));
+}
+
 vec3 env_diffuse(vec3 n) {
 	float k = dot(n, sh_up) * 0.5 + 0.5;
 	return mix(sh_amb_ground * sh_ground_k, sh_amb_sky, k);

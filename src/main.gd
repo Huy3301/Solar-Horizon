@@ -45,6 +45,7 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	Quality.govern(get_viewport(), delta, game.world)
 	hud.refresh_layout()
+	Phone.claim_edges(game.playing and not hud.tablet.visible and not hud.title.visible)
 	if _swap != "":
 		_swapping(dt)
 	if not hud.paused():

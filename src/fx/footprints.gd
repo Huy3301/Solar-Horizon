@@ -44,7 +44,11 @@ func add(world: World, at: Vector3, forward: Vector3, side: float) -> void:
 	multimesh.set_instance_transform(_next, t)
 	_next = (_next + 1) % COUNT
 
+const REACH := 2500.0                  ## further away than this nobody will come back for them
+
 func on_rebased(xf: Transform3D) -> void:
+	if _at.size() > 0 and (xf * _at[_next - 1].origin).length() > REACH:       # [-1] is the last one
+		clear()
 	for i in _at.size():
 		_at[i] = xf * _at[i]
 		multimesh.set_instance_transform(i, _at[i])

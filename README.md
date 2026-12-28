@@ -13,7 +13,7 @@ publish, at one fiftieth of their real size, and stand where they will really be
 |---|---|
 | ![Over the South Australian gulfs](docs/flight.jpg) | ![Leaving Earth](docs/orbit.jpg) |
 | ![The Eagle at Tranquility Base](docs/moon.jpg) | ![Perseverance in Jezero Crater](docs/mars.jpg) |
-| ![A lava lake on Io](docs/io.jpg) | ![Huygens on the shore of Titan](docs/titan.jpg) |
+| ![A lava pool and a volcano on Io](docs/io.jpg) | ![Huygens on the shore of Titan](docs/titan.jpg) |
 | ![Saturn](docs/saturn.jpg) | ![Tokyo at night](docs/night.jpg) |
 | ![The solar map](docs/map.jpg) | ![The workshop](docs/workshop.jpg) |
 
@@ -68,6 +68,9 @@ The left thumb moves, the right thumb looks, and the buttons change with what yo
 | Take off, land, stop landing | TAKE OFF, LAND, STOP | `G` | `B` |
 | Fly to the chosen world, stop | DRIVE TO …, STOP | `T` | D-pad up |
 | Map, menu | Top right | `M`, `Esc` | Back, Start |
+
+The Back swipe sleeps while you play, so a thumb at the edge of the screen cannot open the menu by accident. Swipe down
+from the top first and it works.
 
 Menus are for fingers, also with a gamepad connected. On a computer the mouse is a finger.
 

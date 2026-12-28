@@ -2,7 +2,8 @@ extends Node
 ## Plays the opening through real touch events only, exactly as a phone delivers them, and checks
 ## what happened. Runs on the desktop (touchtest.tscn) or as an autoload inside a test APK.
 ## Args after "--": out=<folder for screenshots>, noshots, part=1 (on foot, menus), part=2 (ship, saving)
-## or part=3 (to the Moon and out onto it). Without a part it plays all three.
+## or part=3 (to the Moon and out onto it). Without a part it plays all three. part=4 only listens: it reports real
+## fingers and Back swipes, for example from "adb shell input swipe". On a phone the words come from user://touch_args.txt.
 
 var main: Node
 var game: Game
@@ -16,7 +17,11 @@ var _t0 := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for a in OS.get_cmdline_user_args():
+	var words := OS.get_cmdline_user_args()
+	if FileAccess.file_exists("user://touch_args.txt"):
+		words.append_array(FileAccess.get_file_as_string("user://touch_args.txt").split(" ", false))
+	for a in words:
+		a = a.strip_edges()
 		if a.begins_with("out="):
 			out = a.substr(4)
 		if a.begins_with("part="):
@@ -164,7 +169,38 @@ func _run() -> void:
 		await _ship(s)
 	if part in [0, 3]:
 		await _moon(s)
+	if part == 4:
+		await _listen()
 	finish()
+
+func _listen() -> void:
+	await seconds(1.0)
+	say("LISTENING, edges: " + _edges())
+	var was := false
+	var end := Time.get_ticks_msec() + 240000
+	while Time.get_ticks_msec() < end:
+		await frame(1)
+		if was != hud.tablet.visible:
+			was = hud.tablet.visible
+			await seconds(1.0)
+			say("menu is %s, edges: %s" % ["open" if was else "closed", _edges()])
+
+## What Android thinks this app keeps for itself.
+func _edges() -> String:
+	if not Engine.has_singleton("AndroidRuntime"):
+		return "not a phone"
+	var activity: Object = Engine.get_singleton("AndroidRuntime").call("getActivity")
+	var view: Object = activity.call("findViewById", 0x01020002)
+	var rects: Object = view.call("getSystemGestureExclusionRects")
+	return str(rects.call("toString")) if rects else "null"
+
+func _input(e: InputEvent) -> void:
+	if part == 4 and e is InputEventScreenTouch and game and game.playing:
+		say("finger %d %s at %s" % [e.index, "down" if e.pressed else "up", e.position])
+
+func _notification(what: int) -> void:
+	if part == 4 and what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		say("BACK from Android")
 
 func _foot(s: Vector2) -> void:
 	# ---- walk with the left thumb while the right one looks around

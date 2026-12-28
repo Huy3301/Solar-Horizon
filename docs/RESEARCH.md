@@ -102,6 +102,7 @@ that relief throws, so it fits any ground in any light. (`shaders/footprint.gdsh
 | Use a dead zone and start from zero behind it, so there is no jump. ([joystick design][joy], blog) | Yes, 13 %. |
 | Apple asks for controls near the thumbs, and for sound and touch feedback with a visible pressed state. ([Apple][applectl]) | The action buttons sit in a fan around the right thumb and react a little beyond their edge. Every one covers at least 48 dp, Android's own minimum, on a 6.7-inch phone. Every press moves, clicks and buzzes. A test measures every button on every screen. |
 | Lifting a thumb must not throw the view around. ([Android][padpit]) | A lifted finger ends the movement. No momentum. |
+| Android takes a swipe from the edge of the screen for Back. An app may exclude parts of the edge, and all of it while the navigation bar is hidden. ([Android][edges]) | During play the edges belong to the thumbs. In menus they belong to Android again, so Back closes them. (`src/core/phone.gd`) |
 
 Every button shows only when it can do something. What the story needs next glows orange.
 
@@ -153,7 +154,7 @@ Rendering: [Godot renderers][grend] · [Godot rendering architecture][arch] · [
 Planets and sky: [Geometry clipmaps, GPU Gems 2][gems] · [Spherical clipmaps][sclip] · [Biplanar mapping][iq] ·
 [Triplanar mapping][tri] · [Hillaire 2020][hill] · [slides][hills] · [pl-sky][plsky] · [Plumes on Io, USGS][plume]
 
-Play: [Apple: game controls][applectl] · [Apple: onboarding][appleonb] · [Android: controller pitfalls][padpit] ·
+Play: [Apple: game controls][applectl] · [Apple: onboarding][appleonb] · [Android: controller pitfalls][padpit] · [Android: claiming the edges][edges] ·
 [Virtual dual sticks][dual] · [Virtual joystick design][joy] · [Unity: first-time experience][unity] ·
 [Roblox: onboarding][roblox] · [Swink: virtual sensation][swink] · [Game feel survey][feel] ·
 [Landing in No Man's Sky][nms] · [Starship Landings][star]
@@ -186,6 +187,7 @@ Where the maps, scans and fonts come from is in [assets/LICENSES.md](../assets/L
 [applectl]: https://developer.apple.com/design/human-interface-guidelines/game-controls.md
 [appleonb]: https://developer.apple.com/app-store/onboarding-for-games/
 [padpit]: https://developer.android.com/games/sdk/game-controller/common-pitfalls
+[edges]: https://developer.android.com/reference/android/view/View#setSystemGestureExclusionRects(java.util.List%3Candroid.graphics.Rect%3E)
 [dual]: https://gamedeveloper.com/design/virtual-dual-stick-controls-usability
 [joy]: https://abratabia.com/game-controls/virtual-joystick.php
 [unity]: https://unity.com/how-to/10-first-time-user-experience-tips-games

@@ -28,7 +28,7 @@ func begin(resume := false) -> void:
 	if not resume:
 		game.state.step_progress = 0.0
 	for l: Array in s.get("say", []):
-		_lines.append(l)
+		_lines.append(l + [s["id"]])
 	step_started.emit(s)
 
 ## Nothing half said, nothing half begun.
@@ -64,6 +64,8 @@ func tick(dt: float) -> void:
 func complete() -> void:
 	var s := current()
 	step_done.emit(s)
+	# nobody wants to be told how to do what is done
+	_lines = _lines.filter(func(l: Array) -> bool: return l.size() < 3 or l[2] != s["id"])
 	for l: Array in s.get("after", []):
 		_lines.append(l)
 	if game.state.step < steps.size() - 1:
@@ -136,7 +138,7 @@ func marker() -> Vector3:
 		"scan":
 			if s.has("item"):
 				return _deposit(s["item"])
-			return game.site.point(s["tag"]) if game.site else Vector3.INF
+			return game.site.way_to(s["tag"], game.player_position()) if game.site else Vector3.INF
 		"goto", "relay", "gate_key", "gate_fly":
 			var tag: String = s.get("tag", "relay")
 			if game.site == null:

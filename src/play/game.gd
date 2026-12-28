@@ -103,7 +103,7 @@ func _ready() -> void:
 		cam.shake(0.35 + d)
 		Sfx.play("impact", 0.0, randf_range(0.8, 1.0))
 		Settings.buzz(80, 0.9))
-	ship.message.connect(func(t: String) -> void: toast.emit("info", t, ""))
+	ship.message.connect(func(t: String, hint: String) -> void: toast.emit("info", t, hint))
 	hero.touched.connect(func(v: float) -> void:
 		Sfx.play("land_foot", linear_to_db(clampf(v / 9.0, 0.15, 1.0)))
 		if v > 5.0:
@@ -508,17 +508,24 @@ func leave_ship() -> void:
 	if ship.phase != Ship.Phase.LANDED or world.field == null:
 		return
 	var up := world.up_at(ship.position)
-	var p := ship.position - ship.basis.x * 5.4 - ship.basis.z * 4.6
-	hero.place(p, -ship.basis.x - ship.basis.z * 0.4)
+	var side := _way_out()
+	hero.place(ship.position + side * 5.4 - ship.basis.z * 4.6, side - ship.basis.z * 0.4)
 	hero.oxygen = 1.0
 	hero.health = 1.0
 	_set_foot(true)
-	cam.aim = (ship.basis.z * -0.2 - ship.basis.x - up * 0.1).normalized()
+	cam.aim = (side - ship.basis.z * 0.2 - up * 0.1).normalized()
 	cam.switch(CameraRig.Mode.FOOT, 1.3)
 	Sfx.play("hatch")
 	Settings.buzz(30, 0.5)
 	locked = 0.4
 	save_soon()
+
+## The side of the ship to step out on: the left, unless the ground there drops away.
+func _way_out() -> Vector3:
+	var gap := func(side: Vector3) -> float:
+		var p := ship.position + side * 5.4 - ship.basis.z * 4.6
+		return absf(world.altitude(p) - Ship.GEAR_HEIGHT - world.ground_height(p))
+	return ship.basis.x if gap.call(ship.basis.x) < gap.call(-ship.basis.x) - 1.5 else -ship.basis.x
 
 func _set_foot(f: bool) -> void:
 	on_foot = f
@@ -582,7 +589,7 @@ func can_drive() -> bool:
 		return true
 	if course == world.ref.id:
 		return not near_site(NEAR)
-	return ship.ground > 25.0
+	return true
 
 func drive() -> void:
 	if ship.phase == Ship.Phase.DRIVE:
@@ -610,22 +617,29 @@ func scan() -> void:
 		Sfx.play("scan")
 		Settings.buzz(25, 0.5)
 
-## Brings the ship to the player.
-func call_ship() -> void:
+## The ship comes to someone who is far away from it, or at the foot of the hill it stands on.
+func can_call() -> bool:
 	if not on_foot or ship.phase != Ship.Phase.LANDED or world.field == null:
+		return false
+	var to := ship.position - hero.position
+	return to.length() > 70.0 or absf(to.dot(world.up_at(hero.position))) > 12.0
+
+func call_ship() -> void:
+	if not can_call():
 		return
 	var up := world.up_at(hero.position)
 	var f := cam.aim - up * cam.aim.dot(up)
 	f = f.normalized()
 	var best := Vector3.INF
 	var score := INF
-	for i in 20:
+	for i in 40:
 		var a := i * 2.4
 		var p := hero.position + (f * 20.0) + (f * cos(a) + f.cross(up) * sin(a)) * (1.5 * i)
 		if hero.position.distance_to(p) < 13.0 or (world.field.sea and world.ground_height(p) < 0.6):
 			continue
-		var s := 1.0 - world.surface_normal(p, 4.0).dot(up) + i * 0.0006
-		if s < score:
+		var slope := 1.0 - world.surface_normal(p, 4.0).dot(up)
+		var s := slope + i * 0.0006
+		if slope < Ship.STEEP and s < score:
 			score = s
 			best = p
 	if best == Vector3.INF:
@@ -737,7 +751,7 @@ func _wire_run() -> void:
 		Sfx.play("medal")
 		save_soon()
 		run.reset())
-	run.cancelled.connect(func() -> void: toast.emit("info", "Survey run abandoned", "Fly through the orange ring to start again"))
+	run.cancelled.connect(func() -> void: toast.emit("info", "Survey run abandoned", "Fly through the blue ring to start again"))
 
 func _drop_run_later() -> void:
 	var r := run
@@ -822,8 +836,8 @@ func _on_fainted() -> void:
 	_fade_then(0.9, func() -> void:
 		hero.health = 1.0
 		hero.oxygen = 1.0
-		var p := ship.position - ship.basis.x * 5.4 - ship.basis.z * 4.6
-		hero.place(p, -ship.basis.x)
+		var side := _way_out()
+		hero.place(ship.position + side * 5.4 - ship.basis.z * 4.6, side)
 		cam.aim = hero.face
 		cam.switch(CameraRig.Mode.FOOT, 0.0)
 		cam.snap()
@@ -935,7 +949,7 @@ class Mark:
 	var pos: Vector3
 	var text := ""
 	var dist := 0.0
-	var kind := ""                     ## goal, ship, item, thing, body, ring
+	var kind := ""                     ## goal, ship, item, thing, node, body, ring, offer
 	var color := Color.WHITE
 	var space := false
 
@@ -951,19 +965,24 @@ func markers() -> Array[Mark]:
 	if on_foot:
 		if ship.position.distance_to(me) > 14.0:
 			out.append(_mark(ship.position + world.up_at(ship.position) * 3.2, "ship", "HORIZON", Color(0.85, 0.93, 1.0), me))
-	elif run and run.timed and run.current() != Vector3.INF and (run.running or run.current().distance_to(me) < 1500.0):
-		out.append(_mark(run.current(), "ring", "", Color(1.0, 0.55, 0.16), me))
-	for t: Site.Thing in scanner.revealed:
-		var p := site.transform * t.pos if site else Vector3.INF
-		if p == Vector3.INF or (goal != Vector3.INF and p.distance_to(goal) < 4.0):
-			continue
-		if t.item != "":
-			out.append(_mark(p, "item", Db.item(t.item)["symbol"], Db.item_color(t.item), me))
-		else:
-			out.append(_mark(p, "thing", "" if state.codex.has(t.codex) else "?", Color(0.55, 0.9, 1.0), me))
+	elif run and run.timed and run.current() != Vector3.INF and (run.running or (ship.phase != Ship.Phase.DRIVE and run.current().distance_to(me) < 1500.0)):
+		if run.running:
+			out.append(_mark(run.current(), "ring", "", Color(1.0, 0.55, 0.16), me))
+		else:                              # orange is only for the way on; this is for those who like
+			out.append(_mark(run.current(), "offer", "SURVEY RUN", Color(0.45, 0.85, 1.0), me))
 	if site and site.relay and site.relay.state == Relay.State.RUNNING:
 		for n in site.relay.nodes:
 			out.append(_mark(n.global_position, "node", "", Color(0.4, 0.9, 1.0), me))
+	else:                                  # against the clock, ore can wait
+		var wanted: String = story.current().get("tag", "") if goal != Vector3.INF else ""
+		for t: Site.Thing in scanner.revealed:
+			var p := site.transform * t.pos if site else Vector3.INF
+			if p == Vector3.INF or (goal != Vector3.INF and p.distance_to(goal) < 4.0) or (wanted != "" and t.tag == wanted):
+				continue
+			if t.item != "":
+				out.append(_mark(p, "item", Db.item(t.item)["symbol"], Db.item_color(t.item), me))
+			else:
+				out.append(_mark(p, "thing", "" if state.codex.has(t.codex) else "?", Color(0.55, 0.9, 1.0), me))
 	if not on_foot and course != "" and not (course == world.ref.id and goal != Vector3.INF):
 		out.append(course_mark(course))
 	return out

@@ -20,11 +20,14 @@ var _t := 0.0
 var _notes: Array[Note] = []
 var _marks: Array[Game.Mark] = []
 var _goal_at := Vector2.INF          # where the objective is drawn; lesser marks give way to it
+var _plate := StyleBoxFlat.new()
 var drawn: Array[String] = []         ## kinds of marks in the last picture, and those at the edge with a >
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_plate.set_corner_radius_all(16)
+	_plate.set_border_width_all(2)
 
 func note(pos: Vector3, text: String, color: Color) -> void:
 	var n := Note.new()
@@ -179,6 +182,10 @@ func _mark(m: Game.Mark) -> void:
 					p.y = r3.position.y
 				else:
 					p.x = r3.position.x if r3.position.x > c.x else r3.end.x
+		if m.kind == "body" and game.ship.phase != Ship.Phase.DRIVE:
+			_pill(m, p, d, a)
+			drawn.append(m.kind + ">")
+			return
 		var tip := p + d * 17.0
 		var s := d.orthogonal()
 		draw_colored_polygon(PackedVector2Array([tip, p + d * 6.0 + s * 8.0, p + d * 6.0 - s * 8.0]), _fade(m.color, a))
@@ -194,6 +201,11 @@ func _mark(m: Game.Mark) -> void:
 			_diamond(p, 13.0, _fade(m.color, a * 0.8 * near), false)
 			if m.dist > 9.0:
 				_text(p + Vector2(0, -23 if over else 34), Db.distance_text(m.dist), 17, _fade(Look.INK, a))
+		"offer":
+			draw_arc(p, 10.0, 0, TAU, 32, _fade(m.color, a), 3.0, true)
+			var oy := -36.0 if over else 29.0
+			_text(p + Vector2(0, oy), m.text, 14, _fade(Look.INK, a))
+			_text(p + Vector2(0, oy + 16.0), Db.distance_text(m.dist), 14, _fade(Look.DIM, a), "medium")
 		"ship":
 			var tex := Look.icon("rocket")
 			draw_circle(p, 13.0, _fade(Look.GLASS, a))
@@ -227,6 +239,22 @@ func _mark(m: Game.Mark) -> void:
 				var ty := -r - 25.0 if over else r + 20.0
 				_text(p + Vector2(0, ty), m.text, 18, _fade(Look.INK, a))
 				_text(p + Vector2(0, ty + 17.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a), "medium")
+
+## A world out of sight: name, distance and direction in one line, readable in front of the ship, too.
+func _pill(m: Game.Mark, p: Vector2, d: Vector2, a: float) -> void:
+	var far := Db.distance_text(m.dist, true)
+	var w := Look.font("semi").get_string_size(m.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	var w2 := Look.font("medium").get_string_size(far, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var half := Vector2((w + w2 + 9.0) * 0.5 + 15.0, 16.0)
+	p.x = clampf(p.x, margins.x + half.x + 18.0, size.x - margins.z - half.x - 18.0)
+	_plate.bg_color = _fade(Color(0.03, 0.05, 0.08, 0.72), a)
+	_plate.border_color = _fade(m.color, a * 0.8)
+	draw_style_box(_plate, Rect2(p - half, half * 2.0))
+	_text(p + Vector2(-half.x + 15.0, 6.0), m.text, 18, _fade(Look.INK, a), "semi", false)
+	_text(p + Vector2(half.x - 15.0 - w2, 5.0), far, 15, _fade(Look.DIM, a), "medium", false)
+	var rim := p + d * minf(half.x / maxf(absf(d.x), 1e-3), half.y / maxf(absf(d.y), 1e-3))
+	var s := d.orthogonal()
+	draw_colored_polygon(PackedVector2Array([rim + d * 15.0, rim + d * 4.0 + s * 8.0, rim + d * 4.0 - s * 8.0]), _fade(m.color, a))
 
 ## A round badge with a point below it, so that it stands above the thing instead of on it.
 func _pin(p: Vector2, r: float, col: Color, a: float) -> void:

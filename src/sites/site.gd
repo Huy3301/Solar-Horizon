@@ -208,6 +208,14 @@ func tick(dt: float) -> void:
 func point(tag: String) -> Vector3:
 	return transform * (tags.get(tag, Vector3.ZERO) as Vector3)
 
+## Where to go to see it. A marker in the middle of the lava would lead right in, so there it is the nearest shore.
+func way_to(tag: String, from: Vector3) -> Vector3:
+	if tag != "lava":
+		return point(tag)
+	var l := transform.affine_inverse() * from - lava
+	var out := Vector2(l.x, l.z).normalized() * (lava_radius + 3.0)
+	return transform * on_ground(lava.x + out.x, lava.z + out.y, 1.0)
+
 ## A volcano over the horizon: east, south and the height of its umbrella, in metres.
 func _make_plume(l: Array) -> void:
 	var q := QuadMesh.new()

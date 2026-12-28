@@ -44,8 +44,7 @@ func _build_bar() -> void:
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
 		b.text = t[2]
-		b.icon = Look.icon(t[1])
-		b.expand_icon = true
+		b.icon = Look.icon(t[1])         # not expanded: then it would only get the room the word leaves
 		b.custom_minimum_size = Vector2(0, 54)
 		b.add_theme_constant_override("icon_max_width", 22)
 		b.add_theme_font_size_override("font_size", 19)

@@ -4,6 +4,8 @@ extends Camera3D
 
 enum Mode { FOOT, SHIP, ORBIT }
 
+const CLOSE := 1.25                    ## with less room than this behind the player, the view is from inside the helmet
+
 var world: World
 var ship: Ship
 var hero: Astronaut
@@ -107,6 +109,7 @@ func update(dt: float, look: Vector2) -> void:
 		var a := trauma * trauma
 		goal.basis = goal.basis * Basis.from_euler(Vector3(sin(_t * 61.0) + sin(_t * 37.0 + 1.0), sin(_t * 53.0 + 2.0) + sin(_t * 29.0), sin(_t * 47.0 + 4.0)) * a * 0.022)
 	transform = goal
+	hero.step_aside(position.distance_to(hero.position + world.up_at(hero.position) * 1.5) < 1.0)
 	near = clampf(world.camera_alt * 0.0002, 0.12, 4.0) if mode == Mode.SHIP else 0.12
 	far = clampf(near * 8.0e6, 9.0e5, 4.0e6)       # any further apart and 32-bit projection breaks
 
@@ -140,24 +143,32 @@ func _foot(dt: float, l: Vector2) -> Transform3D:
 	var b := Basis.looking_at(aim, up)
 	var want := dist * (1.0 + 0.25 * clampf(-aim.dot(up), 0.0, 1.0)) * (0.72 if hero.aim != Vector3.INF else 1.0)
 	var back := -aim
-	var origin := head + b.x * _shoulder
 	# keep out of hills and walls
+	var origin := head + b.x * maxf(_room(head, b.x, _shoulder + 0.3) - 0.3, 0.0)
 	var free := want
 	if world.field:
+		var was := world.altitude(origin) - world.surface_height(origin)
 		for i in 6:
-			var t := want * (i + 1) / 6.0
-			var p := origin + back * t
+			var p := origin + back * want * (i + 1) / 6.0
 			var gap := world.altitude(p) - world.surface_height(p)
 			if gap < 0.25:
-				free = minf(free, maxf(t - want / 6.0, 0.5))
+				free = want / 6.0 * (i + clampf((was - 0.25) / maxf(was - gap, 0.01), 0.0, 1.0))
 				break
+			was = gap
+	free = minf(free, maxf(_room(origin, back, free + 0.25) - 0.25, 0.0))
+	_pull = lerpf(_pull, free, 1.0 - exp(-dt * (22.0 if free < _pull else 5.0)))
+	var d2 := minf(_pull, want)
+	# with a wall at the back, the astronaut would fill the whole screen
+	var eyes := head + up * 0.08 + (aim - up * aim.dot(up)).normalized() * 0.12
+	return Transform3D(b, _above_ground((origin + back * d2).lerp(eyes, smoothstep(CLOSE, 0.75, d2)), 0.25))
+
+## Way to the first solid thing, or as far as asked.
+func _room(from: Vector3, way: Vector3, far_enough: float) -> float:
+	var free := far_enough
 	for s: Array in solids:
 		var inv: Transform3D = (s[0] as Transform3D).affine_inverse()
-		var hit: float = (s[1] as Colliders).ray(inv * origin, inv.basis * back, free)
-		if hit < free:
-			free = maxf(hit - 0.25, 0.4)
-	_pull = lerpf(_pull, free, 1.0 - exp(-dt * (22.0 if free < _pull else 5.0)))
-	return Transform3D(b, _above_ground(origin + back * minf(_pull, want), 0.25))
+		free = minf(free, (s[1] as Colliders).ray(inv * from, inv.basis * way, free))
+	return free
 
 func _chase(dt: float, l: Vector2) -> Transform3D:
 	_free_idle = 0.0 if l.length() > 0.0005 else _free_idle + dt

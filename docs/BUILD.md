@@ -109,7 +109,8 @@ They are in `src/dev/` and never end up in the APK.
 | `director.tscn` | Plays a small script and takes pictures | `godot --path . res://src/dev/director.tscn -- script=scene.json out=pictures` |
 | `viewer.tscn` | Takes pictures of any place on any world at any hour | `godot --path . res://src/dev/viewer.tscn -- shots=list.json out=pictures` |
 
-A director script is a JSON list. This one flies over Tokyo at dusk:
+Add `film=<folder>` to the bot and take away `--headless`, and it keeps a picture of every new situation, a quick way to
+look over the whole game after a change. A director script is a JSON list. This one flies over Tokyo at dusk:
 
 ```json
 [{"do": "new"}, {"do": "story", "step": "free"},

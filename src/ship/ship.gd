@@ -9,13 +9,14 @@ signal touched_down(speed: float)
 signal arrived(target: String)
 signal drive_changed(on: bool)
 signal scraped(damage: float)
-signal message(text: String)
+signal message(text: String, hint: String)
 
 enum Phase { LANDED, TAKEOFF, FLY, LANDING, DRIVE }
 
 const GEAR_HEIGHT := 2.05
 const LOCAL_SPEED := 230.0
 const HOVER_TAKEOFF := 16.0
+const STEEP := 0.10                    ## no landing where 1 - cos(slope) is more than this: 26 degrees
 const ARRIVE_HEIGHT := 460.0               ## the drive ends this high above the ground ...
 const ARRIVE_SHORT := 1250.0               ## ... and this far before the landing site
 
@@ -246,7 +247,8 @@ func begin_landing(spot := Vector3.INF, heading := Vector3.ZERO) -> bool:
 	if p == Vector3.INF:
 		p = find_landing_spot()
 		if p == Vector3.INF:
-			message.emit("No solid ground below")
+			var wet := world.field.sea and world.ground_height(position) < 0.6
+			message.emit("No solid ground below" if wet else "Too steep to land here", "" if wet else "Try flatter ground")
 			return false
 	phase = Phase.LANDING
 	_land_from = transform
@@ -262,7 +264,7 @@ func begin_landing(spot := Vector3.INF, heading := Vector3.ZERO) -> bool:
 	gear_target = 1.0
 	return true
 
-## Flattest dry patch near where the ship is heading.
+## A dry patch near where the ship is heading: the nearest that is level. On a mountain side it can be 400 m away.
 func find_landing_spot() -> Vector3:
 	var up := world.up_at(position)
 	var f := forward()
@@ -272,19 +274,19 @@ func find_landing_spot() -> Vector3:
 	var base := position + f * clampf(speed * 1.1, 0.0, 180.0)
 	var best := Vector3.INF
 	var best_s := INF
-	for i in 26:
+	for i in 70:
 		var a := i * 2.399963
-		var r := 7.0 * sqrt(float(i))
+		var r := 7.0 * sqrt(float(i)) if i < 26 else 35.0 * pow(1.06, i - 25)
+		if best_s < r * 0.0005:                       # nothing further out can be better
+			break
 		var p := base + (f * cos(a) + side * sin(a)) * r
 		if world.field.sea and world.ground_height(p) < 0.6:
 			continue
-		var n := world.surface_normal(p, 4.0)
-		var s := 1.0 - n.dot(up) + r * 0.0005
-		if s < best_s:
+		var slope := 1.0 - world.surface_normal(p, 6.0).dot(up)
+		var s := maxf(slope - 0.004, 0.0) * 5.0 + r * 0.0005
+		if slope < STEEP and s < best_s:
 			best_s = s
 			best = p
-			if s < 0.004:
-				break
 	return best
 
 func engage_drive(target: String, site := PackedFloat64Array()) -> void:

@@ -4,7 +4,7 @@ extends SceneTree
 ## The long check, a bot that plays the whole story, is src/dev/autoplay.tscn.
 
 const J2000 := 2451545.0
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "layout"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "layout"]
 
 var passed := 0
 var failed := 0
@@ -369,6 +369,8 @@ func test_sites() -> void:
 		_walk(g, body)
 		await process_frame                    # what the last world left behind is gone now
 		_painted(g, body)
+		if g.site.lava_radius > 0.0:
+			_lava(g, body)
 		if body == "earth":
 			_scan(g, g.ship.position + g.ship.basis.x * 7.0, "horizon")
 			g.scatter.fill_now(g.hero.position)
@@ -377,6 +379,30 @@ func test_sites() -> void:
 				_scan(g, tree + g.ship.basis.x * 4.0, "gumtree")
 	g.queue_free()
 	await process_frame
+
+## A marker never leads into the lava: wherever one comes from, it stands on the shore, and there one can scan.
+func _lava(g: Game, body: String) -> void:
+	for d in g.site.deposits:
+		check(g._hazard(g.site.transform * d.position) == 0.0, "%s: no ore in the lava" % body)
+	var was: String = g.story.current()["id"]
+	g.story.jump_to("loki")
+	g.story.waiting = 0.0
+	var pool := g.site.point("lava")
+	var up := g.world.up_at(pool)
+	check(g._hazard(pool - up) > 0.0, "%s: the lava is hot" % body)
+	for i in 8:
+		for far: float in [70.0, 10.0]:
+			var side := g.world.north_at(pool).rotated(up, TAU * i / 8.0)
+			g.hero.place(g.world.surface_point(pool + side * far), -side)
+			var m := g.story.marker()
+			check(g._hazard(g.world.surface_point(m)) == 0.0 and (m - pool).normalized().dot(side) > 0.98, "%s: the marker is on the near shore, seen from %d degrees and %.0f m" % [body, i * 45, far])
+			g.hero.place(g.world.surface_point(m), -side)
+			g.scanner.clear()
+			g.scanner._cool = 0.0
+			g.scanner.start()
+			check(g.scanner.target != null and g.scanner.target.codex == "loki", "%s: and the scan works from there" % body)
+	g.scanner.clear()
+	g.story.jump_to(was)
 
 ## The jetpack catches a fall by itself: no world may hurt someone who only jumped off something.
 func _drop(g: Game, high: float, body: String) -> void:
@@ -613,6 +639,24 @@ func test_astray() -> void:
 	check(g.near_site(Game.NEAR) and low[0] > 15.0, "the drive goes around to the pad: %.0f s, never lower than %.0f m" % [took, low[0]])
 	_fly(g, 1.0, func() -> bool: return false)
 	check(g.course == "", "and is done")
+	# the survey run of the Moon is an offer, and does not wear the colour of the way on before it is flown
+	g.state.shards = ["moon"]
+	g.story.jump_to("to_mars")
+	g._drop_run()
+	g._make_run()
+	g.ship.place_flying(g.run.current() + g.world.up_at(g.run.current()) * 30.0, Basis.IDENTITY, 60.0, 0.3)
+	_fly(g, 0.5, func() -> bool: return false)
+	var kinds := g.markers().map(func(m: Game.Mark) -> String: return m.kind)
+	check("offer" in kinds and "ring" not in kinds, "a survey run is offered: %s" % [kinds])
+	g.run.running = true
+	kinds = g.markers().map(func(m: Game.Mark) -> String: return m.kind)
+	check("ring" in kinds and "offer" not in kinds, "and leads on once it is flown: %s" % [kinds])
+	# is quicker than the radio: what is done is not explained any more
+	g.story.forget()
+	g.story.jump_to("iron")
+	g.story.queue([["c", "By the way."]])
+	g.story.complete()
+	check(g.story._lines == [["c", "By the way."]], "no instructions for what is done: %s" % [g.story._lines])
 	# spends everything on other things: the Moon grows new titanium, sooner if the next drive waits for it
 	g.new_game()
 	g.begin(false)
@@ -685,7 +729,161 @@ func _fly(g: Game, limit: float, done: Callable) -> float:
 		t += 1.0 / 30.0
 	return t
 
+## Down anywhere, out, and in again. Call the ship. And up: DRIVE is there as soon as the ship is.
+func test_landing() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	g.state.tiers["drive"] = 4
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 43
+	for body: String in Db.table("sites"):
+		g._on_reference(body)
+		for i in 3:
+			var where := ""
+			for k in 50:
+				var lon := rng.randf_range(-180.0, 180.0)
+				var lat := rng.randf_range(-70.0, 70.0)
+				where = "%s at %.0f, %.0f" % [body, lon, lat]
+				g._enter(body, lon, lat)
+				if not g.world.field.sea or g.world.ground_height(Vector3.ZERO) > 30.0:
+					break
+			g._set_foot(false)
+			g.locked = 0.0
+			g.ship.place_flying(g.world.surface_point(Vector3.ZERO) + Vector3.UP * 400.0, Basis.IDENTITY, 80.0, 0.3)
+			g.land_or_launch()
+			_fly(g, 16.0, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+			var tilt := rad_to_deg(g.ship.basis.y.angle_to(g.world.up_at(g.ship.position)))
+			if not check(g.ship.phase == Ship.Phase.LANDED and tilt < 27.0, "%s: the ship comes down level (%.0f degrees)" % [where, tilt]):
+				continue
+			g.interact()
+			_fly(g, 3.0, func() -> bool: return false)
+			check(g.on_foot and g.prompt() == "BOARD", "%s: out, and the hatch is within reach (%.0f m)" % [where, g.hero.position.distance_to(g.ship.position)])
+			g._on_fainted()
+			_fly(g, 6.0, func() -> bool: return not g.dead and g.locked <= 0.0)
+			_fly(g, 1.0, func() -> bool: return false)
+			check(g.prompt() == "BOARD", "%s: and after a rescue as well" % where)
+			g.hero.place(g.world.surface_point(g.ship.position + g.world.north_at(g.ship.position) * 150.0), g.world.north_at(g.ship.position))
+			check(g.can_call(), "%s: 150 m away the ship can be called" % where)
+			g.call_ship()
+			_fly(g, 16.0, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+			var way := g.hero.position.distance_to(g.ship.position)
+			check(way < 90.0 or g.ship.phase == Ship.Phase.LANDED, "%s: it comes (%.0f m away now)" % [where, way])
+		var d := Db.site(body)
+		g._enter(body, d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(false)
+		g.course = "mars" if body != "mars" else "moon"
+		g.land_or_launch()
+		_fly(g, 5.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+		var gone := [0]
+		_fly(g, 8.0, func() -> bool:
+			gone[0] += int(not g.can_drive())
+			return false)
+		check(gone[0] == 0 and g.ship.hull == 1.0, "%s: DRIVE is there from the end of take-off on, hands off (missing for %.1f s)" % [body, gone[0] / 30.0])
+		g.drive()
+		_fly(g, 5.0, func() -> bool: return false)
+		check(g.world.altitude(g.ship.position) > 800.0 and g.ship.hull == 1.0, "%s: and it leaves unharmed" % body)
+	g.queue_free()
+	await process_frame
+
+## The light hunt on all five worlds: lose it, touch the stone again, win it, take the shard.
+func test_relay() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	var kinds := func(k: String) -> int:
+		return g.markers().filter(func(m: Game.Mark) -> bool: return m.kind == k).size()
+	for id: String in ["moon", "mars", "io", "europa", "titan"]:
+		var d := Db.site(id)
+		g._on_reference(id)
+		g._enter(id, d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.hero.oxygen = 1.0
+		var r := g.site.relay
+		var stone := g.site.point("relay")
+		var back := func() -> void: g.hero.place(g.world.surface_point(stone + g.world.north_at(stone) * 2.6), g.world.north_at(stone))
+		back.call()
+		_fly(g, 2.0, func() -> bool: return g.prompt() == "TOUCH")
+		check(g.prompt() == "TOUCH", "%s: the stone can be touched" % id)
+		g.scanner.start()
+		_fly(g, 5.0, func() -> bool: return kinds.call("item") > 0)
+		check(kinds.call("item") > 0, "%s: the scanner marks ore" % id)
+		g.interact()
+		var n: int = d["nodes"]
+		check(r.nodes.size() == n and kinds.call("node") == n and kinds.call("item") == 0, "%s: now only the %d lights are marked" % [id, n])
+		check(g.prompt() != "TOUCH", "%s: and the stone waits" % id)
+		var limit := r.time_total
+		var t := _fly(g, limit + 5.0, func() -> bool: return r.state != Relay.State.RUNNING)
+		check(r.state == Relay.State.ASLEEP and absf(t - limit) < 1.0 and kinds.call("node") == 0, "%s: the lights go out after %.0f s, not %.0f" % [id, limit, t])
+		back.call()
+		_fly(g, 1.0, func() -> bool: return g.prompt() == "TOUCH")
+		g.interact()
+		check(r.nodes.size() == n, "%s: there is a second try" % id)
+		for i in n:
+			var left := r.nodes.size()
+			var light := r.nodes[-1].global_position
+			_fly(g, 1.0, func() -> bool:
+				g.hero.position = light - g.world.up_at(light)
+				return r.nodes.size() < left)
+		check(r.state == Relay.State.OPEN and r.time_left > 0.0, "%s: all lights caught, the shard comes" % id)
+		_fly(g, 6.0, func() -> bool:
+			if r.shard:
+				g.hero.place(g.world.surface_point(r.shard.global_position), g.world.north_at(stone))
+			return r.state == Relay.State.DONE)
+		check(g.state.shards.count(id) == 1, "%s: and is taken once" % id)
+		back.call()
+		_fly(g, 0.5, func() -> bool: return false)
+		check(g.prompt() != "TOUCH", "%s: the stone has nothing more to give" % id)
+	check(g.state.shards.size() == 5, "five shards: %s" % [g.state.shards])
+	g.queue_free()
+	await process_frame
+
 # ---------------------------------------------------------------- screens
+
+## With a wall at the back the view is from inside the helmet, and never from inside the wall.
+func test_camera() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	for id: String in ["moon", "titan"]:
+		var d := Db.site(id)
+		g._on_reference(id)
+		g._enter(id, d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		var stone := g.site.transform * g.site.relay.position
+		var up := g.world.up_at(stone)
+		var inside := 0
+		var in_the_way := 0
+		var lost := 0
+		for turn in 8:
+			var way := g.world.north_at(stone).rotated(up, TAU * turn / 8.0)
+			for look: float in [-0.5, 0.0, 0.5]:
+				g.hero.place(g.world.surface_point(stone + way * 1.9), way)
+				g.cam.aim = way.rotated(up, look * 1.5)
+				g.cam.snap()
+				_fly(g, 1.0, func() -> bool: return false)
+				var c := g.cam.position
+				var gap := c.distance_to(g.hero.position + up * 1.5)
+				in_the_way += int(gap < 1.0 and not g.hero.aside)
+				inside += int((c - stone - up * (c - stone).dot(up)).length() < 1.5)
+			g.hero.place(g.world.surface_point(stone + way * 9.0), way)
+			g.cam.aim = way
+			_fly(g, 1.5, func() -> bool: return false)
+			lost += int(g.hero.aside or g.cam.position.distance_to(g.hero.position) < 2.0)
+		check(in_the_way == 0, "%s: the astronaut never fills the screen (%d of 24)" % [id, in_the_way])
+		check(inside == 0, "%s: the camera stays out of the stone (%d of 24)" % [id, inside])
+		check(lost == 0, "%s: and is back behind the player in the open (%d of 8)" % [id, lost])
+	g.queue_free()
+	await process_frame
 
 ## Opens every screen at the shapes phones and tablets come in. Buttons must be reachable and big
 ## enough for a thumb, and no text may be cut off.

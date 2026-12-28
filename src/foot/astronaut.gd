@@ -54,7 +54,9 @@ var _gap := 0.0                        # to the floor
 var _hurt_wait := 0.0
 var _idle := 0.0
 var _parts: Dictionary = {}
+var aside := false                     ## the camera is so close that the body is only in the way
 var _model: Node3D
+var _body: Array[MeshInstance3D] = []
 var _mat: ShaderMaterial
 var _flames: Array[MeshInstance3D] = []
 var _fmat: ShaderMaterial
@@ -78,6 +80,7 @@ func _ready() -> void:
 	_mat.set_shader_parameter("lamp_color", Color(0.75, 0.92, 1.0))
 	for m in Props.meshes(_model):
 		m.material_override = _mat
+		_body.append(m)
 	for n: String in ["Hips", "Chest", "Head", "ArmUL", "ArmLL", "ArmUR", "ArmLR", "Tool", "LegUL", "LegLL", "FootL", "LegUR", "LegLR", "FootR"]:
 		_parts[n] = _model if _model.name == n else _model.find_child(n, true, false)
 	_fmat = ShaderMaterial.new()
@@ -122,6 +125,14 @@ func _ready() -> void:
 	_wash.light_energy = 0.0
 	_wash.position = Vector3(0, 0.6, 0.6)
 	add_child(_wash)
+
+## Leaves the view to the camera. The shadow stays.
+func step_aside(on: bool) -> void:
+	if on == aside:
+		return
+	aside = on
+	for m in _body:
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 func _part(n: String) -> Node3D:
 	return _parts[n]

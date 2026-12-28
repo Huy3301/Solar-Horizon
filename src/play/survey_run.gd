@@ -65,7 +65,7 @@ func _style() -> void:
 			k = 0.35 if i == next + 1 else 0.14
 		_rings[i].visible = k > 0.0
 		_mats[i].set_shader_parameter("level", k)
-		_mats[i].set_shader_parameter("tint", Vector3(1.0, 0.45, 0.12) if i == next else Vector3(0.25, 0.75, 1.0))
+		_mats[i].set_shader_parameter("tint", Vector3(1.0, 0.45, 0.12) if i == next and (running or not timed) else Vector3(0.25, 0.75, 1.0))
 
 func current() -> Vector3:
 	return site.transform * points[next] if next < points.size() else Vector3.INF

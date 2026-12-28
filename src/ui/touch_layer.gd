@@ -137,12 +137,12 @@ func _choose() -> void:
 		use.ring_color = Look.INK
 		scan.hot = kind == "scan" and _scan_ready()
 		var call_ := pad("call")
-		call_.shown = game.ship.phase == Ship.Phase.LANDED and game.hero.position.distance_to(game.ship.position) > 70.0
+		call_.shown = game.can_call()
 		go.shown = prompt != ""
 		if go.shown:                       # a button keeps its words while it fades away
 			go.text = prompt
 			go.icon = {"BOARD": "door-enter", "TOUCH": "hand-finger", "PLACE SHARDS": "diamond"}.get(prompt, "")
-		go.hot = prompt != "BOARD" or kind in ["board", "travel", "gate_fly"]
+		go.hot = prompt != "BOARD" or kind in ["board", "travel", "gate_fly", "land"]
 	else:
 		var sh := game.ship
 		var landed := sh.phase == Ship.Phase.LANDED
@@ -159,7 +159,7 @@ func _choose() -> void:
 		if land.shown:
 			land.icon = "plane-departure" if landed else "player-stop" if settling else "plane-arrival"
 			land.text = "TAKE OFF" if landed else "STOP" if settling else "LAND"
-		land.hot = (landed and kind in ["takeoff", "travel", "gate_fly", "rings"]) or (not landed and kind == "land" and game.world.ref.id == st.get("body", "") and game.near_site(2600.0))
+		land.hot = (landed and kind in ["takeoff", "travel", "gate_fly", "rings", "land"]) or (not landed and kind == "land" and game.world.ref.id == st.get("body", "") and game.near_site(2600.0))
 		go.shown = landed
 		go.text = "EXIT SHIP"
 		go.icon = "door-exit"

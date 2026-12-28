@@ -31,6 +31,8 @@ var film := ""
 var _scene := ""                       ## what is going on, and since when
 var _since := 0.0
 var _filmed := {}
+var _walk := [0, 0, 0]                 ## steps on foot, those seen from inside the helmet, and how often that began
+var _was_aside := false
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -44,6 +46,7 @@ func _ready() -> void:
 	if film != "":
 		DirAccess.make_dir_recursive_absolute(film)
 		RenderingServer.render_loop_enabled = false
+		get_viewport().disable_3d = true             # with the loop off, Godot still draws after resources were freed
 	add_child(Sfx.new())
 	game = Game.new()
 	game.set_process(false)
@@ -62,6 +65,7 @@ func _ready() -> void:
 		game.story.jump_to(from)
 	await play(args.get("to", "free"))
 	print("total %.0f s simulated" % t)
+	print("view from the helmet: %.1f %% of the time on foot, %d times" % [100.0 * _walk[1] / maxi(_walk[0], 1), _walk[2]])
 	for r: String in report:
 		print(r)
 	print("RESULT ", "FAILED" if failed else "OK")
@@ -124,8 +128,16 @@ func play(to: String) -> void:
 		step_t += DT
 		_cool -= DT
 		hop -= DT
+		if game.on_foot:
+			_walk[0] += 1
+			_walk[1] += int(game.hero.aside)
+			_walk[2] += int(game.hero.aside and not _was_aside)
+			_was_aside = game.hero.aside
 		if film != "":
 			await _watch()
+		if game.dead and not args.has("restless") and not failed:
+			print("HURT at ", id, " although it only followed the marker: ", where())
+			failed = true
 		if step_t > limit:
 			print("STUCK at ", id, " pos ", where())
 			failed = true
@@ -155,14 +167,16 @@ func _watch() -> void:
 	if now != _scene:
 		_scene = now
 		_since = t
-	if t - _since < 0.7 or _filmed.has(now):
+	if t - _since < 0.7 or g.cam._blend < 1.0 or _filmed.has(now):
 		return
 	_filmed[now] = true
+	get_viewport().disable_3d = false
 	g.scatter.fill_now(g.cam.position)
 	for i in 3:
 		await get_tree().process_frame
 		RenderingServer.force_draw(false, DT)
 	get_viewport().get_texture().get_image().save_png("%s/%02d_%s_%03d.png" % [film, Db.step_index(last), now, roundi(t)])
+	get_viewport().disable_3d = true
 
 func where() -> String:
 	var g := game
@@ -338,8 +352,11 @@ func follow() -> void:
 		game.controls.steer = Vector2(0, 0.5)
 		game.controls.throttle = 0.6
 
-## Walks or flies out of the ship if needed. True once on foot.
+## Leaves the ship if needed, and flies there first if it is too far to walk. True once on foot.
 func on_foot() -> bool:
+	if goal() != Vector3.INF and goal().distance_to(game.player_position()) > 900.0:
+		land()
+		return false
 	if game.on_foot:
 		return true
 	if game.ship.phase == Ship.Phase.LANDED:
@@ -353,7 +370,10 @@ func on_foot() -> bool:
 func launch() -> bool:
 	if game.on_foot:
 		if walk_to(game.ship.position, 8.0) and _cool <= 0.0:
-			game.controls.tap("interact")
+			if game.prompt() == "BOARD":
+				game.controls.tap("interact")
+			else:                              # it is right above
+				game.call_ship()
 			_cool = 1.0
 		return false
 	if game.ship.phase == Ship.Phase.LANDED:
@@ -427,7 +447,7 @@ func travel(body: String) -> void:
 
 func land() -> void:
 	var sh := game.ship
-	if game.on_foot or sh.phase != Ship.Phase.FLY or game.site == null:
+	if not launch() or game.site == null:         # on foot or on the ground in the wrong place: up again first
 		return
 	var pad := game.site.point("pad")
 	var d := sh.position.distance_to(pad)
@@ -478,9 +498,10 @@ func walk_to(p: Vector3, near: float) -> bool:
 	var to := p - h.position
 	to -= up * to.dot(up)
 	var d := to.length()
+	var detour := _round_the_lava(to, up)
 	var aim := game.cam.aim
 	aim = (aim - up * aim.dot(up)).normalized()
-	var err := aim.signed_angle_to(to, up)
+	var err := aim.signed_angle_to(detour, up)
 	c.look = Vector2(-err * 0.25, 0.0)
 	if d < near:
 		_best = INF
@@ -489,7 +510,7 @@ func walk_to(p: Vector3, near: float) -> bool:
 		c.steer = Vector2(0, clampf(d / 3.0, 0.35, 1.0))
 		c.boost = d > 10.0
 	# stuck against something: hop over it, then try around it
-	if d < _best - 0.4:
+	if d < _best - 0.4 or detour != to:
 		_best = d
 		stuck = 0.0
 	else:
@@ -503,3 +524,16 @@ func walk_to(p: Vector3, near: float) -> bool:
 				side = -side
 				_best = d
 	return false
+
+## Nobody with eyes walks through glowing lava. The bot has none, so it is told.
+func _round_the_lava(to: Vector3, up: Vector3) -> Vector3:
+	var s := game.site
+	if s == null or s.lava_radius <= 0.0:
+		return to
+	var c := s.transform * s.lava - game.hero.position
+	c -= up * c.dot(up)
+	var r := s.lava_radius + 2.0
+	var way := to.normalized()
+	if (c - way * clampf(c.dot(way), 0.0, to.length())).length() > r:
+		return to
+	return c.normalized().rotated(up, asin(minf(r / c.length(), 1.0)) * (1.0 if c.cross(way).dot(up) > 0.0 else -1.0)) * to.length()

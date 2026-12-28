@@ -498,6 +498,9 @@ func test_drive() -> void:
 	g.set_course("earth")
 	g.drive()
 	_fly(g, 60.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	var mars := g.world.sol.get_body("mars")
+	var jezero := Db.site("mars")
+	g.world.sol.set_local_time(mars, jezero["lon"], 180.0)
 	for id: String in ["moon", "mars", "venus", "mercury", "jupiter", "ganymede", "callisto", "io", "europa", "saturn", "enceladus", "titan", "uranus", "neptune", "triton", "pluto", "charon", "earth"]:
 		if not check(Db.table("codex").has(id) and g.set_course(id), "%s is a destination" % id):
 			continue
@@ -517,6 +520,8 @@ func test_drive() -> void:
 			var up := g.world.up_at(g.ship.position)
 			check(g.site != null and g.ship.position.distance_to(pad) < 2500.0, "%s: arrives at the site" % id)
 			check(g.ship.ground > 250.0 and g.ship.ground < 1100.0 and g.ship.speed < 260.0, "%s: high above it and slow (%.0f m, %.0f m/s)" % [id, g.ship.ground, g.ship.speed])
+			var sun := g.world.sol.sun_elevation(b, Db.site(id)["lon"], Db.site(id)["lat"])
+			check(sun > 12.0 or id == "earth", "%s: the first visit comes by day (sun %.0f deg up)" % [id, sun])
 			var ahead := (pad - g.ship.position).normalized()
 			check(absf(g.ship.forward().dot(up)) < 0.5 and rad_to_deg(g.ship.forward().angle_to(ahead)) < 40.0, "%s: looks at it (nose %.0f deg, site %.0f deg off)" % [id, rad_to_deg(asin(g.ship.forward().dot(up))), rad_to_deg(g.ship.forward().angle_to(ahead))])
 	g.queue_free()

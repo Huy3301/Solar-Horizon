@@ -560,6 +560,9 @@ func _engage() -> void:
 	var dir := PackedFloat64Array()
 	if not d.is_empty():
 		var b := world.sol.get_body(course)
+		# A day on Mars takes 37 minutes of play. The first visit should not come at night.
+		if d.has("hour") and not state.codex.has(course):
+			world.sol.set_local_time(b, d["lon"], d["hour"])
 		var pad: Array = d["pad"]
 		var c := SolarSystem.dir_from_lonlat(b, d["lon"], d["lat"])
 		var f := D3.tangent_frame(c)

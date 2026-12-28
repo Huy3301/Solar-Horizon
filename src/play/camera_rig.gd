@@ -5,6 +5,7 @@ extends Camera3D
 enum Mode { FOOT, SHIP, ORBIT }
 
 const CLOSE := 1.25                    ## with less room than this behind the player, the view is from inside the helmet
+const FINE_ON_FOOT := 18.7             ## so far from the camera reaches the finer half of the shadow map, in metres
 
 var world: World
 var ship: Ship
@@ -42,6 +43,7 @@ var _down := 0.0
 var _lift := 0.0
 var _fresh := true                     # the next picture is a new one: nothing to ease from
 var _shoulder := 0.45
+var _sharp := FINE_ON_FOOT
 
 func _ready() -> void:
 	near = 0.12
@@ -135,6 +137,23 @@ func update(dt: float, look: Vector2) -> void:
 	hero.step_aside(position.distance_to(hero.position + world.up_at(hero.position) * 1.5) < 1.0)
 	near = clampf(world.camera_alt * 0.0002, 0.12, 4.0) if mode == Mode.SHIP else 0.12
 	far = clampf(near * 8.0e6, 9.0e5, 4.0e6)       # any further apart and 32-bit projection breaks
+	_focus_shadows(dt)
+
+## The finer half of the shadow map is for what the eye is on: the ground around the player's feet, or the ship and the
+## shadow it throws. From some height on, or with a low sun, that falls too far away, and the ship has the half for itself.
+func _focus_shadows(dt: float) -> void:
+	var want := FINE_ON_FOOT
+	if mode == Mode.SHIP:
+		want = position.distance_to(ship.position) + 10.0
+		var high := world.up_at(ship.position).dot(world.sun_dir)
+		if high > 0.05:
+			var spot := ship.position - world.sun_dir * (ship.ground / high)
+			var depth := (spot - position).dot(forward()) + 9.0 + 3.0 / high        # a low sun draws it out
+			want = maxf(want, depth * (1.0 - smoothstep(75.0, 110.0, depth)))
+	elif mode == Mode.ORBIT:
+		want = position.distance_to(orbit_target) + 12.0
+	_sharp = lerpf(_sharp, clampf(want, FINE_ON_FOOT, 90.0), 1.0 - exp(-dt * 4.0))
+	world.sun_light.directional_shadow_split_1 = _sharp / world.sun_light.directional_shadow_max_distance
 
 ## How far the view from behind the ship must rise to clear the ground. The camera comes along where the ship
 ## has been, so a ridge between the two is met in a moment: it starts to rise before that, and sinks back gently.

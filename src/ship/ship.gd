@@ -41,6 +41,7 @@ var gear := 1.0
 var gear_target := 1.0
 var lights_on := false
 var engine_level := 0.0                ## 0..2, for sound and flames
+var flame := 0.0                       ## what is seen of it
 var accent := Color(1, 1, 1)
 
 # upgrades
@@ -74,6 +75,7 @@ var _gears: Array[Node3D] = []
 var _mat: ShaderMaterial
 var _lit := 1.0
 var _glow: ShaderMaterial
+var _share := 0.35                     # how much of the main engines' fire shows
 var _flames: Array[ShaderMaterial] = []
 var _lifts: Array[ShaderMaterial] = []
 var _lift_nodes: Array[MeshInstance3D] = []
@@ -706,9 +708,9 @@ func _visuals(dt: float) -> void:
 	body_node.position = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake
 	if phase == Phase.TAKEOFF or phase == Phase.LANDING or (phase == Phase.FLY and speed < 30.0):
 		body_node.position.y += sin(Time.get_ticks_msec() * 0.0021) * 0.10
-	var flame := clampf(engine_level, 0.0, 2.0)
-	if phase == Phase.LANDING or phase == Phase.TAKEOFF:
-		flame *= 0.35
+	# the lift jets carry the ship near the pad, and the main engines are held back
+	_share = move_toward(_share, 1.0 if phase == Phase.FLY or phase == Phase.DRIVE else 0.35, dt * 1.3)
+	flame = clampf(engine_level, 0.0, 2.0) * _share
 	for m in _flames:
 		m.set_shader_parameter("power", flame)
 	_glow.set_shader_parameter("power", flame)

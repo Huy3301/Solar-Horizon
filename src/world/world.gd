@@ -151,7 +151,7 @@ func _ready() -> void:
 	sun_light.shadow_enabled = true
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun_light.directional_shadow_max_distance = 170.0
-	sun_light.directional_shadow_split_1 = 0.11
+	sun_light.directional_shadow_split_1 = 0.11            # and as CameraRig wants it later
 	sun_light.shadow_bias = 0.06
 	sun_light.shadow_normal_bias = 3.4
 	sun_light.shadow_blur = 0.45

@@ -48,29 +48,37 @@ float umbrella(vec2 p) {
 	return dust * dust * mix(0.45, 1.55, boil);
 }
 
-// Vapour and ice out of a crack, thinner and wider the higher it is.
+// Vapour and ice out of a crack: a few thin threads that spread and fade as they rise.
 float jet(vec2 p) {
 	float y = max(p.y, 0.0);
-	float w = 0.010 + 0.085 * y;
+	float w = 0.006 + 0.052 * y;
 	float x = p.x / w;
-	float streak = texture(tex_noise, vec2(x * 0.11 + seed, y * 0.55 - sh_time * 0.030)).r;
-	float fine = texture(tex_noise, vec2(x * 0.31 - seed, y * 1.9 - sh_time * 0.11)).b;
-	float d = exp(-x * x) * mix(0.55, 1.45, streak) * mix(0.8, 1.2, fine);
-	return d * 0.030 / (0.012 + 0.05 * y) * exp(-y * 1.5) * smoothstep(1.08, 0.70, y);
+	float drift = (texture(tex_noise, vec2(y * 0.22 - sh_time * 0.010, seed)).a - 0.5) * 1.1 * smoothstep(0.0, 0.5, y);
+	x += drift;
+	float thread = texture(tex_noise, vec2(x * 0.16 + seed, y * 0.40 - sh_time * 0.028)).r;
+	float fine = texture(tex_noise, vec2(x * 0.45 - seed, y * 1.6 - sh_time * 0.10)).b;
+	float d = exp(-x * x * 1.15) * smoothstep(0.30, 0.85, thread) * mix(0.65, 1.35, fine);
+	float veil = exp(-x * x * 0.35) * 0.16;                       // the finest ice hangs around them
+	return (d + veil) * 0.0052 / (0.006 + 0.045 * y) * exp(-y * 1.7) * smoothstep(1.08, 0.55, y);
 }
 
-// Straight up through still air, then along with the wind, for miles.
+// Straight up through still air, then bent over by the wind, and along with it for miles. The middle of it is one line,
+// up at the foot and level at the top: x = bend * (-ln(1 - y) - y).
 float trail(vec2 p) {
-	float w = 0.030 + 0.022 * max(p.y, 0.0);
-	float sway = (texture(tex_noise, vec2(p.y * 0.35 - sh_time * 0.012, seed)).a - 0.5) * 0.10 * p.y;
-	float col = exp(-pow((p.x - sway) / w, 2.0)) * smoothstep(1.06, 0.92, p.y) * smoothstep(-0.01, 0.02, p.y) * 1.3;
-	float reach = 11.0 * v_along;
-	float s = abs(reach) > 0.4 ? p.x / reach : 0.0;                 // 0 above the column, 1 where nothing is left of it
-	float lane = 1.0 + 0.16 * sqrt(max(s, 0.0)) + (texture(tex_noise, vec2(s * 1.7 - sh_time * 0.0016, seed + 0.37)).a - 0.5) * 0.22 * smoothstep(0.0, 0.2, s);
-	float thick = 0.045 + 0.15 * sqrt(max(s, 0.0));
-	float body = texture(tex_noise, vec2(p.x * 0.09 - sign(v_along) * sh_time * 0.0045, p.y * 0.5 + seed)).r;
-	float t = exp(-pow((p.y - lane) / thick, 2.0)) * smoothstep(-0.004, 0.012, s) * pow(clamp(1.0 - s, 0.0, 1.0), 1.4);
-	return col + t * mix(0.3, 1.5, body) * 0.85 / max(abs(v_along), 0.3);
+	const float BEND = 0.24;
+	float along = p.x * sign(v_along) / max(abs(v_along), 0.12);          // metres downwind, in heights
+	float y = clamp(p.y, 0.0, 0.985);
+	float mid = BEND * (-log(1.0 - y) - y);
+	float sway = (texture(tex_noise, vec2(p.y * 0.35 - sh_time * 0.012, seed)).a - 0.5) * 0.09 * p.y;
+	float w = (0.024 + 0.030 * y) / max(abs(v_along), 0.35);
+	float col = exp(-pow((along - mid - sway) / w, 2.0)) * smoothstep(1.0, 0.80, p.y) * smoothstep(-0.01, 0.02, p.y);
+	float s = max(along, 0.0) / 10.0;                                     // 1 where nothing is left of it
+	float top = 1.0 - exp(-(along / BEND + 1.0)) + 0.35 * s;              // the same line, read the other way
+	float lane = top + (texture(tex_noise, vec2(s * 1.7 - sh_time * 0.0016, seed + 0.37)).a - 0.5) * 0.24 * smoothstep(0.02, 0.25, s);
+	float thick = 0.040 + 0.17 * sqrt(s);
+	float body = texture(tex_noise, vec2(along * 0.09 - sh_time * 0.0045, p.y * 0.5 + seed)).r;
+	float t = exp(-pow((p.y - lane) / thick, 2.0)) * smoothstep(0.02, 0.22, along) * pow(clamp(1.0 - s, 0.0, 1.0), 1.4);
+	return max(col * 1.15, t * mix(0.35, 1.45, body) * 0.85);
 }
 
 void fragment() {

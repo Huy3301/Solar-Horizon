@@ -166,11 +166,13 @@ def step_grass(): return None
 def step_ice(): return None
 @sfx()
 def step_wet(): return None
+@sfx()
+def step_metal(): return None
 
 def step(kind, v):
     s = 20 * v + len(kind); rng = np.random.default_rng(s); n = secs(.26); t = tt(n)
     y = thump(.26, 105 + 12 * v, 58, .030, s, .5, 60, 500) * .8
-    lo, hi, tau, crackle = {'step_dust': (350, 2600, .035, 10), 'step_grass': (900, 6500, .045, 16), 'step_ice': (1500, 9000, .030, 26), 'step_wet': (250, 1900, .055, 8)}[kind]
+    lo, hi, tau, crackle = {'step_dust': (350, 2600, .035, 10), 'step_grass': (900, 6500, .045, 16), 'step_ice': (1500, 9000, .030, 26), 'step_wet': (250, 1900, .055, 8), 'step_metal': (700, 5200, .018, 5)}[kind]
     y += noise(8192 * 2, band(lo, hi, 1.4), s + 1)[:n] * np.exp(-t / tau) * np.clip(t / .004, 0, 1) * .5
     for i in range(crackle):                                    # grains under the boot
         a = secs(rng.random() ** 1.5 * .13); m = secs(rng.uniform(.002, .009))
@@ -178,6 +180,8 @@ def step(kind, v):
         y[a:a + m] += g
     if kind == 'step_ice':
         y += metal(.26, 2300, s, .03, 6) * .5
+    if kind == 'step_metal':                                    # a plate over hollow ground
+        y += metal(.26, 430 + 60 * v, s, .07, 9) * .9 + thump(.26, 210 + 25 * v, 150, .05, s + 3, .1, 100, 600) * .5
     if kind == 'step_wet':
         k = secs(.03); m = secs(.12); u = tt(m)
         y[k:k + m] += sweep(300 + 500 * u / u[-1]) * np.hanning(m) * .35
@@ -255,6 +259,39 @@ def takeoff():
     y = noise(n, band(45, 700, 1.2, -.5), 81, True) * e[:, None] * 1.2 + noise(n, band(900, 5000, 1.4), 82, True) * (e ** 2)[:, None] * .35
     y += (sweep(48 + 130 * (t / 3.4) ** 1.7) * e * .55 + .22 * sweep(330 + 900 * (t / 3.4) ** 1.5) * e)[:, None]
     return peak(room(y, 1.4, .2), 0.85)
+
+@sfx()
+def spool():
+    """The lift engines run up while the ship still stands on its legs."""
+    n = secs(2.2); t = tt(n); u = t / t[-1]
+    e = np.clip(t / 1.1, 0, 1) ** 1.8 * np.clip((2.2 - t) / .7, 0, 1) ** 1.2
+    y = noise(n, band(60, 900, 1.2, -.4), 201, True) * e[:, None] * .8
+    y += (sweep(140 + 620 * u ** 1.4) * .34 + sweep(281 + 1230 * u ** 1.4) * .16 + sweep(60 + 60 * u) * .5)[:, None] * e[:, None]
+    y *= (1 + .3 * np.sin(2 * np.pi * 23 * t) * (1 - u))[:, None]
+    return peak(room(y, .9, .2), .62)
+
+@sfx()
+def burn():
+    """The main engines light."""
+    y = mixdown(secs(2.6), (0, thump(1.6, 88, 30, .42, 11, .9, 30, 900), 1.3), (0, hiss(2.0, 180, 4200, 12, .012, 1.8), .55), (.01, noise(secs(1.8), band(40, 300, 1.2, -.5), 203) * np.exp(-tt(secs(1.8)) / .5), .5))
+    return peak(np.tanh(peak(room(y, 1.4, .25), 1.5)), .8)
+
+@sfx(3, True)
+def lift():
+    """The four jets that carry it near the ground."""
+    n = secs(4.0)
+    y = noise(n, band(120, 1700, 1.2, -.35), 205, True) + filt(turbine(n, 190, 9, .8), band(150, 3000, 1))[:, None] * .35
+    return level(y * (1 + .14 * noise(n, band(5, 18, 2), 206))[:, None], -20)
+
+@sfx()
+def creak():
+    """A hull that is squeezed."""
+    y = np.zeros(secs(2.4)); rng = np.random.default_rng(208)
+    for i in range(5):
+        m = secs(rng.uniform(.25, .8)); u = tt(m); f = rng.uniform(70, 170)
+        x = filt(np.sign(sweep(f * (1 + .35 * np.sin(np.pi * u / u[-1]) + .05 * noise(max(m, 2048), band(8, 40, 2), 210 + i)[:m]))), band(200, 1500, 1.2)) * np.hanning(m)
+        k = secs(rng.uniform(0, 1.5)); y[k:k + m] += x * rng.uniform(.4, 1)
+    return peak(room(y, 1.6, .35, damp=.4), .6)
 
 @sfx()
 def land_ship():
@@ -373,6 +410,15 @@ def wind_deep():
     g = 1 + .4 * noise(n, band(.06, .4, 2), 151)
     y = noise(n, band(45, 420, 1.2, -.5), 152, True) * g[:, None] + noise(n, band(500, 1700, 1.5), 153, True) * .16
     return level(y, -22)
+
+@sfx(3, True)
+def wind_high():
+    """The jet stream over the cloud tops, and a deck that sings in it."""
+    n = secs(14.0)
+    g = 1 + .45 * noise(n, band(.07, .45, 2), 221)
+    y = noise(n, band(90, 900, 1.2, -.45), 222, True) * g[:, None] + noise(n, band(1500, 5200, 1.5), 223, True) * (np.clip(g, .2, 3) ** 2)[:, None] * .10
+    w = noise(n, lambda f: np.exp(-0.5 * ((f - 311) / 9) ** 2) + .6 * np.exp(-0.5 * ((f - 466) / 12) ** 2) + .35 * np.exp(-0.5 * ((f - 698) / 16) ** 2), 224, True) * np.clip(g - .9, 0, 2)[:, None] * .55
+    return level(y + w, -23)
 
 @sfx(3, True)
 def rumble():

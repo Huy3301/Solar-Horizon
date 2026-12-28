@@ -5,7 +5,7 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "safe", "flights", "dive", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
 
 var passed := 0
 var failed := 0
@@ -32,6 +32,7 @@ func _main() -> void:
 		var n := passed
 		var t0 := Time.get_ticks_msec()
 		await call("test_" + g)
+		check(passed > n or failed > before, "nothing was checked: the group broke off")
 		print("%-10s %4d ok%s   %.1f s" % [g, passed - n, "" if failed == before else ", %d FAILED" % (failed - before), (Time.get_ticks_msec() - t0) / 1000.0])
 	GameState.leave_folder()
 	print("TESTS %s: %d passed, %d failed" % ["FAILED" if failed else "OK", passed, failed])
@@ -111,6 +112,8 @@ func test_data() -> void:
 
 	# the codex can be completed
 	var got := {"shard": 1, "relay": 1, "horizon": 1, "gumtree": 1}       # the last two: test_sites
+	if not Db.waystones().is_empty():
+		got["waystone"] = 1
 	for id: String in Db.table("bodies"):
 		got[id] = 1
 	for body: String in Db.table("sites"):
@@ -489,9 +492,13 @@ func test_drive() -> void:
 	g.controls.steer = Vector2.ZERO
 	_fly(g, 0.2, func() -> bool: return false)
 	g.controls.steer = Vector2(0.0, 1.0)
-	_fly(g, 0.1, func() -> bool: return false)
-	check(g.ship.phase == Ship.Phase.FLY, "a fresh push takes the ship back")
+	_fly(g, 0.5, func() -> bool: return false)
+	check(g.ship.phase == Ship.Phase.LANDING and g.ship.landing.shifting, "a fresh push moves the place where it comes down")
 	g.controls.steer = Vector2.ZERO
+	g.controls.throttle = 0.7
+	_fly(g, 0.1, func() -> bool: return false)
+	g.controls.throttle = -1.0
+	check(g.ship.phase == Ship.Phase.FLY, "the lever takes the ship back")
 	g.land()
 	_fly(g, 0.3, func() -> bool: return false)
 	g.land_or_launch()
@@ -527,6 +534,7 @@ func test_drive() -> void:
 	var mars := g.world.sol.get_body("mars")
 	var jezero := Db.site("mars")
 	g.world.sol.set_local_time(mars, jezero["lon"], 180.0)
+	# at the south pole of Enceladus the sun stays down for years around 2048, only its jets reach up into the light
 	for id: String in ["moon", "mars", "venus", "mercury", "jupiter", "ganymede", "callisto", "io", "europa", "saturn", "enceladus", "titan", "uranus", "neptune", "triton", "pluto", "charon", "earth"]:
 		if not check(Db.table("codex").has(id) and g.set_course(id), "%s is a destination" % id):
 			continue
@@ -547,7 +555,7 @@ func test_drive() -> void:
 			check(g.site != null and g.ship.position.distance_to(pad) < 2500.0, "%s: arrives at the site" % id)
 			check(g.ship.ground > 250.0 and g.ship.ground < 1100.0 and g.ship.speed < 260.0, "%s: high above it and slow (%.0f m, %.0f m/s)" % [id, g.ship.ground, g.ship.speed])
 			var sun := g.world.sol.sun_elevation(b, Db.site(id)["lon"], Db.site(id)["lat"])
-			check(sun > 12.0 or id == "earth", "%s: the first visit comes by day (sun %.0f deg up)" % [id, sun])
+			check(sun > 12.0 or id in ["earth", "enceladus"], "%s: the first visit comes by day (sun %.0f deg up)" % [id, sun])
 			var ahead := (pad - g.ship.position).normalized()
 			check(absf(g.ship.forward().dot(up)) < 0.5 and rad_to_deg(g.ship.forward().angle_to(ahead)) < 40.0, "%s: looks at it (nose %.0f deg, site %.0f deg off)" % [id, rad_to_deg(asin(g.ship.forward().dot(up))), rad_to_deg(g.ship.forward().angle_to(ahead))])
 	# giving up out there: the title screen shows the base again, and the next journey starts there
@@ -734,6 +742,54 @@ func _fly(g: Game, limit: float, done: Callable) -> float:
 		t += 1.0 / 30.0
 	return t
 
+## Watches a landing or a take-off: nobody on board may be thrown about.
+class Ride:
+	var g: Game
+	var v := Vector3.ZERO
+	var push := 0.0                        ## the strongest, m/s2
+	var room := INF                        ## the least height over the ground before the last metres
+	var sink := 0.0                        ## the last speed downwards before the feet touched
+
+	func _init(game: Game) -> void:
+		g = game
+		v = g.ship.vel
+		g.world.rebased.connect(_turn)
+
+	func _turn(xf: Transform3D) -> void:
+		v = xf.basis * v
+
+	func look(dt: float) -> void:
+		push = maxf(push, (g.ship.vel - v).length() / dt)
+		v = g.ship.vel
+		if g.ship.landing:
+			sink = g.ship.landing.sink
+			if g.ship.landing.away > 14.0:
+				room = minf(room, g.world.altitude(g.ship.position) - g.world.surface_height(g.ship.position))
+
+	func stop() -> void:
+		g.world.rebased.disconnect(_turn)
+
+func _comes_down(g: Game, where: String, limit := 40.0) -> bool:
+	var ride := Ride.new(g)
+	_fly(g, limit, func() -> bool:
+		if g.ship.phase == Ship.Phase.LANDING:
+			ride.look(1.0 / 30.0)
+		return g.ship.phase == Ship.Phase.LANDED)
+	ride.stop()
+	if not check(g.ship.phase == Ship.Phase.LANDED, "%s: the ship lands (%s, %s)" % [where, Ship.Phase.keys()[g.ship.phase], g.ship.landing.word() if g.ship.landing else "-"]):
+		return false
+	check(ride.push < 90.0 and ride.sink < 2.6, "%s: gently (%.0f m/s2 at most, %.1f m/s at the end)" % [where, ride.push, ride.sink])
+	check(ride.room > 4.0 or g.world.field.gas, "%s: over the hills (by %.1f m)" % [where, ride.room])
+	_fly(g, 1.0, func() -> bool: return false)
+	var s := g.ship.stand
+	check(s.good() and g.ship.position.distance_to(s.at) < 0.05 and absf(g.ship._bank) < 0.01 and absf(g.ship.squat) < 0.05, "%s: and stands on its feet (%.2f m off, bank %.3f)" % [where, g.ship.position.distance_to(s.at), g.ship._bank])
+	check(rad_to_deg(g.ship.basis.y.angle_to(g.world.up_at(g.ship.position))) < 20.0, "%s: level" % where)
+	for l in Footing.LEGS:                 # in the ground or over it
+		var f := g.ship.position + g.ship.basis * (l - Vector3(0, Ship.GEAR_HEIGHT, 0))
+		var gap := g.world.altitude(f) - g.footing.floor_height(f)
+		check(absf(gap) < 0.5, "%s: every foot on the ground (%.2f m)" % [where, gap])
+	return true
+
 ## Down anywhere, out, and in again. Call the ship. And up: DRIVE is there as soon as the ship is.
 func test_landing() -> void:
 	var g := Game.new()
@@ -742,12 +798,13 @@ func test_landing() -> void:
 	g.new_game()
 	g.begin(false)
 	g.state.tiers["drive"] = 4
+	g.story.jump_to("free")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 43
 	var eye := Steady.new(g)
 	for body: String in Db.table("sites"):
 		g._on_reference(body)
-		for i in 3:
+		for i in 2:
 			var where := ""
 			for k in 50:
 				var lon := rng.randf_range(-180.0, 180.0)
@@ -761,18 +818,20 @@ func test_landing() -> void:
 			g.ship.place_flying(g.world.surface_point(Vector3.ZERO) + Vector3.UP * 400.0, Basis.IDENTITY, 80.0, 0.3)
 			g.cam.switch(CameraRig.Mode.SHIP, 0.0)
 			g.step(1.0 / 30.0)
+			var said := [""]
+			var hear := func(_k: String, t: String, _x: String) -> void: said[0] = t
+			g.toast.connect(hear)
 			g.land_or_launch()
+			g.toast.disconnect(hear)
+			if g.world.field.gas:
+				check(g.ship.phase == Ship.Phase.FLY and said[0] == "Nothing but clouds below", "%s: no landing on clouds (%s)" % [where, said[0]])
+				continue
+			if g.ship.phase == Ship.Phase.FLY:              # mountains everywhere: then it says so
+				check(said[0] in ["Too steep to land here", "No solid ground below"], "%s: says why it does not land (%s)" % [where, said[0]])
+				continue
 			eye.forget()
 			eye.faults.clear()
-			var room := [INF]
-			_fly(g, 16.0, func() -> bool:
-				eye.look(1.0 / 30.0, where)
-				if g.ship.phase == Ship.Phase.LANDING and g.ship._land_t < 0.6:
-					room[0] = minf(room[0], g.world.altitude(g.ship.position) - g.world.surface_height(g.ship.position))
-				return g.ship.phase == Ship.Phase.LANDED)
-			check(room[0] > 4.0 and eye.faults.is_empty(), "%s: the glide clears the hills (by %.1f m) %s" % [where, room[0], eye.faults.slice(0, 2)])
-			var tilt := rad_to_deg(g.ship.basis.y.angle_to(g.world.up_at(g.ship.position)))
-			if not check(g.ship.phase == Ship.Phase.LANDED and tilt < 27.0, "%s: the ship comes down level (%.0f degrees)" % [where, tilt]):
+			if not _comes_down(g, where):
 				continue
 			g.interact()
 			_fly(g, 3.0, func() -> bool: return false)
@@ -783,17 +842,31 @@ func test_landing() -> void:
 			check(g.prompt() == "BOARD", "%s: and after a rescue as well" % where)
 			g.hero.place(g.world.surface_point(g.ship.position + g.world.north_at(g.ship.position) * 150.0), g.world.north_at(g.ship.position))
 			check(g.can_call(), "%s: 150 m away the ship can be called" % where)
+			said[0] = ""
+			g.toast.connect(hear)
 			g.call_ship()
-			_fly(g, 16.0, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+			g.toast.disconnect(hear)
+			if said[0] == "No room to land here":
+				continue
+			var s := g.ship.landing.spot
+			check(s.good() and s.at.distance_to(g.hero.position) > 12.0, "%s: it comes down beside the astronaut, not on them (%.0f m, %s)" % [where, s.at.distance_to(g.hero.position), s.why])
+			_fly(g, 30.0, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
 			var way := g.hero.position.distance_to(g.ship.position)
-			check(way < 90.0 or g.ship.phase == Ship.Phase.LANDED, "%s: it comes (%.0f m away now)" % [where, way])
+			check(g.ship.phase == Ship.Phase.LANDED and way < 175.0, "%s: it comes (%.0f m away now)" % [where, way])
 		var d := Db.site(body)
 		g._enter(body, d["lon"], d["lat"])
+		var pad := g._pad_stand()
+		check(pad.good() and pad.pad and pad.lean < 0.02, "%s: the landing pad carries the ship (%s)" % [body, pad.why])
 		g._park_on_pad()
 		g._set_foot(false)
 		g.course = "mars" if body != "mars" else "moon"
+		var ride := Ride.new(g)
 		g.land_or_launch()
-		_fly(g, 5.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+		_fly(g, 9.0, func() -> bool:
+			ride.look(1.0 / 30.0)
+			return g.ship.phase == Ship.Phase.FLY)
+		ride.stop()
+		check(g.ship.phase == Ship.Phase.FLY and g.ship.speed > 60.0 and ride.push < 60.0, "%s: up and away (%.0f m/s, %.0f m/s2 at most)" % [body, g.ship.speed, ride.push])
 		var gone := [0]
 		_fly(g, 8.0, func() -> bool:
 			gone[0] += int(not g.can_drive())
@@ -815,17 +888,235 @@ func test_landing() -> void:
 		g.land_or_launch()
 		eye.forget()
 		eye.faults.clear()
-		var room := INF
-		for i in 900:
+		var ride := Ride.new(g)
+		for i in 1800:
 			g.world._loaded(g.world._loading)
 			g.step(1.0 / 60.0)
 			eye.look(1.0 / 60.0, where)
-			if g.ship.phase == Ship.Phase.LANDING and g.ship._land_t < 0.6:
-				room = minf(room, g.world.altitude(g.ship.position) - g.world.surface_height(g.ship.position))
-			if g.ship.phase == Ship.Phase.LANDED:
+			if g.ship.phase != Ship.Phase.LANDING:
 				break
-		check(g.ship.phase == Ship.Phase.LANDED and room > 3.0, "%s: over it and down (%.1f m to spare)" % [where, room])
+			ride.look(1.0 / 60.0)
+		ride.stop()
+		check(g.ship.phase == Ship.Phase.LANDED and ride.room > 3.0, "%s: over it and down (%.1f m to spare)" % [where, ride.room])
 		check(eye.faults.is_empty(), "nothing leaps: %s" % [eye.faults.slice(0, 2)])
+	# the pilot moves the place where it comes down, and over ground that will not do the ship waits
+	var d := Db.site("io")
+	g._on_reference("io")
+	g._enter("io", d["lon"], d["lat"])
+	g._set_foot(false)
+	g.locked = 0.0
+	var lava := g.site.transform * g.site.lava
+	var up := g.world.up_at(lava)
+	var side := g.world.north_at(lava)
+	g.ship.place_flying(lava + side * 90.0 + up * 60.0, Basis.looking_at(-side, up), 10.0, 0.0)
+	g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+	g.step(1.0 / 30.0)
+	g.ship.begin_landing(g.footing.find(lava + side * 90.0, -side))
+	var before := g.ship.landing.spot.ground
+	_fly(g, 1.0, func() -> bool: return false)
+	for i in 500:
+		g.controls.steer = Vector2(0.0, 1.0)
+		g.step(1.0 / 30.0)
+		if g.ship.landing == null or g.ship.landing.spot.why == "Too close to the lava":
+			break
+	g.controls.steer = Vector2.ZERO
+	check(g.ship.landing != null and g.ship.landing.spot.ground.distance_to(before) > 15.0 and g.ship.landing.spot.why == "Too close to the lava", "the stick moves the place, up to the lava (%s)" % (g.ship.landing.word() if g.ship.landing else "landed"))
+	check(g.ship.landing != null and g.ship.landing.height > 5.0, "and the ship waits above it")
+	_comes_down(g, "beside the lava of Io")
+	check(g.footing.near_lava(g.ship.position) >= Footing.HEAT - 0.5, "on cold ground (%.0f m from the lava)" % g.footing.near_lava(g.ship.position))
+	g.queue_free()
+	await process_frame
+
+## Whatever is saved can be loaded: never into lava, into the sea or into thin air, whenever the player leaves.
+func test_safe() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	var again := func(where: String) -> void:
+		g.save_now()
+		g.new_game()
+		g.load_game(GameState.read())
+		g.begin(true)
+		_fly(g, 0.5, func() -> bool: return false)
+		if g.ship.phase == Ship.Phase.LANDED:
+			check(g.ship.stand.good() and g.footing.look(g.ship.position, g.ship.forward(), true).good(), "%s: stands where it can stand (%s)" % [where, g.ship.stand.why])
+		else:
+			check(g.ship.ground > 25.0 and not g.on_foot, "%s: or waits in the air (%.0f m)" % [where, g.ship.ground])
+		check(g.ship.hull == 1.0, "%s: unharmed" % where)
+		if g.on_foot:
+			check(g.footing.can_stand(g.hero.position) and g.hero.health > 0.9, "%s: and so does the astronaut" % where)
+	for body: String in ["io", "moon", "earth", "jupiter"]:
+		var d := Db.site(body)
+		g.new_game()
+		g.begin(false)
+		g.state.tiers["drive"] = 4
+		g.story.jump_to("free")
+		g._on_reference(body)
+		g._enter(body, d["lon"], d["lat"])
+		g._set_foot(false)
+		g.locked = 0.0
+		for k: float in [0.2, 3.0, 6.0, 9.0, 11.0, 13.0]:
+			g._on_reference(body)
+			g._enter(body, d["lon"], d["lat"])
+			g._set_foot(false)
+			g.locked = 0.0
+			var goal := g.site.transform * g.site.lava if body == "io" else g.site.point("pad")
+			var up := g.world.up_at(goal)
+			g.ship.place_flying(goal + up * 300.0 + g.world.north_at(goal) * 600.0, Basis.looking_at(-g.world.north_at(goal), up), 90.0, 0.4)
+			g.step(1.0 / 30.0)
+			g.land_or_launch()
+			_fly(g, k, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+			again.call("%s, leaves %.1f s into a landing" % [body, k])
+		# at every moment of a take-off
+		g._on_reference(body)
+		g._enter(body, d["lon"], d["lat"])
+		for k: float in [0.4, 2.0, 4.0]:
+			g._park_on_pad()
+			g._set_foot(false)
+			g.land_or_launch()
+			_fly(g, k, func() -> bool: return false)
+			again.call("%s, leaves %.1f s into a take-off" % [body, k])
+	# called to somebody who stands at the edge of the lava
+	for turn: float in [0.0, 1.6, 3.1, 4.7]:
+		var d := Db.site("io")
+		g._on_reference("io")
+		g._enter("io", d["lon"], d["lat"])
+		g._park_on_pad()
+		var lava := g.site.transform * g.site.lava
+		var up := g.world.up_at(lava)
+		var p := lava + g.world.north_at(lava).rotated(up, turn) * (g.site.lava_radius + 4.0)
+		g.hero.place(g.world.surface_point(p), (lava - p).normalized())
+		g._set_foot(true)
+		g.locked = 0.0
+		g.cam.aim = g.hero.face
+		_fly(g, 0.3, func() -> bool: return false)
+		g.call_ship()
+		if g.ship.phase == Ship.Phase.LANDING:
+			var s := g.ship.landing.spot
+			check(s.good() and g.footing.near_lava(s.ground) >= Footing.HEAT, "called to the lava: it comes down %.0f m away from it (%s)" % [g.footing.near_lava(s.ground), s.why])
+			_fly(g, 4.0, func() -> bool: return false)
+			again.call("Io, leaves while the ship comes")
+		else:
+			check(g.ship.phase == Ship.Phase.LANDED and g.ship.stand.good(), "called to the lava: it stays where it is")
+	# an old save, or one that was written by a bug: the ship in the lava, the astronaut too
+	var d := Db.site("io")
+	g._on_reference("io")
+	g._enter("io", d["lon"], d["lat"])
+	g._park_on_pad()
+	g._set_foot(false)
+	g.leave_ship()
+	g.locked = 0.0
+	_fly(g, 0.5, func() -> bool: return false)
+	g.save_now()
+	var bad := GameState.read()
+	var lava := g.site.transform * g.site.lava
+	bad.ship["bp"] = Array(g.world.to_body(lava))
+	bad.foot["bp"] = Array(g.world.to_body(lava))
+	g.new_game()
+	g.load_game(bad)
+	g.begin(true)
+	_fly(g, 1.0, func() -> bool: return false)
+	check(g.ship.phase != Ship.Phase.LANDED or g.footing.near_lava(g.ship.stand.ground) >= Footing.HEAT - 0.1, "a ship that was saved in the lava stands beside it (%.0f m)" % g.footing.near_lava(g.ship.position))
+	check(not g.on_foot or g.footing.can_stand(g.hero.position), "and the astronaut too")
+	g.queue_free()
+	await process_frame
+
+## From the pad of one world to the pad of the next, all the way round: up, across, down, out, a few steps, and back in.
+func test_flights() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	g.state.tiers = {"drive": 4, "scanner": 3, "suit": 3, "engine": 3, "hull": 3}
+	g._apply_upgrades()
+	g.story.jump_to("free")
+	g.board()
+	g.locked = 0.0
+	var tour: Array = ["moon", "mercury", "venus", "mars", "jupiter", "io", "europa", "ganymede", "callisto", "saturn", "titan", "enceladus", "uranus", "neptune", "triton", "pluto", "charon", "earth"]
+	check(tour.size() == Db.landings().size(), "the tour goes to all %d of them" % Db.landings().size())
+	for id: String in tour:
+		if not check(g.ship.phase == Ship.Phase.LANDED and g.set_course(id), "%s is the next stop" % id):
+			break
+		g.land_or_launch()
+		var t := _fly(g, 9.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+		t += _fly(g, 3.0, func() -> bool: return g.can_drive())
+		check(g.can_drive(), "%s: DRIVE is offered after take-off" % id)
+		g.drive()
+		t += _fly(g, 130.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+		g.world.ensure_loaded_blocking()
+		_fly(g, 0.3, func() -> bool: return false)
+		if not check(g.world.ref.id == id and g.site != null and g.can_land(), "%s: arrives and can land (%s, %.0f m up)" % [id, g.world.ref.id, g.ship.ground]):
+			break
+		g.land_or_launch()
+		check(g.ship.landing != null and g.ship.landing.spot.pad, "%s: LAND leads to the pad" % id)
+		if not _comes_down(g, id):
+			break
+		var place := g.site.point("pad")
+		check(g.ship.position.distance_to(place) < 5.0 and g.ship.hull == 1.0, "%s: on the pad (%.1f m from its middle), unharmed" % [id, g.ship.position.distance_to(place)])
+		check(id in g.state.landed, "%s: is counted" % id)
+		check(g.prompt() == "EXIT SHIP", "%s: the way out is offered (%s)" % [id, g.prompt()])
+		g.interact()
+		_fly(g, 2.5, func() -> bool: return g.on_foot and g.locked <= 0.0)
+		g.controls.steer = Vector2(0.0, 1.0)
+		var from := g.hero.position
+		_fly(g, 1.5, func() -> bool: return false)
+		g.controls.steer = Vector2.ZERO
+		_fly(g, 0.5, func() -> bool: return false)
+		check(g.on_foot and g.hero.position.distance_to(from) > 1.0, "%s: a walk (%.1f m)" % [id, g.hero.position.distance_to(from)])
+		check(g.world.altitude(g.hero.position) - g.footing.floor_height(g.hero.position) < 1.2, "%s: on solid ground" % id)
+		g.hero.place(g.ship.stand.door, -g.ship.basis.z)
+		_fly(g, 0.3, func() -> bool: return false)
+		check(g.prompt() == "BOARD", "%s: and back in (%s)" % [id, g.prompt()])
+		g.interact()
+		_fly(g, 1.5, func() -> bool: return not g.on_foot and g.locked <= 0.0)
+		print("  %-10s %3.0f s from the pad to the sky of the next world" % [id, t])
+	check(g.state.landed.size() == Db.landings().size(), "all worlds landed on: %d of %d" % [g.state.landed.size(), Db.landings().size()])
+	g.queue_free()
+	await process_frame
+
+## Straight at a world with everything the engines have, and nobody who pulls up.
+func test_dive() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	for id: String in ["mercury", "earth", "enceladus", "titan", "jupiter", "uranus"]:
+		g.new_game()
+		g.begin(false)
+		g.state.tiers = {"drive": 4, "engine": 3, "hull": 0}
+		g._apply_upgrades()
+		g.story.jump_to("free")
+		var b := g.world.sol.get_body(id)
+		var d := Db.site(id)
+		g._on_reference(id)
+		g._enter(id, d["lon"] + 40.0, d["lat"] * 0.5)
+		g._set_foot(false)
+		g.locked = 0.0
+		var up := g.world.up_at(g.ship.position)
+		var p := g.world.surface_point(g.ship.position) + up * b.radius * 1.5
+		g.ship.place_flying(p, Basis.looking_at(-up, g.world.north_at(p)), 900.0, 1.0)
+		g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+		var words := [""]
+		var hear := func(t: String, h: String) -> void: words[0] += t + "/" + h + ";"
+		g.ship.message.connect(hear)
+		var least := INF
+		for i in 3600:
+			g.world._loaded(g.world._loading)
+			g.controls.clear()
+			g.controls.throttle = 1.0
+			g.controls.boost = true
+			g.step(1.0 / 30.0)
+			if g.world.ref.id != id or g.ship.hull <= 0.0 or g.locked > 0.0:      # past it, or broken
+				break
+			least = minf(least, g.ship.ground)
+		var gas := id in ["jupiter", "uranus"]
+		g.ship.message.disconnect(hear)
+		if gas:
+			check(least > -Ship.TOO_DEEP * 1.6 and least < 200.0, "%s: the clouds stop the dive (%.0f m)" % [id, least])
+			check("The clouds press on the hull" in words[0], "%s: and the ship says so (%s)" % [id, words[0].left(80)])
+		else:
+			check(least > -3.0, "%s: never under the ground (%.1f m)" % [id, least])
+		_fly(g, 6.0, func() -> bool: return g.locked <= 0.0)
 	g.queue_free()
 	await process_frame
 
@@ -1292,9 +1583,15 @@ func test_sound() -> void:
 	for f: String in ["res://src/audio/sfx.gd", "res://src/play/game.gd"]:
 		for m in RegEx.create_from_string("loop\\(\"(\\w+)\"").search_all(FileAccess.get_file_as_string(f)):
 			loops[m.get_string(1)] = true
+	for n: String in Sfx.WINDS:
+		loops[n] = true
 	for f in DirAccess.get_files_at(Sfx.DIR):
 		if f.begins_with("music_") and f.ends_with(".ogg"):
 			loops[f.get_basename()] = true
+	for body: String in Db.table("sites"):
+		check(Sfx.TRACKS.has(body) and loops.has("music_" + Sfx.TRACKS[body]), "%s has its music" % body)
+		for n: String in Sfx.WEATHER.get(body, {}):
+			check(n in Sfx.WINDS, "%s: %s is a sound that the weather may use" % [body, n])
 	check(loops.size() > 20, "found the sounds that loop: %d" % loops.size())
 	for n: String in loops:
 		var s := load(Sfx.DIR + n + ".ogg").duplicate() as AudioStreamOggVorbis

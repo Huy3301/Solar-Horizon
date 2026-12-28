@@ -77,6 +77,9 @@ func perform(c: Dictionary) -> void:
 			for i in ceili(float(c["t"]) / DT):
 				ui.call("tick", DT)
 			await get_tree().process_frame
+		"approach":
+			approach(c)
+			await get_tree().process_frame
 		"visit":
 			visit(c)
 		"place":                                    # the ship over any place at any time of day; "hover" sets its height
@@ -161,16 +164,29 @@ func visit(c: Dictionary) -> void:
 	var id: String = c["body"]
 	var d := Db.site(id)
 	var w := game.world
-	if c.has("hour"):
-		w.sol.set_local_time(w.sol.get_body(id), d["lon"], c["hour"])
+	if c.has("hour") or d.has("hour"):
+		w.sol.set_local_time(w.sol.get_body(id), d["lon"], c.get("hour", d.get("hour")))
 	if game.site:
 		game._on_reference(id)
 	game._enter(id, d["lon"], d["lat"])
 	game._park_on_pad()
-	game._set_foot(c.get("foot", true))
-	game.leave_ship()
+	game._set_foot(false)
+	if c.get("foot", true):
+		game.leave_ship()
 	game.locked = 0.0
 	game.cam.switch(CameraRig.Mode.FOOT if game.on_foot else CameraRig.Mode.SHIP, 0.0)
+	game.cut()
+
+## In flight, so far from the pad and so high over it, and off by so many degrees from the way there.
+func approach(c: Dictionary) -> void:
+	visit({"body": c["body"], "foot": false}.merged({"hour": c["hour"]} if c.has("hour") else {}))
+	var pad := game.site.point("pad")
+	var up := game.world.up_at(pad)
+	var way := game._pad_heading().rotated(up, deg_to_rad(float(c.get("from", 0.0))))
+	var p := pad - way * float(c.get("away", 1250.0))
+	p += game.world.up_at(p) * (game.world.altitude(pad) + float(c.get("up", 460.0)) - game.world.altitude(p))
+	game.ship.place_flying(p, Basis.looking_at(way.rotated(up, deg_to_rad(float(c.get("off", 0.0)))), up), float(c.get("speed", 90.0)), 0.4)
+	game.cam.switch(CameraRig.Mode.SHIP, 0.0)
 	game.cut()
 
 ## With "film" every step is drawn and kept as film_0001.jpg and so on. Start Godot with --fixed-fps 30 for that; with
@@ -214,7 +230,7 @@ func trip(c: Dictionary) -> void:
 		game.board()
 	await simulate({"t": 0.6})
 	game.land_or_launch()
-	await simulate({"t": 3.0})
+	await until_phase(Ship.Phase.FLY, 12.0)
 	await simulate({"t": 2.0, "throttle": 0.6, "steer": [0, 0.4]})
 	game.set_course(c["to"])
 	game.drive()
@@ -232,8 +248,14 @@ func trip(c: Dictionary) -> void:
 	status("arrived")
 	if game.world.field:
 		game.land()
-		await simulate({"t": 13.0})
+		await until_phase(Ship.Phase.LANDED, 40.0)
 		status("down")
+
+func until_phase(p: Ship.Phase, most: float) -> void:
+	var t := 0.0
+	while game.ship.phase != p and t < most:
+		await simulate({"t": 0.25})
+		t += 0.25
 
 func shot(c: Dictionary) -> void:
 	if not c.has("asis"):                       # else: with the rocks and plants that are there by now

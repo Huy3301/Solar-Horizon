@@ -485,6 +485,23 @@ def do_titan_clouds():
     save_cube('titan', 'clouds', np.stack(faces, 0), 'jpg', 92)
 
 
+def do_venus_clouds():
+    """What hangs below the closed ceiling: bands of haze that the winds pull into the chevrons seen in ultraviolet."""
+    n = 512
+    faces = []
+    for i in range(6):
+        d = cm.face_dirs(i, n)
+        lat = np.arcsin(np.clip(d[..., 1], -1, 1))
+        turn = 1.15 * np.abs(lat)                                # the higher the latitude, the further it lags behind
+        c, s = np.cos(turn), np.sin(turn)
+        q = np.stack([d[..., 0] * c - d[..., 2] * s, d[..., 1] * 4.2, d[..., 0] * s + d[..., 2] * c], -1)
+        q = q + 0.08 * np.stack([fbm(d, 5, 3, 161), fbm(d, 5, 3, 171), fbm(d, 5, 3, 181)], -1)
+        streak = fbm(q, 7, 6, 191, 0.56)
+        field = fbm(d * np.array([1.0, 1.6, 1.0]), 2.2, 3, 201)
+        faces.append(np.clip(smooth(-0.22, 0.40, streak) * smooth(-0.55, 0.15, field), 0, 1))
+    save_cube('venus', 'clouds', np.stack(faces, 0), 'jpg', 92)
+
+
 def do_pluto():
     R, lon0, k = B('pluto')
     a = load('pluto_gray.tif', 8192) / 255

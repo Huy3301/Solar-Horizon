@@ -165,6 +165,8 @@ func place(p: Vector3, facing: Vector3) -> void:
 ## Drops straight onto whatever is below.
 func settle() -> void:
 	var g := _floor_under(position)
+	if g < -1.0e5:
+		return
 	position += world.up_at(position) * (g - world.altitude(position))
 	grounded = true
 	_orient(world.up_at(position))
@@ -176,9 +178,9 @@ func muzzle() -> Vector3:
 	var t := _part("Tool")
 	return t.global_transform * Vector3(0, 0.0, -0.3)
 
-## Altitude of the floor below p: terrain, or the top of something solid.
+## Altitude of the floor below p. Clouds are none.
 func _floor_under(p: Vector3) -> float:
-	return world.ground_height(p)
+	return world.ground_height(p) if world.firm(p) else -1.0e6
 
 func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 	var up := world.up_at(position)
@@ -255,7 +257,7 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 	position += vel * dt
 	up = world.up_at(position)
 	var alt := world.altitude(position)
-	var floor_alt := world.ground_height(position)
+	var floor_alt := _floor_under(position)
 	# the sea: wade in to the chest, no further
 	if world.field and world.field.sea:
 		in_water = clampf(-floor_alt / 1.2, 0.0, 1.0)
@@ -274,7 +276,7 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 		if res["hit"]:
 			position = (s[0] as Transform3D) * (res["pos"] as Vector3)
 			alt = world.altitude(position)
-			floor_alt = world.ground_height(position)
+			floor_alt = _floor_under(position)
 		var fl: float = res["floor"]
 		if not is_nan(fl):
 			var lp := inv * position
@@ -329,8 +331,12 @@ func _touchdown(v: float) -> void:
 	if v > safe:
 		damage(clampf((v - safe) / 16.0, 0.05, 0.7))
 
+## Metal under the boots, and not the ground.
+func on_metal() -> bool:
+	return _on_solid or (world.field != null and world.field.gas)
+
 func _print(side: float) -> void:
-	if not _on_solid and in_water <= 0.0:
+	if not on_metal() and in_water <= 0.0:
 		printed.emit(position + basis.x * side * 0.11, side)
 
 func damage(a: float) -> void:

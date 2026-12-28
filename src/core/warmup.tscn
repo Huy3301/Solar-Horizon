@@ -11,6 +11,7 @@
 [ext_resource type="Shader" path="res://shaders/globe.gdshader" id="globe"]
 [ext_resource type="Shader" path="res://shaders/glowdisc.gdshader" id="glowdisc"]
 [ext_resource type="Shader" path="res://shaders/hero.gdshader" id="hero"]
+[ext_resource type="Shader" path="res://shaders/landing_ring.gdshader" id="landing_ring"]
 [ext_resource type="Shader" path="res://shaders/lava.gdshader" id="lava"]
 [ext_resource type="Shader" path="res://shaders/milkyway.gdshader" id="milkyway"]
 [ext_resource type="Shader" path="res://shaders/orb.gdshader" id="orb"]
@@ -66,6 +67,9 @@ shader = ExtResource("glowdisc")
 
 [sub_resource type="ShaderMaterial" id="m_hero"]
 shader = ExtResource("hero")
+
+[sub_resource type="ShaderMaterial" id="m_landing_ring"]
+shader = ExtResource("landing_ring")
 
 [sub_resource type="ShaderMaterial" id="m_lava"]
 shader = ExtResource("lava")
@@ -179,6 +183,10 @@ mesh = SubResource("plane")
 
 [node name="hero" type="MeshInstance3D" parent="World"]
 material_override = SubResource("m_hero")
+mesh = SubResource("plane")
+
+[node name="landing_ring" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_landing_ring")
 mesh = SubResource("plane")
 
 [node name="lava" type="MeshInstance3D" parent="World"]

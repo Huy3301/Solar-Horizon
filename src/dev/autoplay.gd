@@ -333,7 +333,6 @@ func land_anywhere() -> bool:
 		game.scanner.clear()
 		game._enter(b.id, lon, lat)
 		game._set_foot(false)
-		game.ship.lift = 0.0
 		game.ship.place_flying(game.world.surface_point(Vector3.ZERO) + Vector3.UP * 400.0, Basis.IDENTITY, 80.0, 0.3)
 		game.cam.switch(CameraRig.Mode.SHIP, 0.0)
 		steady.forget()

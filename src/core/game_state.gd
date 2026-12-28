@@ -16,6 +16,8 @@ var items: Dictionary = {}             ## id -> count
 var tiers: Dictionary = {}             ## upgrade -> tier index
 var codex: Dictionary = {}             ## id -> true
 var shards: Array = []                 ## body ids
+var echoes: Array = []                 ## body ids of the waystones that have been read
+var landed: Array = []                 ## body ids of the worlds the ship has stood on
 var mined: Dictionary = {}             ## deposit key -> play time when emptied
 var runs: Dictionary = {}              ## body -> best seconds
 var accent := 0
@@ -103,7 +105,7 @@ static func erase() -> void:
 
 func to_dict() -> Dictionary:
 	return {"version": VERSION, "step": Db.steps()[step]["id"], "step_progress": step_progress, "items": items, "tiers": tiers,
-		"codex": codex.keys(), "shards": shards, "mined": mined, "runs": runs, "accent": accent, "play_time": play_time,
+		"codex": codex.keys(), "shards": shards, "echoes": echoes, "landed": landed, "mined": mined, "runs": runs, "accent": accent, "play_time": play_time,
 		"finished": finished, "body": body, "ship": ship, "foot": foot, "on_foot": on_foot, "spins": spins, "sol_time": sol_time}
 
 func from_dict(d: Dictionary) -> void:
@@ -115,6 +117,8 @@ func from_dict(d: Dictionary) -> void:
 	for k: String in d.get("codex", []):
 		codex[k] = true
 	shards = d.get("shards", [])
+	echoes = d.get("echoes", [])
+	landed = d.get("landed", [])
 	mined = d.get("mined", {})
 	runs = d.get("runs", {})
 	accent = int(d.get("accent", 0))

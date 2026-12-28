@@ -40,6 +40,9 @@ var _reach := 4.1                      # distance to the player before anything 
 var _back := 17.5                      # behind the ship, above it, and how far the gaze is on the ship itself
 var _high := 4.4
 var _down := 0.0
+var _side := 0.0                       # so far round to the side the ship is looked at, in radians
+var _calm := 0.0                       # the view stays level, whatever the ship does
+var _glance := Vector3.ZERO
 var _lift := 0.0
 var _fresh := true                     # the next picture is a new one: nothing to ease from
 var _shoulder := 0.45
@@ -58,6 +61,7 @@ func on_rebased(xf: Transform3D) -> void:
 	_from = xf * _from
 	_anchor = xf * _anchor
 	_pivot = xf * _pivot
+	_glance = xf.basis * _glance
 	orbit_target = xf * orbit_target
 
 ## Eases from wherever the camera is now into another mode.
@@ -110,7 +114,9 @@ func update(dt: float, look: Vector2) -> void:
 			want_fov = 58.0 + 10.0 * k + (9.0 if ship.boost else 0.0)
 			if ship.phase == Ship.Phase.DRIVE:
 				want_fov = 82.0
-			elif ship.phase == Ship.Phase.LANDING or ship.phase == Ship.Phase.LANDED:
+			elif ship.phase == Ship.Phase.TAKEOFF:
+				want_fov = 58.0 + 8.0 * smoothstep(0.0, 1.2, ship.leaving.burn)
+			elif ship.phase == Ship.Phase.LANDED:
 				want_fov = 58.0
 		_:
 			goal = _turntable(dt)
@@ -238,24 +244,59 @@ func _chase(dt: float, l: Vector2) -> Transform3D:
 	if _free_idle > (6.0 if landed else 1.4):
 		_free *= exp(-dt * 2.2)
 	var up := world.up_at(ship.position)
+	# near the ground the view stays level while the ship leans and brakes: that is how one sees that it does
+	var steady := landed or ship.phase == Ship.Phase.LANDING or ship.phase == Ship.Phase.TAKEOFF
 	var goal := ship.basis.get_rotation_quaternion()
-	var settling := ship.phase == Ship.Phase.LANDING or landed or ship.phase == Ship.Phase.TAKEOFF
-	_q = _q.slerp(goal, 1.0 - exp(-dt * (3.0 if settling else 5.2)))
+	if steady:
+		var f := ship.forward()
+		f -= up * f.dot(up)
+		if f.length() > 0.1:
+			goal = Basis.looking_at(f.normalized(), up).get_rotation_quaternion()
+	_calm = move_toward(_calm, 1.0 if steady else 0.0, dt * 1.4)
+	_q = _q.slerp(goal, 1.0 if _fresh else 1.0 - exp(-dt * lerpf(5.2, 2.6, _calm)))
 	var b := Basis(_q)
-	var look := b * Basis.from_euler(Vector3(_free.y, _free.x, 0.0), EULER_ORDER_YXZ)
+	# once it stands the view drifts round to the side with the door
+	var door := signf((ship.stand.door - ship.position).dot(ship.basis.x)) if landed and ship.stand and ship.stand.door != Vector3.INF else -1.0
+	_side = lerpf(_side, 0.62 * door if landed else 0.0, 1.0 if _fresh else 1.0 - exp(-dt * (1.0 if landed else 2.0)))
+	var look := b * Basis.from_euler(Vector3(_free.y, _free.x + _side, 0.0), EULER_ORDER_YXZ)
 	var k := clampf(ship.speed / 500.0, 0.0, 1.0)
 	var ease := 1.0 if _fresh else 1.0 - exp(-dt * 3.0)
 	if _fresh:
 		_lift = 0.0
 	_fresh = false
-	_back = lerpf(_back, 23.0 if settling else lerpf(17.5, 21.0, k) + (3.5 if ship.boost else 0.0), ease)
-	_high = lerpf(_high, 8.5 if settling else 4.4, ease)
-	_down = lerpf(_down, 1.0 if settling else 0.0, ease)
+	var back := lerpf(17.5, 21.0, k) + (3.5 if ship.boost else 0.0)
+	var high := 4.4
+	var down := 0.0
+	match ship.phase:
+		Ship.Phase.LANDED:                     # beside the wing, so that the place is in the picture as well
+			back = 18.5
+			high = 4.2
+			down = 0.85
+		Ship.Phase.TAKEOFF:                    # low behind it: dust, fire, and then it is gone
+			var burn := ship.leaving.burn
+			back = lerpf(17.0, 15.0, smoothstep(0.0, 1.0, ship.leaving.time)) + 6.5 * smoothstep(0.0, 1.0, burn) - 2.0 * smoothstep(1.0, 2.6, burn)
+			high = lerpf(2.6, 4.4, smoothstep(0.8, 2.4, burn))
+			down = 0.85 * (1.0 - smoothstep(0.3, 2.0, burn))
+		Ship.Phase.LANDING:                    # from above while the spot is far below, from behind the wheels at the end
+			var h := maxf(ship.landing.height, 0.0)
+			var far_ := smoothstep(5.0, 75.0, h)
+			back = lerpf(16.0, 23.0, far_)
+			high = lerpf(3.4, 10.5, far_)
+			down = lerpf(0.9, 0.55, far_)
+	_back = lerpf(_back, back, ease)
+	_high = lerpf(_high, high, ease)
+	_down = lerpf(_down, down, ease)
 	_sway = _sway.lerp(Vector3(-ship.steer.x * 1.6, ship.steer.y * -0.9, 0.0), 1.0 - exp(-dt * 2.6))
 	var p := ship.position + look * (Vector3(0, _high, _back) + _sway)
 	p += up * _clearance(p, up, dt)
 	var ahead := ship.position + b * Vector3(-_sway.x * 0.8, 1.6, 0) - look.z * 26.0
-	var target := ahead.lerp(ship.position + up, _down)
+	var on := ship.position + up * 1.0
+	if ship.landing:                           # a glance at the place where it will stand
+		var to := ship.landing.spot.ground - on
+		_glance = _glance.lerp(to.limit_length(60.0) * 0.30, ease)
+	else:
+		_glance = _glance.lerp(Vector3.ZERO, ease)
+	var target := ahead.lerp(on + _glance, _down)
 	var d := (target - p).normalized()
 	var u := look.y if absf(d.dot(look.y)) < 0.98 else up
 	return Transform3D(Basis.looking_at(d, u), p)

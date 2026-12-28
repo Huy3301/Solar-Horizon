@@ -1,7 +1,7 @@
 class_name Relay
 extends Node3D
 ## An alien standing stone. Touch it and lights appear around it; catch them all before they
-## fade and it gives up its shard.
+## fade and it gives up its shard. Its smaller cousins, the waystones, only remember something.
 
 signal started
 signal node_caught(left: int)
@@ -24,6 +24,7 @@ var caught := 0
 var stone: Node3D
 var nodes: Array[Node3D] = []
 var shard: Node3D
+var waystone := false                  ## a small one
 
 var _mat: ShaderMaterial
 var _base: Array[Vector3] = []
@@ -35,16 +36,18 @@ var _orb_mat: ShaderMaterial
 var _burst: GPUParticles3D
 var _moving := 0.0
 
-func setup(id: String, n: int, g: float, dust: Vector3) -> void:
+func setup(id: String, n: int, g: float, dust: Vector3, small := false) -> void:
+	waystone = small
 	body_id = id
 	count = n
 	gravity = g
 	_moving = 1.0 if id in ["io", "titan"] else 0.0
 	_mat = Props.own(Props.material(0.0, dust, {"grime": 0.15, "pulse": 1.0, "lamp": 0.35}))
 	stone = Props.spawn("monolith", _mat)
+	stone.scale = Vector3.ONE * size()
 	add_child(stone)
 	_light = OmniLight3D.new()
-	_light.position = Vector3(0, 4.0, -2.6)
+	_light.position = Vector3(0, 4.0, -2.6) * size()
 	_light.omni_range = 16.0
 	_light.light_color = Color(0.35, 0.85, 1.0)
 	_light.light_energy = 0.0
@@ -63,6 +66,9 @@ func setup(id: String, n: int, g: float, dust: Vector3) -> void:
 	pm.damping_min = 3.0
 	pm.damping_max = 5.0
 	add_child(_burst)
+
+func size() -> float:
+	return 0.58 if waystone else 1.0
 
 func mark_done() -> void:
 	state = State.DONE
@@ -167,10 +173,23 @@ func tick(p: Vector3, dt: float) -> void:
 
 func _open() -> void:
 	state = State.OPEN
-	shard = make_shard()
+	shard = _make_echo() if waystone else make_shard()
 	shard.position = Vector3(0, 6.5, -4.6)
 	add_child(shard)
 	solved.emit()
+
+## What a waystone has kept: a light that wants to be touched.
+func _make_echo() -> Node3D:
+	var n := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.55
+	sm.height = 1.1
+	sm.radial_segments = 24
+	sm.rings = 12
+	n.mesh = sm
+	n.material_override = _orb_mat
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return n
 
 static func make_shard() -> Node3D:
 	var m := Props.own(Props.material(0.0, Vector3.ZERO, {"grime": 0.0, "pulse": 1.0, "lamp": 1.3}))

@@ -11,7 +11,18 @@ const MOTIF := [0, 7, 14, 11, 16]
 ## Music plays for a while, then leaves you alone with the wind.
 const PLAY := 150.0
 const REST := 75.0
-const TRACKS := {"earth": "earth", "moon": "ice", "mars": "dust", "io": "dust", "europa": "ice", "titan": "dust", "pluto": "ice"}
+const TRACKS := {"earth": "earth", "moon": "ice", "mars": "dust", "io": "dust", "europa": "ice", "titan": "dust", "pluto": "ice",
+	"mercury": "ice", "venus": "dust", "ganymede": "ice", "callisto": "ice", "enceladus": "ice", "triton": "ice", "charon": "ice",
+	"jupiter": "clouds", "saturn": "clouds", "uranus": "clouds", "neptune": "clouds"}
+## What one hears of a world near its ground: loop -> level.
+const WEATHER := {
+	"earth": {"wind_earth": 0.5}, "mars": {"wind_thin": 0.42}, "titan": {"wind_deep": 0.5}, "io": {"rumble": 0.35},
+	"venus": {"wind_deep": 0.45, "rumble": 0.10}, "triton": {"wind_thin": 0.16, "hum_ice": 0.10},
+	"europa": {"hum_ice": 0.20}, "pluto": {"hum_ice": 0.20}, "charon": {"hum_ice": 0.15}, "callisto": {"hum_ice": 0.12},
+	"ganymede": {"hum_ice": 0.16}, "enceladus": {"hum_ice": 0.20, "rumble": 0.12},
+	"jupiter": {"wind_high": 0.55, "rumble": 0.14}, "saturn": {"wind_high": 0.48}, "uranus": {"wind_high": 0.40}, "neptune": {"wind_high": 0.62}}
+const WINDS := ["wind_earth", "wind_thin", "wind_deep", "wind_high", "rumble", "hum_ice"]
+const STEPS := {"earth": "step_grass", "titan": "step_wet", "europa": "step_ice", "pluto": "step_ice", "ganymede": "step_ice", "enceladus": "step_ice", "triton": "step_ice", "charon": "step_ice"}
 
 var _pool: Array[AudioStreamPlayer] = []
 var _loops: Dictionary = {}            ## name -> {player, level, goal, pitch}
@@ -151,8 +162,8 @@ static func music(n: String) -> void:
 		p.volume_db = -50.0
 		p.play()
 
-static func step(body: String, k: float) -> void:
-	var n := {"earth": "step_grass", "europa": "step_ice", "pluto": "step_ice", "titan": "step_wet"}.get(body, "step_dust") as String
+static func step(body: String, k: float, metal := false) -> void:
+	var n: String = "step_metal" if metal else STEPS.get(body, "step_dust")
 	play(n + str(randi() % 3), linear_to_db(clampf(0.25 + k * 0.6, 0.1, 1.0)), randf_range(0.88, 1.12))
 
 ## Hushes the world while a menu is open.
@@ -188,11 +199,10 @@ static func ambience(g: Game, _dt: float) -> void:
 	loop("jet", 0.75 if g.on_foot and g.hero.jetting else 0.0, 1.0)
 	loop("breath", 0.32 if g.on_foot and g.playing and w.ref.id != "earth" else 0.0, 1.15 if g.hero.oxygen < 0.2 else 1.0)
 	var low := clampf(1.0 - w.camera_alt / 1500.0, 0.0, 1.0)
-	loop("wind_earth", 0.5 * low if w.ref.id == "earth" else 0.0)
-	loop("wind_thin", 0.42 * low if w.ref.id == "mars" else 0.0)
-	loop("wind_deep", 0.5 * low if w.ref.id == "titan" else 0.0)
-	loop("rumble", 0.35 * low if w.ref.id == "io" else 0.0)
-	loop("hum_ice", 0.20 * low if w.ref.id in ["europa", "pluto"] else 0.0)
+	var here: Dictionary = WEATHER.get(w.ref.id, {})
+	for n: String in WINDS:
+		loop(n, float(here.get(n, 0.0)) * low)
+	loop("lift", g.ship.jets * 0.8 * near, 0.85 + g.ship.jets * 0.25)
 	var relay := 0.0
 	if g.on_foot and g.site and g.site.relay:
 		relay = clampf(1.0 - g.hero.position.distance_to(g.site.point("relay")) / 45.0, 0.0, 1.0) * (0.35 + 0.5 * g.site.relay._lamp)

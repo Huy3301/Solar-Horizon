@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The score. Every piece is a loop, in D, built around the five notes of the Signal (D A E C# F#).
-usage: music.py [title earth space ice dust relay ending]"""
+usage: music.py [title earth space ice dust clouds relay ending]"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
@@ -165,6 +165,25 @@ def dust():
     melody(s, beat, 64, [(0, 62), (1, 69), (2, 75), (3.5, 72), (4.5, 77)], glass, .13, -.2, .8, .4, 5, seed=4)
     s.delay(beat * .75, .45, 1900)
     return s.mix(4.6, .5, rms=-22)
+
+
+@track
+def clouds():
+    """Over the giants: hardly any ground under the music either."""
+    s = Song(80)
+    prog = [[38, 50, 57, 64, 66, 73], [43, 50, 59, 66, 69, 74], [40, 47, 59, 62, 66, 74], [45, 52, 57, 64, 71, 73], [35, 50, 57, 62, 66, 73]]
+    chords(s, prog, 16, .10, .6, 6.0, cents=22, bright=.6, top=4200)
+    chords(s, [[p[-3] + 12, p[-2] + 12, p[-1] + 12] for p in prog], 16, .034, .85, 7.0, cents=34, bright=.95, formant=CHOIR)
+    for i, r in enumerate([26, 31, 28, 33, 23]):
+        bass(s, i * 16 + .5, r, 14.5, .20)
+        s.add(i * 16, thump(3.0, 62, 30, .7, 31 + i, .08, 25, 200), .30, 0, .55)
+    melody(s, 1.6, 2.5, SIGNAL, soft, .30, -.15, .75, .35, 5, .55, seed=1)
+    melody(s, 1.6, 13, [(0, 78), (2, 81), (3.5, 76), (6, 74)], glass, .15, .3, .85, .45, 6, seed=2)
+    melody(s, 1.6, 22.5, [(0, 66), (1.5, 69), (3, 74), (5, 73)], soft, .28, -.15, .75, .35, 5, .55, seed=3)
+    melody(s, 1.6, 32.5, up(SIGNAL, 12), glass, .15, .25, .85, .45, 6, seed=4)
+    melody(s, 1.6, 41, [(0, 73), (2, 71), (3.5, 66), (5.5, 62)], soft, .26, -.1, .75, .35, 5, .5, seed=5)
+    s.delay(1.2, .5, 3400)
+    return s.mix(8.0, .7, damp=.4, rms=-22)
 
 
 @track

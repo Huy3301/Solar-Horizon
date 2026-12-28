@@ -11,6 +11,8 @@ const BELLY: Array[Vector3] = [Vector3(0, 0, 0.75), Vector3(0, -7.6, 0.8), Vecto
 ## Room it needs between rocks and buildings: x, z, radius.
 const ROOM: Array[Vector3] = [Vector3(0, 0.5, 4.2), Vector3(0, -6.4, 1.9), Vector3(0, 4.4, 5.6)]
 const STEEP := 0.055                       ## no landing where 1 - cos(slope) is more than this: 19 degrees
+const FLAT := 0.09                         ## radians: a place that leans less than this is taken without looking further
+const LOOKS := 26                          ## so many places are looked at closely, at most
 const SHORE := 0.6                         ## height over the sea that counts as dry
 const HEAT := 9.0                          ## metres to keep away from lava
 const DOOR := Vector2(5.4, 4.6)            ## where one stands after stepping out: to the side, and ahead
@@ -22,6 +24,7 @@ class Stand:
 	var ahead := Vector3.FORWARD
 	var ground := Vector3.ZERO             ## the spot below
 	var door := Vector3.INF                ## where to step out
+	var lean := 0.0                        ## radians the ship will stand askew
 	var why := ""                          ## what speaks against it, or nothing
 	var pad := false
 
@@ -46,7 +49,8 @@ var scatter: Scatter
 # ---------------------------------------------------------------- one place
 
 ## Looks closely at one place. The answer says where the ship would stand, and what is wrong with it.
-func look(p: Vector3, heading: Vector3) -> Stand:
+## sure: rocks that are not known yet are looked up first. That takes a moment, so only where nobody is flying.
+func look(p: Vector3, heading: Vector3, sure := false) -> Stand:
 	var s := Stand.new()
 	var up := world.up_at(p)
 	var ahead := heading - up * heading.dot(up)
@@ -63,6 +67,11 @@ func look(p: Vector3, heading: Vector3) -> Stand:
 		s.why = "No ground here"
 		return s
 	s.pad = on_pad(p)
+	if world.field.gas and not _firm(p):
+		s.why = "Nothing but clouds below"
+		return s
+	if sure and scatter:
+		scatter.survey(p, 14.0, true)
 	# ---- the legs carry it: their three feet decide how it stands
 	var feet: Array[Vector3] = []
 	for l in LEGS:
@@ -79,10 +88,8 @@ func look(p: Vector3, heading: Vector3) -> Stand:
 	var line := p + up * (feet[0] - p).dot(n) / maxf(n.dot(up), 0.1)      # straight below, on the plane of the feet
 	s.ground = line
 	s.at = line + n * Ship.GEAR_HEIGHT
+	s.lean = acos(clampf(n.dot(up), -1.0, 1.0))
 	if s.why != "":
-		return s
-	if world.field.gas and floor_height(p) <= 0.0:
-		s.why = "Nothing but clouds below"
 		return s
 	if near_lava(p) < HEAT:
 		s.why = "Too close to the lava"
@@ -121,9 +128,15 @@ func can_stand(p: Vector3) -> bool:
 func _can_stand(p: Vector3, things: Array) -> bool:
 	if world.field.sea and world.ground_height(p) < 0.2:
 		return false
-	if near_lava(p) < 1.5 or (world.field.gas and floor_height(p) <= 0.0):
+	if near_lava(p) < 1.5 or not _firm(p):
 		return false
 	return world.surface_normal(p, 1.0).dot(world.up_at(p)) > 0.74 and not _blocked(things, world.surface_point(p), 0.5, 1.9)
+
+func _firm(p: Vector3) -> bool:
+	if not world.field.gas:
+		return true
+	var d := world.dir_at(p)
+	return world.field.firm(d[0], d[1], d[2])
 
 ## Over the datum: the ground, the sea, or the landing pad.
 func floor_height(p: Vector3) -> float:
@@ -173,8 +186,8 @@ func roof(p: Vector3, margin: float) -> float:
 
 # ---------------------------------------------------------------- the best place around
 
-## The nearest good place, or null. keep_off: somebody stands there and wants that much room.
-func find(from: Vector3, heading: Vector3, most := 520.0, keep_off := Vector3.INF, room := 0.0) -> Stand:
+## The nearest good place, level if there is one, or null. keep_off: somebody stands there and wants that much room.
+func find(from: Vector3, heading: Vector3, most := 520.0, keep_off := Vector3.INF, room := 0.0, sure := false) -> Stand:
 	if world.field == null:
 		return null
 	var up := world.up_at(from)
@@ -182,6 +195,9 @@ func find(from: Vector3, heading: Vector3, most := 520.0, keep_off := Vector3.IN
 	f = f.normalized() if f.length() > 0.01 else world.north_at(from)
 	var side := f.cross(up)
 	var later: Array = []
+	var best: Stand
+	var least := INF
+	var looks := 0
 	var i := 0
 	while true:
 		var r := 6.5 * sqrt(float(i)) if i < 30 else 35.6 * pow(1.055, i - 29)
@@ -195,17 +211,23 @@ func find(from: Vector3, heading: Vector3, most := 520.0, keep_off := Vector3.IN
 		var bad := _glance(p, f, side)
 		if bad == INF:
 			continue
-		var score := bad + r * 0.001
-		# nothing further out can be much better than this
-		if bad < 0.02:
-			var s := look(p, f)
-			if s.good():
-				return s
-			continue
-		later.append([score, p])
+		if bad < 0.012 and looks < LOOKS:
+			looks += 1
+			var s := look(p, f, sure)
+			if s.good() and s.lean + r * 0.0005 < least:
+				least = s.lean + r * 0.0005
+				best = s
+			if best and best.lean < FLAT:
+				return best
+		else:
+			later.append([bad * 6.0 + r * 0.001, p])
+		if best and r * 0.0005 > least:        # nothing further out can be better than what there is
+			return best
+	if best:
+		return best
 	later.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
-	for k in mini(later.size(), 14):
-		var s := look(later[k][1], f)
+	for k in mini(later.size(), LOOKS):
+		var s := look(later[k][1], f, sure)
 		if s.good():
 			return s
 	return null
@@ -213,7 +235,7 @@ func find(from: Vector3, heading: Vector3, most := 520.0, keep_off := Vector3.IN
 ## How uneven a place is, from four heights. INF: not worth a closer look.
 func _glance(p: Vector3, f: Vector3, side: Vector3) -> float:
 	var h := floor_height(p)
-	if (world.field.sea and h < SHORE) or (world.field.gas and h <= 0.0) or near_lava(p) < HEAT:
+	if (world.field.sea and h < SHORE) or not _firm(p) or near_lava(p) < HEAT:
 		return INF
 	var a := (floor_height(p + f * 5.0) - floor_height(p - f * 5.0)) / 10.0
 	var b := (floor_height(p + side * 5.0) - h) / 5.0

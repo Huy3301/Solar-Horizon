@@ -10,16 +10,20 @@ signal arrived(target: String)
 signal drive_changed(on: bool)
 signal scraped(damage: float)
 signal message(text: String, hint: String)
+signal ignited                         ## the main engines, during take-off
+signal gear_moved
+signal squeezed                        ## the hull creaks: too deep in the clouds of a giant
 
 enum Phase { LANDED, TAKEOFF, FLY, LANDING, DRIVE }
 
 const GEAR_HEIGHT := 2.05
 const LOCAL_SPEED := 230.0
-const HOVER_TAKEOFF := 16.0
-const STEEP := 0.10                    ## no landing where 1 - cos(slope) is more than this: 26 degrees
 const BOOST_AGAIN := 0.3               ## an empty boost tank must fill up this far before it can be used again
 const ARRIVE_HEIGHT := 460.0               ## the drive ends this high above the ground ...
 const ARRIVE_SHORT := 1250.0               ## ... and this far before the landing site
+const DEEP := 900.0                    ## metres under the cloud tops of a giant where the hull begins to creak ...
+const TOO_DEEP := 1700.0               ## ... and where it is crushed
+const SLACK := 0.16                    ## so far the legs hang out when no weight is on them
 
 var world: World
 var phase := Phase.LANDED
@@ -54,24 +58,25 @@ var drive_k := 1.05
 var auto_target := ""                  ## body id
 var _view := PackedFloat64Array()      ## where the drive stops when there is no site
 var auto_site := PackedFloat64Array()  ## optional direction on that body
-var _land_from := Transform3D.IDENTITY
-var _land_pos := Vector3.ZERO
-var _land_up := Vector3.UP
-var _land_fwd := Vector3.FORWARD
-var _land_t := 0.0
-var _hands_off := false                 # the controls have been let go of since the landing began
-var _land_len := 1.0
-var _land_arch := 0.0
+var footing: Footing                   ## knows where it can stand
+var stand: Footing.Stand               ## where it stands
+var landing: Touchdown                 ## while it comes down
+var leaving: Liftoff                   ## while it goes up
+var ring := LandingRing.new()
 var _ang := Vector3.ZERO
 var _bank := 0.0
 var _near := LOCAL_SPEED
 var _pull := 0.0
 var _hurt_wait := 0.0
 var _hover := 0.0
-var lift := 0.0                        ## height of the pad under the gear
+var _creak := 0.0
+var jets := 0.0                        ## the lift engines, 0..1
+var squat := SLACK                     ## the body over its resting height: the springs in the legs
+var _squat_v := 0.0
 
 var body_node: Node3D                  ## visual, banks and shakes
 var _gears: Array[Node3D] = []
+var _gear_rest: Array[Vector3] = []
 var _mat: ShaderMaterial
 var _lit := 1.0
 var _glow: ShaderMaterial
@@ -80,7 +85,7 @@ var _flames: Array[ShaderMaterial] = []
 var _lifts: Array[ShaderMaterial] = []
 var _lift_nodes: Array[MeshInstance3D] = []
 var _dust: GPUParticles3D
-var _dust_mat: ParticleProcessMaterial
+var _kick: GPUParticles3D               # one ring of dust, when it leaves the ground and when it meets it
 var _beam: SpotLight3D
 var _wash: OmniLight3D
 var _flash := 0.0
@@ -106,6 +111,7 @@ func _ready() -> void:
 			mi.material_override = _mat
 			if mi.name.begins_with("Gear"):
 				_gears.append(mi)
+				_gear_rest.append(mi.position)
 	for sx: float in [-1.0, 1.0]:
 		_flames.append(_flame(Vector3(sx * 2.62, 0.22, 7.25), 0.80, 9.0, Vector3(0, 0, 1))[1])
 		for q: Array in [[0.72, -5.0, 0.20], [3.7, 4.4, 0.27]]:
@@ -129,6 +135,7 @@ func _ready() -> void:
 	_wash.light_energy = 0.0
 	body_node.add_child(_wash)
 	_make_dust()
+	add_child(ring)
 
 func _flame(pos: Vector3, r: float, length: float, dir: Vector3) -> Array:
 	var mi := MeshInstance3D.new()
@@ -169,36 +176,59 @@ static func tube(r: float, length: float) -> ArrayMesh:
 	return m
 
 func _make_dust() -> void:
-	_dust = Fx.puffs(90, 2.6, 5.5)
-	_dust_mat = _dust.process_material
-	_dust_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
-	_dust_mat.emission_ring_axis = Vector3.UP
-	_dust_mat.emission_ring_radius = 4.5
-	_dust_mat.emission_ring_inner_radius = 1.0
-	_dust_mat.emission_ring_height = 0.2
-	_dust_mat.direction = Vector3(0, 0.25, 0)
-	_dust_mat.spread = 180.0
-	_dust_mat.flatness = 0.85
-	_dust_mat.initial_velocity_min = 5.0
-	_dust_mat.initial_velocity_max = 16.0
-	_dust_mat.radial_accel_min = 2.0
-	_dust_mat.radial_accel_max = 6.0
-	_dust_mat.damping_min = 3.0
-	_dust_mat.damping_max = 6.0
-	_dust.emitting = false
-	_dust.top_level = true
-	add_child(_dust)
+	_dust = _blower(110, 2.0, 5.5, 0.62)
+	_kick = _blower(60, 2.4, 6.5, 0.6)
+	_kick.one_shot = true
+	_kick.explosiveness = 0.9
+
+## Dust that starts under the ship and is swept outwards over the ground.
+func _blower(count: int, life: float, size: float, dense: float) -> GPUParticles3D:
+	var p := Fx.puffs(count, life, size)
+	var look: ShaderMaterial = p.draw_pass_1.surface_get_material(0)
+	look.set_shader_parameter("dense", dense)
+	look.set_shader_parameter("rise", 0.24)
+	var m := p.process_material as ParticleProcessMaterial
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	m.emission_ring_axis = Vector3.UP
+	m.emission_ring_radius = 5.5
+	m.emission_ring_inner_radius = 3.0
+	m.emission_ring_height = 0.2
+	m.direction = Vector3(1, 0, 0)          # a flat circle around the ship
+	m.spread = 180.0
+	m.flatness = 0.95
+	m.scale_min = 0.55
+	m.scale_max = 1.15
+	m.scale_curve = Fx.curve([[0.0, 0.25], [0.3, 0.8], [1.0, 1.7]])
+	m.alpha_curve = Fx.curve([[0.0, 0.0], [0.06, 1.0], [0.45, 0.55], [1.0, 0.0]])
+	p.emitting = false
+	p.top_level = true
+	add_child(p)
+	return p
+
+## With air around, dust rolls out and billows. Without, it flies off flat and fast and falls back.
+func _air_for_dust() -> void:
+	var air := world.air != null
+	for m: ParticleProcessMaterial in [_dust.process_material, _kick.process_material]:
+		m.initial_velocity_min = 7.0 if air else 13.0
+		m.initial_velocity_max = 17.0 if air else 27.0
+		m.radial_accel_min = 0.0
+		m.radial_accel_max = 3.0
+		m.damping_min = 5.0 if air else 0.0
+		m.damping_max = 10.0 if air else 3.0
+		m.gravity = Vector3.UP * (1.6 if air else -0.35 * world.ref.gravity)
 
 # ---------------------------------------------------------------- placement
 
 func forward() -> Vector3:
 	return -basis.z
 
-## Sets the ship down at a spot, gear out, engines cold.
-func park(p: Vector3, heading: Vector3) -> void:
-	var up := world.surface_normal(p, 3.0).lerp(world.up_at(p), 0.35).normalized()
-	basis = Basis.looking_at((heading - up * heading.dot(up)).normalized(), up)
-	position = world.surface_point(p, lift) + up * GEAR_HEIGHT
+## Sets the ship down, gear out, engines cold.
+func park(s: Footing.Stand) -> void:
+	stand = s
+	landing = null
+	leaving = null
+	basis = s.basis()
+	position = s.at
 	phase = Phase.LANDED
 	throttle = 0.0
 	speed = 0.0
@@ -207,6 +237,8 @@ func park(p: Vector3, heading: Vector3) -> void:
 	_bank = 0.0
 	gear = 1.0
 	gear_target = 1.0
+	squat = 0.0
+	_squat_v = 0.0
 
 ## Starts in mid-flight.
 func place_flying(p: Vector3, b: Basis, v: float, thr: float) -> void:
@@ -218,15 +250,24 @@ func place_flying(p: Vector3, b: Basis, v: float, thr: float) -> void:
 	vel = forward() * v
 	gear = 0.0
 	gear_target = 0.0
+	stand = null
+	landing = null
+	leaving = null
+	_ang = Vector3.ZERO
+	_bank = 0.0
 
 func on_rebased(xf: Transform3D) -> void:
 	transform = xf * transform
 	vel = xf.basis * vel
-	_land_from = xf * _land_from
-	_land_pos = xf * _land_pos
-	_land_up = xf.basis * _land_up
-	_land_fwd = xf.basis * _land_fwd
+	if stand:
+		stand.move(xf)
+	if landing:
+		landing.move(xf)
+	if leaving:
+		leaving.move(xf)
+	ring.on_rebased(xf)
 	_dust.position = xf * _dust.position
+	_kick.position = xf * _kick.position
 
 func in_atmosphere() -> float:
 	return world.air.density(altitude) if world.air else 0.0
@@ -234,92 +275,64 @@ func in_atmosphere() -> float:
 func can_drive() -> bool:
 	return phase == Phase.FLY and altitude > world.ref.radius * 0.035
 
-func can_land() -> bool:
-	return phase == Phase.FLY and world.field != null and ground < 900.0 and speed < 700.0
+## Where it is about to rest if the game were left now, or null while it flies.
+func rest() -> Footing.Stand:
+	match phase:
+		Phase.LANDED:
+			return stand
+		Phase.TAKEOFF:
+			return leaving.from
+		Phase.LANDING:
+			return landing.spot
+	return null
 
 # ---------------------------------------------------------------- commands
 
 func take_off() -> void:
-	if phase != Phase.LANDED:
+	if phase != Phase.LANDED or stand == null:
 		return
 	phase = Phase.TAKEOFF
-	_land_t = 0.0
-	_land_from = transform
+	leaving = Liftoff.new(self, stand)
+	stand = null
+	throttle = 0.0
 	gear_target = 1.0
 	took_off.emit()
 
-func begin_landing(spot := Vector3.INF, heading := Vector3.ZERO) -> bool:
-	var p := spot
-	if p == Vector3.INF:
-		p = find_landing_spot()
-		if p == Vector3.INF:
-			var wet := world.field.sea and world.ground_height(position) < 0.6
-			message.emit("No solid ground below" if wet else "Too steep to land here", "" if wet else "Try flatter ground")
-			return false
+## The main engines come in.
+func ignite() -> void:
+	_blow(0.7)
+	ignited.emit()
+
+func begin_landing(to: Footing.Stand) -> void:
 	phase = Phase.LANDING
-	_land_from = transform
-	_land_t = 0.0
-	_hands_off = false
-	var up := world.up_at(p)
-	_land_up = world.surface_normal(p, 3.0).lerp(up, 0.35).normalized()
-	_land_pos = world.surface_point(p, lift) + _land_up * GEAR_HEIGHT
-	var f := heading if heading != Vector3.ZERO else forward()
-	f = (f - _land_up * f.dot(_land_up))
-	_land_fwd = f.normalized() if f.length() > 0.01 else (basis.y - _land_up * basis.y.dot(_land_up)).normalized()
-	_land_len = clampf(1.6 + position.distance_to(_land_pos) / 55.0, 3.6, 12.0)
-	_land_arch = 0.0
-	_land_arch = _arch()
-	gear_target = 1.0
-	return true
+	boost = false
+	landing = Touchdown.new(self, to)
 
-## Where the ship is on its way down, t from 0 to 1: first a glide to a point over the spot, then straight down.
-func _glide(t: float) -> Vector3:
-	var up := world.up_at(_land_pos)
-	var over := _land_pos + up * clampf(_land_from.origin.distance_to(_land_pos) * 0.35, 9.0, 42.0)
-	var t1 := smoothstep(0.0, 1.0, clampf(t / 0.62, 0.0, 1.0))
-	var t2 := smoothstep(0.0, 1.0, clampf((t - 0.5) / 0.5, 0.0, 1.0))
-	return _land_from.origin.lerp(over, t1).lerp(_land_pos, t2) + up * _land_arch * _bow(t)
+func can_call_off() -> bool:
+	return phase == Phase.LANDING and landing.height > Touchdown.COMMIT
 
-## Rises and falls without a kink at either end.
-func _bow(t: float) -> float:
-	return pow(sin(PI * minf(t / 0.8, 1.0)), 2.0)
+## Gives the ship back to the pilot in the middle of a landing.
+func call_off(thr := 0.0) -> void:
+	if can_call_off():
+		phase = Phase.FLY
+		landing = null
+		gear_target = 0.0
+		throttle = maxf(thr, 0.3)
+		speed = maxf(vel.dot(forward()), 0.0)
 
-## How far that glide must bend upwards to clear the hills in between.
-func _arch() -> float:
-	var clear := func(t: float) -> float:
-		var p := _glide(t)
-		return world.altitude(p) - world.surface_height(p)
-	var room := clampf(minf(clear.call(0.0), 13.0) * 0.7, 0.0, 9.0)
-	var need := 0.0
-	for i in range(1, 41):
-		var t := i / 40.0 * 0.6
-		need = maxf(need, (room - clear.call(t)) / _bow(t))
-	return minf(need, 400.0)
-
-## A dry patch near where the ship is heading: the nearest that is level. On a mountain side it can be 400 m away.
-func find_landing_spot() -> Vector3:
-	var up := world.up_at(position)
-	var f := forward()
-	f = (f - up * f.dot(up))
-	f = f.normalized() if f.length() > 0.05 else basis.y
-	var side := f.cross(up)
-	var base := position + f * clampf(speed * 1.1, 0.0, 180.0)
-	var best := Vector3.INF
-	var best_s := INF
-	for i in 70:
-		var a := i * 2.399963
-		var r := 7.0 * sqrt(float(i)) if i < 26 else 35.0 * pow(1.06, i - 25)
-		if best_s < r * 0.0005:                       # nothing further out can be better
-			break
-		var p := base + (f * cos(a) + side * sin(a)) * r
-		if world.field.sea and world.ground_height(p) < 0.6:
-			continue
-		var slope := 1.0 - world.surface_normal(p, 6.0).dot(up)
-		var s := maxf(slope - 0.004, 0.0) * 5.0 + r * 0.0005
-		if slope < STEEP and s < best_s:
-			best_s = s
-			best = p
-	return best
+func _touch() -> void:
+	var v := clampf(landing.sink, 0.4, 4.0)
+	stand = landing.spot
+	landing = null
+	phase = Phase.LANDED
+	throttle = 0.0
+	speed = 0.0
+	vel = Vector3.ZERO
+	_ang = Vector3.ZERO
+	_squat_v = -(0.9 + v * 1.5)
+	_blow(1.0)
+	touched_down.emit(v)
+	landed.emit()
 
 func engage_drive(target: String, site := PackedFloat64Array()) -> void:
 	auto_target = target
@@ -376,7 +389,7 @@ func simulate(dt: float, c: Controls) -> void:
 		Phase.LANDED:
 			_sim_landed(dt)
 		Phase.TAKEOFF:
-			_sim_takeoff(dt)
+			_sim_takeoff(dt, c)
 		Phase.LANDING:
 			_sim_landing(dt, c)
 		Phase.DRIVE:
@@ -396,67 +409,48 @@ func simulate(dt: float, c: Controls) -> void:
 func _sim_landed(dt: float) -> void:
 	speed = 0.0
 	vel = Vector3.ZERO
-	engine_level = move_toward(engine_level, 0.0, dt * 0.7)
+	if stand:                              # the last centimetres
+		var k := 1.0 - exp(-dt * 9.0)
+		position = position.lerp(stand.at, k)
+		basis = basis.slerp(stand.basis(), k).orthonormalized()
+	_bank = lerpf(_bank, 0.0, 1.0 - exp(-dt * 6.0))
+	engine_level = move_toward(engine_level, 0.0, dt * 0.45)
 	boost_energy = minf(boost_energy + dt * 0.3, 1.0)
 
-func _sim_takeoff(dt: float) -> void:
-	_land_t += dt / 2.6
-	var t := smoothstep(0.0, 1.0, clampf(_land_t, 0.0, 1.0))
-	var up := world.up_at(position)
-	var f := -_land_from.basis.z
-	var level := Basis.looking_at((f - up * f.dot(up)).normalized(), up)
-	position = _land_from.origin + up * HOVER_TAKEOFF * t * t
-	basis = _land_from.basis.slerp(level, t).orthonormalized()
-	engine_level = lerpf(engine_level, 0.75, 1.0 - exp(-dt * 4.0))
-	if _land_t > 0.55:
+func _sim_takeoff(dt: float, c: Controls) -> void:
+	var done := leaving.step(dt, c)
+	var high := altitude - world.altitude(leaving.from.at)
+	if high > 5.0 and gear_target > 0.0:
 		gear_target = 0.0
-	if _land_t >= 1.0:
+		gear_moved.emit()
+	speed = vel.length()
+	var want := 0.75 + 0.6 * smoothstep(0.0, 0.8, leaving.burn) if leaving.burning else 0.5 * smoothstep(0.0, Liftoff.SPOOL * 1.4, leaving.time)
+	engine_level = lerpf(engine_level, want, 1.0 - exp(-dt * 7.0))
+	if done:
 		phase = Phase.FLY
-		speed = 6.0
-		vel = up * 5.0
-		throttle = maxf(throttle, 0.25)
+		speed = maxf(vel.dot(forward()), 0.0)
+		leaving = null
+		if throttle <= 0.0:
+			throttle = clampf(speed / _local_limit(), 0.35, 1.0)
 
 func _sim_landing(dt: float, c: Controls) -> void:
-	if c.steer.length() < 0.5 and c.throttle <= 0.5:
-		_hands_off = true
-	elif _hands_off and (c.steer.length() > 0.85 or c.throttle > 0.5) and can_call_off():
-		call_off(c.throttle)                       # a fresh push: the pilot changed their mind
+	if landing._hands_off and c.throttle > 0.5 and can_call_off():
+		call_off(c.throttle)                       # the lever is up again: the pilot changed their mind
 		return
-	var before := position
-	_land_t = minf(_land_t + dt / _land_len, 1.0)
-	var up := world.up_at(_land_pos)
-	var t1 := smoothstep(0.0, 1.0, clampf(_land_t / 0.62, 0.0, 1.0))
-	var t2 := smoothstep(0.0, 1.0, clampf((_land_t - 0.5) / 0.5, 0.0, 1.0))
-	position = _glide(_land_t)
-	var h := world.surface_height(position) + GEAR_HEIGHT
-	var a := world.altitude(position)
-	if a < h:
-		position += up * (h - a)
-	var goal := Basis.looking_at(_land_fwd, _land_up)
-	var level := Basis.looking_at((_land_fwd - up * _land_fwd.dot(up)).normalized(), up)
-	basis = _land_from.basis.slerp(level, t1).slerp(goal, t2 * t2).orthonormalized()
-	vel = (position - before) / maxf(dt, 0.0001)
+	var done := landing.step(dt, c)
 	speed = vel.length()
-	engine_level = lerpf(engine_level, 0.55 + 0.25 * t2, 1.0 - exp(-dt * 3.0))
-	if _land_t >= 1.0:
-		phase = Phase.LANDED
-		throttle = 0.0
-		speed = 0.0
-		vel = Vector3.ZERO
-		_ang = Vector3.ZERO
-		touched_down.emit(1.0)
-		landed.emit()
-
-func can_call_off() -> bool:
-	return phase == Phase.LANDING and _land_t < 0.75
-
-## Gives the ship back to the pilot in the middle of a landing.
-func call_off(thr := 0.0) -> void:
-	if can_call_off():
-		phase = Phase.FLY
-		gear_target = 0.0
-		throttle = maxf(thr, 0.3)
-		speed = maxf(vel.length(), 20.0)
+	throttle = move_toward(throttle, 0.0, dt * 1.5)
+	_bank = lerpf(_bank, 0.0, 1.0 - exp(-dt * 3.5))
+	_ang = _ang.lerp(Vector3.ZERO, 1.0 - exp(-dt * 4.0))
+	if gear_target < 1.0 and (landing.height < 110.0 or speed < 40.0):
+		gear_target = 1.0
+		gear_moved.emit()
+	var push := clampf(landing._acc.length() / 40.0, 0.0, 1.0)
+	engine_level = lerpf(engine_level, 0.34 + 0.5 * push, 1.0 - exp(-dt * 3.0))
+	if done:
+		_touch()
+	elif landing.time > 90.0:                      # it should never come to this
+		call_off()
 
 ## Speed limit while the ground below is still being read from storage: the ship stays above it,
 ## at a height given in radii of the world.
@@ -469,7 +463,6 @@ func _local_limit() -> float:
 func _sim_fly(dt: float, c: Controls) -> void:
 	if c.throttle >= 0.0:
 		throttle = c.throttle
-	throttle = clampf(throttle + c.throttle_delta, 0.0, 1.0)
 	boost = c.boost and throttle > 0.05 and not boost_dry
 	boost_energy = clampf(boost_energy + (-boost_drain if boost else 0.10) * dt, 0.0, 1.0)
 	var others := world.nearest_other(position)
@@ -480,11 +473,16 @@ func _sim_fly(dt: float, c: Controls) -> void:
 	var rate := 1.1 if want > speed else 1.5
 	if boost:
 		rate = 1.9
+	# straight at a world the limit falls faster than the ship slows down: then it brakes with all it has
+	rate = lerpf(rate, 5.0, clampf(speed / (vmax * (1.75 if boost else 1.0)) - 1.1, 0.0, 1.0))
 	speed = lerpf(speed, want, 1.0 - exp(-rate * dt))
 	_steer(dt, c, clampf(1.15 - speed / maxf(limit, 1.0) * 0.18, 0.62, 1.15) if h < 3000.0 else 0.8)
 	_advance(dt)
 	if world.field and altitude < 9000.0:
-		_avoid_ground(dt)
+		if world.field.gas:
+			_in_clouds(dt)
+		else:
+			_avoid_ground(dt)
 	engine_level = lerpf(engine_level, 0.18 + throttle * 0.82 + (0.8 if boost else 0.0), 1.0 - exp(-dt * 5.0))
 	var d := in_atmosphere()
 	var hot := clampf(d * pow(maxf(speed, 0.0) / 1500.0, 2.0), 0.0, 1.0)
@@ -498,6 +496,8 @@ func _steer(dt: float, c: Controls, agility: float) -> void:
 	var slow := 1.0 - smoothstep(4.0, 45.0, speed)
 	var want := Vector3(steer.y * 1.05, -steer.x * lerpf(0.85, 1.25, slow), 0.0) * agility
 	_ang = _ang.lerp(want, 1.0 - exp(-5.0 * dt))
+	if not Settings.auto_level:            # then a turn is flown as in space: the ship rolls with it and stays rolled
+		rotate_basis(basis.z, -steer.x * low * 0.9 * dt)
 	var yaw_axis := basis.y.lerp(up, low * 0.8).normalized() if basis.y.dot(up) > -0.95 else basis.y
 	rotate_basis(yaw_axis, _ang.y * dt)
 	var pitch_now := asin(clampf(forward().dot(up), -1.0, 1.0))
@@ -506,7 +506,7 @@ func _steer(dt: float, c: Controls, agility: float) -> void:
 		dp = clampf(dp, deg_to_rad(-78.0) - pitch_now, deg_to_rad(78.0) - pitch_now) if absf(pitch_now) < 1.4 else dp
 	rotate_basis(basis.x, dp)
 	# keep the horizon level near the ground
-	if low > 0.01 and absf(pitch_now) < 1.35:
+	if Settings.auto_level and low > 0.01 and absf(pitch_now) < 1.35:
 		var err := atan2(basis.x.dot(up), basis.y.dot(up))
 		rotate_basis(basis.z, clampf(-err, -1.0, 1.0) * low * 2.4 * dt)
 		if absf(steer.y) < 0.05 and speed < 60.0:      # ease back to level when hovering
@@ -517,6 +517,30 @@ func rotate_basis(axis: Vector3, angle: float) -> void:
 	if absf(angle) > 1e-7 and axis.length() > 0.5:
 		basis = (Basis(axis.normalized(), angle) * basis).orthonormalized()
 
+## The clouds of the giants have no bottom, only weight. The deeper, the thicker: they slow the fall, turn the nose up,
+## and crush a ship that does not listen.
+func _in_clouds(dt: float) -> void:
+	_pull = lerpf(_pull, 0.0, 1.0 - exp(-7.0 * dt))
+	_creak -= dt
+	var deep := -ground
+	if deep <= 0.0:
+		return
+	var up := world.up_at(position)
+	var fall := -vel.dot(up) - lerpf(300.0, 0.0, clampf(deep / TOO_DEEP, 0.0, 1.0))
+	if fall > 0.0:
+		vel += up * fall * (1.0 - exp(-dt * 6.0))
+	var k := clampf((deep - DEEP * 0.5) / (TOO_DEEP - DEEP * 0.5), 0.0, 1.5)
+	if forward().dot(up) < 0.3:
+		rotate_basis(basis.x, k * 2.2 * dt)
+	if deep < DEEP:
+		return
+	if _creak <= 0.0:
+		_creak = lerpf(5.0, 1.6, clampf(k, 0.0, 1.0))
+		squeezed.emit()
+		message.emit("The clouds press on the hull", "Climb")
+	if deep > TOO_DEEP * 0.85:
+		damage(dt * 0.12 * clampf(deep / TOO_DEEP, 0.5, 2.0))
+
 func _advance(dt: float) -> void:
 	var f := forward()
 	var want := f * speed
@@ -526,13 +550,13 @@ func _advance(dt: float) -> void:
 		g_load = lerpf(g_load, (vel - before).length() / maxf(dt, 0.001) / 9.8, 0.1)
 		var up0 := world.up_at(position)
 		position += vel * dt
-		_carry(up0)
+		carry(up0)
 	else:
 		vel = f * 4000.0
 		world.shift_origin(position, f, speed * dt)
 
 ## Rounds the planet: what was level stays level.
-func _carry(up0: Vector3) -> void:
+func carry(up0: Vector3) -> void:
 	if altitude > world.ref.radius * 0.45:
 		return
 	var up1 := world.up_at(position)
@@ -652,8 +676,8 @@ func _sim_drive(dt: float, c: Controls) -> void:
 		vel = go * speed
 		var u0 := world.up_at(position)
 		position += go * step
-		_carry(u0)
-		if world.field and altitude < 9000.0:
+		carry(u0)
+		if world.field and altitude < 9000.0 and not world.field.gas:
 			_avoid_ground(dt)
 	else:
 		vel = go * 4000.0
@@ -697,49 +721,115 @@ func _around(dir: Vector3, dist: float) -> Vector3:
 
 func _visuals(dt: float) -> void:
 	gear = move_toward(gear, gear_target, dt * 0.75)
-	for g in _gears:
+	_spring(dt)
+	for i in _gears.size():
+		var g := _gears[i]
 		var front := g.name.begins_with("GearF")
 		var k := 1.0 - gear
 		g.rotation = Vector3(k * 1.75, 0, 0) if front else Vector3(-k * 1.75, 0, 0)
 		g.scale = Vector3.ONE * lerpf(1.0, 0.72, k)
+		g.position = _gear_rest[i] - Vector3(0, squat * gear, 0)       # the feet stay where they are
 		g.visible = gear > 0.02
+	# ---- the lift engines carry the ship near the ground, and the main engines are held back
+	var want := 0.0
+	match phase:
+		Phase.TAKEOFF:
+			want = 0.25 + 0.75 * smoothstep(0.1, Liftoff.SPOOL, leaving.time)
+			want *= 1.0 - 0.75 * smoothstep(0.5, 2.2, leaving.burn)
+		Phase.LANDING:
+			want = 0.35 + 0.65 * (1.0 - smoothstep(15.0, 70.0, speed))
+		Phase.FLY:
+			want = (1.0 - smoothstep(8.0, 60.0, speed)) * 0.75
+	jets = move_toward(jets, want, dt * (1.6 if want > jets else 1.1))
 	var shake := heat * 0.05 + (0.018 if boost else 0.0)
-	body_node.rotation = Vector3(_ang.x * 0.10 + randf_range(-1, 1) * shake * 0.12, 0, _bank)
+	if phase == Phase.TAKEOFF:
+		shake += 0.014 * jets * (1.0 - smoothstep(0.0, 1.5, leaving.time - Liftoff.SPOOL)) + 0.012 * smoothstep(0.0, 0.3, leaving.burn)
+	body_node.rotation = Vector3(_ang.x * 0.10 + randf_range(-1, 1) * shake * 0.12, 0, _bank + randf_range(-1, 1) * shake * 0.1)
 	body_node.position = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake
-	if phase == Phase.TAKEOFF or phase == Phase.LANDING or (phase == Phase.FLY and speed < 30.0):
-		body_node.position.y += sin(Time.get_ticks_msec() * 0.0021) * 0.10
-	# the lift jets carry the ship near the pad, and the main engines are held back
-	_share = move_toward(_share, 1.0 if phase == Phase.FLY or phase == Phase.DRIVE else 0.35, dt * 1.3)
+	body_node.position.y += squat * gear
+	if phase == Phase.LANDING or (phase == Phase.FLY and speed < 30.0):
+		body_node.position.y += sin(Time.get_ticks_msec() * 0.0021) * 0.10 * clampf(ground / 8.0 - 0.4, 0.0, 1.0)
+	var burn := leaving.burn if phase == Phase.TAKEOFF else 0.0
+	_share = move_toward(_share, 1.0 if phase == Phase.FLY or phase == Phase.DRIVE or burn > 0.0 else 0.35, dt * (3.0 if burn > 0.0 else 1.6))
 	flame = clampf(engine_level, 0.0, 2.0) * _share
 	for m in _flames:
 		m.set_shader_parameter("power", flame)
 	_glow.set_shader_parameter("power", flame)
-	var jets := 0.0
-	if phase == Phase.TAKEOFF or phase == Phase.LANDING:
-		jets = 1.0
-	elif phase == Phase.FLY:
-		jets = (1.0 - smoothstep(8.0, 60.0, speed)) * 0.75
 	for i in _lifts.size():
-		_lifts[i].set_shader_parameter("power", jets)
+		_lifts[i].set_shader_parameter("power", jets * (0.9 + 0.1 * sin(Time.get_ticks_msec() * 0.031 + i)))
 		_lift_nodes[i].visible = jets > 0.02
-	_wash.light_energy = flame * 1.2
-	_beam.light_energy = move_toward(_beam.light_energy, 9.0 if lights_on else 0.0, dt * 20.0)
+	_wash.light_energy = flame * 1.2 + jets * 0.5
+	# ---- lamps: ahead in flight, down where it lands
+	var down := phase == Phase.LANDING or phase == Phase.TAKEOFF
+	var dark := world.sun_dir.dot(world.up_at(position)) < 0.03 or _lit < 0.1
+	_beam.rotation.x = lerpf(_beam.rotation.x, -1.15 if down else -0.16, 1.0 - exp(-dt * 2.0))
+	_beam.light_energy = move_toward(_beam.light_energy, 9.0 if lights_on or (dark and down) else 0.0, dt * 14.0)
 	_beam.visible = _beam.light_energy > 0.05
 	_flash = maxf(_flash - dt * 2.5, 0.0)
 	_mat.set_shader_parameter("flash", _flash)
 	_mat.set_shader_parameter("heat", heat)
 	_mat.set_shader_parameter("heat_dir", (forward() - basis.y * 0.55).normalized())
 	_mat.set_shader_parameter("lamp", 0.55 + 0.45 * float(fmod(Time.get_ticks_msec() * 0.001, 1.6) < 0.8))
-	# dust blown off the ground
-	var near_ground := world.field != null and altitude < 4000.0 and ground < 24.0 and (jets > 0.1 or speed > 40.0) and phase != Phase.LANDED
-	_dust.emitting = near_ground
-	if near_ground:
+	# ---- what is blown off the ground
+	var blows := _dusty() and ground < 32.0 and (jets > 0.12 or speed > 40.0) and phase != Phase.LANDED
+	if blows and not _dust.emitting:
+		_air_for_dust()
+	_dust.emitting = blows
+	if blows:
 		var up := world.up_at(position)
 		_dust.position = world.surface_point(position, 0.4)
 		_dust.basis = Basis(Quaternion(Vector3.UP, up))
-		_dust.amount_ratio = clampf((26.0 - ground) / 18.0, 0.08, 1.0)
-		var dc := world.dust_color()
-		(_dust.draw_pass_1.surface_get_material(0) as ShaderMaterial).set_shader_parameter("color", dc)
+		_dust.amount_ratio = clampf((34.0 - ground) / 22.0 * maxf(jets, 0.5), 0.05, 1.0) * (0.45 if _on_pad() else 1.0)
+		_tint(_dust)
+	ring.update(landing.spot if landing else null, landing.height if landing else 0.0, dt)
+
+## Dust on the ground, spray on the sea, a breath of steam on a landing pad, nothing over clouds.
+func _dusty() -> bool:
+	return world.field != null and altitude < 9000.0 and world.firm(position)
+
+func _on_pad() -> bool:
+	return footing != null and footing.on_pad(world.surface_point(position))
+
+func _tint(p: GPUParticles3D) -> void:
+	var c := world.dust_color()
+	if world.field.sea and world.ground_height(position) < 0.0:
+		c = Vector3(0.55, 0.60, 0.63)
+	elif _on_pad():
+		c = c.lerp(Vector3(0.62, 0.62, 0.62), 0.75)
+	var m: ShaderMaterial = p.draw_pass_1.surface_get_material(0)
+	m.set_shader_parameter("color", c)
+	# the plane of the ground, where the picture of a puff fades out instead of being cut off
+	var b := p.basis
+	var q := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+	for i in 3:
+		q[i] = world.surface_point(p.position + b.x.rotated(b.y, i * TAU / 3.0) * 13.0)
+	var n: Vector3 = (q[2] - q[0]).cross(q[1] - q[0]).normalized()
+	n = -n if n.dot(b.y) < 0.0 else n
+	m.set_shader_parameter("ground", Vector4(n.x, n.y, n.z, -n.dot((q[0] + q[1] + q[2]) / 3.0)))
+
+## One ring of dust, all at once.
+func _blow(strength: float) -> void:
+	if not _dusty() or ground > 25.0:
+		return
+	_air_for_dust()
+	_kick.position = world.surface_point(position, 0.3)
+	_kick.basis = Basis(Quaternion(Vector3.UP, world.up_at(position)))
+	_kick.amount_ratio = strength * (0.45 if _on_pad() else 1.0)
+	_tint(_kick)
+	_kick.restart()
+
+## The springs in the legs: they give when the ship comes down on them and stretch when the engines take its weight.
+func _spring(dt: float) -> void:
+	var g := clampf(world.ref.gravity / 9.8, 0.15, 1.2)
+	var k := 95.0 * lerpf(0.4, 1.0, g)
+	var goal := SLACK
+	if phase == Phase.LANDED:
+		goal = 0.0
+	elif phase == Phase.TAKEOFF:
+		goal = SLACK * smoothstep(0.35, Liftoff.SPOOL, leaving.time)
+	for i in 2:
+		_squat_v += ((goal - squat) * k - _squat_v * 8.5) * dt * 0.5
+		squat = clampf(squat + _squat_v * dt * 0.5, -0.55, 0.4)
 
 func set_accent(c: Color) -> void:
 	accent = c

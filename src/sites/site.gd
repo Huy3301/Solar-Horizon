@@ -94,13 +94,13 @@ func build(w: World, state: GameState) -> void:
 		relay = Relay.new()
 		relay.name = "Relay"
 		add_child(relay)
-		relay.setup(w.ref.id, int(data["nodes"]), w.ref.gravity, dust)
+		relay.setup(w.ref.id, int(data["nodes"]), w.ref.gravity, dust, data.has("echo"))
 		relay.position = on_ground(r[0], r[1])
 		relay.basis = Basis(Vector3.UP, atan2(r[0], r[1]) )
-		solids.drum(Transform3D(Basis.IDENTITY, relay.position - Vector3.UP), 1.5, 9.0)
+		solids.drum(Transform3D(Basis.IDENTITY, relay.position - Vector3.UP), 1.5 * relay.size(), 1.0 + 8.0 * relay.size())
 		tags["relay"] = relay.position
-		_thing("relay", "relay", relay.position + Vector3(0, 2, 0), 4.0, relay.stone)
-		if w.ref.id in state.shards:
+		_thing("waystone" if relay.waystone else "relay", "relay", relay.position + Vector3(0, 2, 0), 4.0, relay.stone)
+		if w.ref.id in state.shards or w.ref.id in state.echoes:
 			relay.mark_done()
 	if data.has("lava"):
 		_make_lava(data["lava"])

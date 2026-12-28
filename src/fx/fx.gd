@@ -31,8 +31,8 @@ static func puffs(count: int, life: float, size: float) -> GPUParticles3D:
 	m.angle_max = 180.0
 	m.angular_velocity_min = -20.0
 	m.angular_velocity_max = 20.0
-	m.scale_curve = _curve([[0.0, 0.25], [0.4, 0.8], [1.0, 1.35]])
-	m.alpha_curve = _curve([[0.0, 0.0], [0.12, 1.0], [0.5, 0.55], [1.0, 0.0]])
+	m.scale_curve = curve([[0.0, 0.25], [0.4, 0.8], [1.0, 1.35]])
+	m.alpha_curve = curve([[0.0, 0.0], [0.12, 1.0], [0.5, 0.55], [1.0, 0.0]])
 	p.process_material = m
 	return p
 
@@ -51,11 +51,11 @@ static func sparks(count: int, life: float, size: float, color: Color) -> GPUPar
 	m.gravity = Vector3.ZERO
 	m.scale_min = 0.4
 	m.scale_max = 1.0
-	m.alpha_curve = _curve([[0.0, 1.0], [0.6, 0.8], [1.0, 0.0]])
+	m.alpha_curve = curve([[0.0, 1.0], [0.6, 0.8], [1.0, 0.0]])
 	p.process_material = m
 	return p
 
-static func _curve(pts: Array) -> CurveTexture:
+static func curve(pts: Array) -> CurveTexture:
 	var c := Curve.new()
 	c.max_value = 2.0
 	for q: Array in pts:

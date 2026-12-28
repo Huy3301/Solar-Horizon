@@ -17,7 +17,11 @@ const BOARD_RANGE := 10.5
 const MINE_RANGE := 9.0
 const NEAR := 4000.0                   ## from the pad: here the ship needs no drive to find it
 const FAR := 15000.0                   ## and from here on it is out of sight
-const ACCENTS: Array[Color] = [Color(1, 1, 1), Color(0.10, 0.50, 0.95), Color(0.80, 0.07, 0.09), Color(0.05, 0.62, 0.42), Color(0.95, 0.70, 0.05), Color(0.42, 0.22, 0.85), Color(0.09, 0.09, 0.10)]
+const PAD_NEAR := 420.0                ## whoever would come to rest so close to the pad wants to land on it
+const PAD_REACH := 2600.0              ## and it can be reached from here
+const FALL := 150.0                    ## metres below a station: nobody comes back from there alone
+const ACCENTS: Array[Color] = [Color(1, 1, 1), Color(0.10, 0.50, 0.95), Color(0.80, 0.07, 0.09), Color(0.05, 0.62, 0.42), Color(0.95, 0.70, 0.05), Color(0.42, 0.22, 0.85), Color(0.09, 0.09, 0.10), Color(0.10, 0.78, 0.86)]
+const REWARD := 7                      ## the last of these paints is for those who have read all waystones
 
 var state := GameState.new()
 var controls := Controls.new()
@@ -32,6 +36,7 @@ var warp: Warp
 var site: Site
 var run: SurveyRun
 var scatter: Scatter
+var footing := Footing.new()           ## where the ship can stand, and people
 var prints: Footprints
 
 var on_foot := true
@@ -66,6 +71,8 @@ func _ready() -> void:
 	ship.name = "Ship"
 	ship.world = world
 	add_child(ship)
+	footing.world = world
+	ship.footing = footing
 	hero = Astronaut.new()
 	hero.name = "Astronaut"
 	hero.world = world
@@ -87,6 +94,7 @@ func _ready() -> void:
 	scatter.name = "Scatter"
 	scatter.world = world
 	add_child(scatter)
+	footing.scatter = scatter
 	story = Story.new()
 	story.game = self
 	scanner = Scanner.new()
@@ -98,7 +106,20 @@ func _ready() -> void:
 	world.reference_changed.connect(_on_reference)
 	world.surface_ready.connect(func(_id: String) -> void: _ensure_site())
 	ship.landed.connect(_on_landed)
-	ship.took_off.connect(func() -> void: Sfx.play("takeoff"))
+	ship.touched_down.connect(func(v: float) -> void:
+		cam.shake(clampf(0.16 + v * 0.05, 0.16, 0.4))
+		Sfx.play("land_ship")
+		Settings.buzz(90, 0.8))
+	ship.took_off.connect(func() -> void: Sfx.play("spool"))
+	ship.ignited.connect(func() -> void:
+		Sfx.play("burn")
+		cam.shake(0.38)
+		Settings.buzz(160, 0.9))
+	ship.gear_moved.connect(func() -> void: Sfx.play("gear", -4.0))
+	ship.squeezed.connect(func() -> void:
+		Sfx.play("creak", 0.0, randf_range(0.8, 1.1))
+		cam.shake(0.2)
+		Settings.buzz(60, 0.5))
 	ship.arrived.connect(_on_arrived)
 	ship.drive_changed.connect(_on_drive)
 	ship.scraped.connect(func(d: float) -> void:
@@ -111,14 +132,14 @@ func _ready() -> void:
 		if v > 5.0:
 			cam.shake(clampf(v / 40.0, 0.05, 0.5))
 			Settings.buzz(25, 0.5))
-	hero.footstep.connect(func(k: float) -> void: Sfx.step(world.ref.id, k))
+	hero.footstep.connect(func(k: float) -> void: Sfx.step(world.ref.id, k, hero.on_metal()))
 	hero.printed.connect(_on_printed)
 	hero.hurt.connect(func(a: float) -> void:
 		if a > 0.03:
 			cam.shake(0.3 + a)
 			Sfx.play("hurt")
 			Settings.buzz(60, 0.8))
-	hero.fainted.connect(_on_fainted)
+	hero.fainted.connect(func() -> void: _on_fainted())
 	scanner.result.connect(_on_scan)
 	scanner.nothing.connect(func() -> void: pass)
 	story.step_started.connect(_on_step)
@@ -183,17 +204,40 @@ func load_game(s: GameState) -> void:
 	_ensure_site()
 	var ax := PackedFloat64Array(sh.get("axes", [1, 0, 0, 0, 1, 0, 0, 0, 1]))
 	var ba := World._relative(world.frame, ax)
-	if bool(sh.get("landed", true)) and world.field:
-		ship.lift = _pad_lift(world.from_body(p))
-		ship.park(world.from_body(p), -ba.z)
+	var stands := bool(sh.get("landed", true)) and world.field != null
+	if stands:
+		var at := _safe_stand(world.from_body(p), -ba.z)
+		if at:
+			ship.park(at)
+		else:                                  # nowhere to stand: it waits in the air, whoever was outside is on board
+			stands = false
+			var up := world.up_at(world.from_body(p))
+			ship.place_flying(world.surface_point(world.from_body(p)) + up * 220.0, Basis.looking_at(world.north_at(world.from_body(p)), up), 0.0, 0.0)
 	else:
 		ship.place_flying(world.from_body(p), ba, 0.0, 0.0)
-	if s.on_foot and s.foot.has("bp") and world.field:
-		hero.place(world.from_body(PackedFloat64Array(s.foot["bp"])), -ship.basis.z)
+	var out := s.on_foot and stands
+	if out:
+		var q := world.from_body(PackedFloat64Array(s.foot["bp"])) if s.foot.has("bp") else Vector3.INF
+		if q == Vector3.INF or not footing.can_stand(q):
+			q = ship.stand.door
+		hero.place(q, -ship.basis.z)
 		cam.aim = hero.face
-	_set_foot(s.on_foot and world.field != null)
+	_set_foot(out)
 	if s.step > Db.step_index("gate_key") and site and site.gate:
 		site.gate.set_open()
+
+## The place itself if the ship can stand there, or the nearest one where it can, or the landing pad. A save can be older
+## than the ground it was made on, and it can have been made in the middle of a landing.
+func _safe_stand(p: Vector3, heading: Vector3) -> Footing.Stand:
+	var s := footing.look(p, heading, true)
+	if not s.good():
+		s = footing.find(p, heading, 520.0, Vector3.INF, 0.0, true)
+	if s == null and site:
+		s = _pad_stand()
+	return s
+
+func _pad_stand() -> Footing.Stand:
+	return footing.look(site.point("pad"), _pad_heading())
 
 func _wire_state() -> void:
 	_apply_upgrades()
@@ -225,15 +269,11 @@ func _enter(id: String, lon: float, lat: float) -> void:
 	_ensure_site()
 
 func _park_on_pad() -> void:
-	ship.lift = site.pad_height
-	ship.park(site.point("pad"), _pad_heading())
+	ship.park(_pad_stand())
 
 func _pad_heading() -> Vector3:
 	var a := deg_to_rad(float(site.data["heading"]))
 	return site.transform.basis * Vector3(sin(a), 0, -cos(a))
-
-func _pad_lift(p: Vector3) -> float:
-	return site.pad_height if site and p.distance_to(site.point("pad")) < site.pad_radius else 0.0
 
 ## The pretty view behind the main menu.
 func menu_scene() -> void:
@@ -353,6 +393,8 @@ func _foot(dt: float) -> void:
 	hero.scanning = scanner.busy
 	_mine(dt)
 	hero.simulate(dt, controls, cam.aim)
+	if world.field and world.field.gas and not dead and world.altitude(hero.position) < world.ground_height(site.point("pad") if site else hero.position) - FALL:
+		_on_fainted("That was a long way down", "HORIZON caught you above the clouds")
 	if site and site.relay and site.relay.state != Relay.State.ASLEEP:
 		site.relay.tick(site.relay.global_transform.affine_inverse() * hero.chest(), dt)
 	for a: String in ["interact", "land"]:
@@ -529,8 +571,7 @@ func leave_ship() -> void:
 	if ship.phase != Ship.Phase.LANDED or world.field == null:
 		return
 	var up := world.up_at(ship.position)
-	var side := _way_out()
-	hero.place(ship.position + side * 5.4 - ship.basis.z * 4.6, side - ship.basis.z * 0.4)
+	var side := _step_out()
 	hero.oxygen = 1.0
 	hero.health = 1.0
 	_set_foot(true)
@@ -541,12 +582,15 @@ func leave_ship() -> void:
 	locked = 0.4
 	save_soon()
 
-## The side of the ship to step out on: the left, unless the ground there drops away.
-func _way_out() -> Vector3:
-	var gap := func(side: Vector3) -> float:
-		var p := ship.position + side * 5.4 - ship.basis.z * 4.6
-		return absf(world.altitude(p) - Ship.GEAR_HEIGHT - world.ground_height(p))
-	return ship.basis.x if gap.call(ship.basis.x) < gap.call(-ship.basis.x) - 1.5 else -ship.basis.x
+## Puts the astronaut beside the ship, on the side where there is room, and says which one that is.
+func _step_out() -> Vector3:
+	var s := ship.stand
+	var p := s.door
+	if p == Vector3.INF:                       # nothing around here is a good place, so the usual one has to do
+		p = s.ground - s.ahead.cross(s.up) * Footing.DOOR.x + s.ahead * Footing.DOOR.y
+	var side := ship.basis.x * signf((p - ship.position).dot(ship.basis.x))
+	hero.place(p, side - ship.basis.z * 0.4)
+	return side
 
 func _set_foot(f: bool) -> void:
 	on_foot = f
@@ -560,32 +604,64 @@ func land_or_launch() -> void:
 	match ship.phase:
 		Ship.Phase.LANDED:
 			ship.take_off()
-			Settings.buzz(120, 0.7)
-			cam.shake(0.25)
+			Settings.buzz(120, 0.5)
+			cam.shake(0.16)
 		Ship.Phase.FLY:
 			land()
 		Ship.Phase.LANDING:
 			ship.call_off()
 
+## Comes down on the pad if that is where this flight leads, or else on the nearest good ground ahead.
 func land() -> void:
 	if world.field == null:
 		toast.emit("info", "Nothing solid to land on", "")
 		return
-	if ship.ground > 6000.0:
-		toast.emit("info", "Too high to land", "Get below 6 km first")
+	if ship.ground > PAD_REACH:
+		toast.emit("info", "Too high to land", "Get below %s first" % Db.distance_text(PAD_REACH))
 		return
-	var spot := Vector3.INF
-	var heading := Vector3.ZERO
-	ship.lift = 0.0
-	if site and ship.position.distance_to(site.point("pad")) < 2600.0:
-		spot = site.point("pad")
-		heading = _pad_heading()
-		ship.lift = site.pad_height
-	if ship.begin_landing(spot, heading):
-		Sfx.play("gear")
+	if site and _pad_calls():
+		var s := _pad_stand()
+		if s.good():
+			ship.begin_landing(s)
+			return
+	var up := world.up_at(ship.position)
+	var way := ship.vel - up * ship.vel.dot(up)
+	var f := ship.forward()
+	f = f - up * f.dot(up)
+	if way.length() > 12.0:
+		f = way
+	f = f.normalized() if f.length() > 0.01 else world.north_at(ship.position)
+	var p := world.surface_point(ship.position + f * Touchdown.reach(way.length()))
+	var to := footing.find(p, f)
+	if to == null:
+		to = footing.find(ship.position, f, 900.0)
+	if to:
+		ship.begin_landing(to)
+	elif world.field.gas:
+		toast.emit("info", "Nothing but clouds below", "%s is %s from here" % [site.data["name"], Db.distance_text(ship.position.distance_to(site.point("pad")))] if site else "")
+	elif world.field.sea and world.ground_height(p) < Footing.SHORE:
+		toast.emit("info", "No solid ground below", "Try nearer to the coast")
+	else:
+		toast.emit("info", "Too steep to land here", "Try flatter ground")
+
+## The pad it is if the ship would come to rest near it anyway, if it flies towards it, if the story waits there,
+## or if there is nothing else to land on.
+func _pad_calls() -> bool:
+	var pad := site.point("pad")
+	var d := ship.position.distance_to(pad)
+	if d > PAD_REACH:
+		return false
+	if world.field.gas or story.kind() == "land":
+		return true
+	var up := world.up_at(ship.position)
+	var way := ship.forward()
+	way = (way - up * way.dot(up)).normalized()
+	var to := pad - ship.position
+	to -= up * to.dot(up)
+	return to.distance_to(way * Touchdown.reach(ship.speed)) < PAD_NEAR or (to.length() > 1.0 and way.angle_to(to) < 0.6)
 
 func can_land() -> bool:
-	return not on_foot and ship.phase == Ship.Phase.FLY and world.field != null and ship.ground < 2600.0
+	return not on_foot and ship.phase == Ship.Phase.FLY and world.field != null and ship.ground < PAD_REACH and ship.speed < 1500.0
 
 func set_course(id: String) -> bool:
 	if not state.can_reach(id):
@@ -650,26 +726,29 @@ func call_ship() -> void:
 		return
 	var up := world.up_at(hero.position)
 	var f := cam.aim - up * cam.aim.dot(up)
-	f = f.normalized()
-	var best := Vector3.INF
-	var score := INF
-	for i in 40:
-		var a := i * 2.4
-		var p := hero.position + (f * 20.0) + (f * cos(a) + f.cross(up) * sin(a)) * (1.5 * i)
-		if hero.position.distance_to(p) < 13.0 or (world.field.sea and world.ground_height(p) < 0.6):
-			continue
-		var slope := 1.0 - world.surface_normal(p, 4.0).dot(up)
-		var s := slope + i * 0.0006
-		if slope < Ship.STEEP and s < score:
-			score = s
-			best = p
-	if best == Vector3.INF:
+	f = f.normalized() if f.length() > 0.01 else hero.face
+	var h := (f.cross(up) + f * 0.3).normalized()              # it crosses the view, so one sees it come
+	var to := footing.find(hero.position + f * 20.0, h, 150.0, hero.position, 13.0, true)
+	if to == null:
 		toast.emit("info", "No room to land here", "Try more open ground")
 		return
-	var h := (f.cross(up) + f * 0.3).normalized()
-	ship.place_flying(best + up * 95.0 - h * 160.0, Basis.looking_at(h, up), 40.0, 0.0)
-	ship.lift = _pad_lift(best)
-	ship.begin_landing(best, h)
+	# from the side where the hills are lowest
+	var best := -h
+	var least := INF
+	for i in 8:
+		var way := h.rotated(up, i * TAU / 8.0)
+		var top := 0.0
+		for k: float in [120.0, 260.0, 420.0]:
+			top = maxf(top, world.surface_height(to.ground + way * k) - world.surface_height(to.ground))
+		var score := top + 14.0 * absf(way.angle_to(-h))
+		if score < least:
+			least = score
+			best = way
+	var from := to.ground + best * 420.0
+	var high := maxf(world.surface_height(from), world.surface_height(to.ground)) + 130.0
+	from += world.up_at(from) * (high - world.altitude(from))
+	ship.place_flying(from, Basis.looking_at(-best, up), 125.0, 0.0)
+	ship.begin_landing(to)
 	Sfx.play("takeoff")
 
 # ---------------------------------------------------------------- events
@@ -703,6 +782,7 @@ func _drop_site() -> void:
 	if site:
 		site.queue_free()
 		site = null
+	footing.site = null
 
 func _drop_run() -> void:
 	if run:
@@ -715,6 +795,7 @@ func _ensure_site() -> void:
 	site = Site.new()
 	add_child(site)
 	site.build(world, state)
+	footing.site = site
 	scatter.set_body(world.ref.id, site)
 	if site.relay:
 		site.relay.node_caught.connect(func(left: int) -> void:
@@ -726,7 +807,7 @@ func _ensure_site() -> void:
 		site.relay.solved.connect(func() -> void:
 			Sfx.play("relay_solved")
 			cam.shake(0.35))
-		site.relay.taken.connect(_on_shard)
+		site.relay.taken.connect(_on_echo if site.relay.waystone else _on_shard)
 	if site.gate and state.step > Db.step_index("gate_key"):
 		site.gate.set_open()
 	_make_run()
@@ -740,19 +821,24 @@ func _make_run() -> void:
 		if s["body"] != site.body_id:
 			return
 		var a := float(site.data["heading"])
-		var p := Vector2(site.pad.x, site.pad.z) + Vector2(sin(deg_to_rad(a)), -cos(deg_to_rad(a))) * 190.0
+		var p := Vector2(site.pad.x, site.pad.z) + Vector2(sin(deg_to_rad(a)), -cos(deg_to_rad(a))) * 340.0
 		run = SurveyRun.new()
 		site.add_child(run)
-		run.setup(site, p, a, int(s["count"]), 42.0, 230.0, 9.0, false)
+		run.setup(site, p, a, int(s["count"]), 56.0, 240.0, 9.0, false)
 	else:
-		var seen: bool = site.body_id in state.shards if site.relay else state.step > Db.step_index("to_moon" if site.body_id == "earth" else "gate_fly")
-		if not site.data.has("run") or not (seen or state.finished):
+		if not site.data.has("run") or not (_run_open() or state.finished):
 			return
 		var d: Dictionary = site.data["run"]
 		run = SurveyRun.new()
 		site.add_child(run)
 		run.setup(site, Vector2(d["start"][0], d["start"][1]), d["dir"], d["n"], d["alt"], d["gap"], d["turn"], true)
 	_wire_run()
+
+## Where there is a stone, it comes first. Elsewhere the story decides, and over the giants there is nothing to wait for.
+func _run_open() -> bool:
+	if site.relay:
+		return site.body_id in state.shards or site.body_id in state.echoes
+	return state.step > Db.step_index({"earth": "to_moon", "pluto": "gate_fly"}[site.body_id]) if site.body_id in ["earth", "pluto"] else true
 
 func _wire_run() -> void:
 	run.passed.connect(func(i: int, _n: int) -> void:
@@ -787,14 +873,28 @@ func _on_shard() -> void:
 	state.learn("relay")
 	Sfx.play("shard")
 	Settings.buzz(200, 1.0)
-	toast.emit("shard", "Horizon shard", "%d of 5" % state.shards.size())
+	toast.emit("shard", "Horizon shard", "%d of %d" % [state.shards.size(), Db.shards()])
+	_make_run()
+	save_soon()
+
+## A waystone has told what it knows.
+func _on_echo() -> void:
+	var id := world.ref.id
+	if id not in state.echoes:
+		state.echoes.append(id)
+	state.learn("waystone")
+	Sfx.play("shard")
+	Settings.buzz(200, 1.0)
+	toast.emit("shard", "Waystone", "%d of %d" % [state.echoes.size(), Db.waystones().size()])
+	story.queue([["HORIZON", site.data["echo"]]])
+	if state.echoes.size() == Db.waystones().size():
+		toast.emit("upgrade", "New paint", "It is waiting in the workshop")
 	_make_run()
 	save_soon()
 
 func _on_landed() -> void:
-	cam.shake(0.22)
-	Sfx.play("land_ship")
-	Settings.buzz(70, 0.7)
+	if world.ref.id not in state.landed:
+		state.landed.append(world.ref.id)
 	if site and near_site(500.0):
 		var place: String = site.data["codex"]
 		if state.learn(place):
@@ -848,7 +948,7 @@ func _on_step_done(_s: Dictionary) -> void:
 	Sfx.play("objective")
 	objective_changed.emit()
 
-func _on_fainted() -> void:
+func _on_fainted(title := "Emergency recall", text := "HORIZON carried you back to the ship") -> void:
 	if dead:
 		return
 	dead = true
@@ -857,15 +957,18 @@ func _on_fainted() -> void:
 	_fade_then(0.9, func() -> void:
 		hero.health = 1.0
 		hero.oxygen = 1.0
-		var side := _way_out()
-		hero.place(ship.position + side * 5.4 - ship.basis.z * 4.6, side)
+		if ship.phase != Ship.Phase.LANDED:            # it was on its way here
+			var s := _safe_stand(ship.landing.spot.ground if ship.landing else ship.position, ship.forward())
+			if s:
+				ship.park(s)
+		_step_out()
 		cam.aim = hero.face
 		cam.switch(CameraRig.Mode.FOOT, 0.0)
 		cut()
 		if site and site.relay and site.relay.state == Relay.State.RUNNING:
 			site.relay.time_left = 0.0
 		dead = false
-		toast.emit("info", "Emergency recall", "HORIZON carried you back to the ship"))
+		toast.emit("info", title, text))
 
 func _lose_ship() -> void:
 	dead = true
@@ -946,17 +1049,22 @@ func save_now() -> void:
 	if not playing or dead:
 		return
 	state.body = world.ref.id
+	# in the middle of a landing or a take-off, the place on the ground counts, and only if the ship can stand there
+	var at := ship.rest()
+	if at and not at.good() and ship.phase != Ship.Phase.LANDED:
+		at = null
+	var axes := at.basis() if at else ship.basis
 	var ax := PackedFloat64Array()
-	for c: Vector3 in [ship.basis.x, ship.basis.y, ship.basis.z]:
+	for c: Vector3 in [axes.x, axes.y, axes.z]:
 		ax.append_array(D3.xform(world.frame, D3.from3(c)))
-	var landed := ship.phase == Ship.Phase.LANDED or ship.phase == Ship.Phase.LANDING
-	state.ship = {"bp": Array(world.to_body(ship.position)), "axes": Array(ax), "landed": landed}
+	state.ship = {"bp": Array(world.to_body(at.ground if at else ship.position)), "axes": Array(ax), "landed": at != null}
 	state.foot = {"bp": Array(world.to_body(hero.position))}
 	state.on_foot = on_foot
 	state.sol_time = world.sol.time
 	state.spins = {}
-	for id: String in ["earth", "mars"]:
-		state.spins[id] = world.sol.get_body(id).spin0
+	for id: String in world.sol.order:
+		if world.sol.get_body(id).spin_rate != 0.0:
+			state.spins[id] = world.sol.get_body(id).spin0
 	state.write()
 
 # ---------------------------------------------------------------- for the interface
@@ -986,6 +1094,9 @@ func markers() -> Array[Mark]:
 			out.append(_mark(run.current(), "ring", "", Color(1.0, 0.55, 0.16), me))
 		else:                              # orange is only for the way on; this is for those who like
 			out.append(_mark(run.current(), "offer", "SURVEY RUN", Color(0.45, 0.85, 1.0), me))
+	if site and site.relay and site.relay.waystone and site.relay.state == Relay.State.ASLEEP and me.distance_to(site.point("relay")) < 1200.0 and ship.phase != Ship.Phase.DRIVE:
+		out.append(_mark(site.point("relay") + world.up_at(site.point("relay")) * 6.0, "offer", "WAYSTONE", Color(0.45, 0.85, 1.0), me))
+		out[-1].key = "waystone"
 	if site and site.relay and site.relay.state == Relay.State.RUNNING:
 		for n in site.relay.nodes:
 			out.append(_mark(n.global_position, "node", "", Color(0.4, 0.9, 1.0), me))

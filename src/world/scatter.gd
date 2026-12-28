@@ -4,7 +4,8 @@ extends Node3D
 ##
 ## The surface is divided into cells on a cube-sphere grid. Whatever grows or lies in a cell is a
 ## pure function of its address, so nothing has to be stored and the same boulder is there when
-## you come back. Cells are filled on worker threads and drawn as multimeshes.
+## you come back. Cells are filled on worker threads, several at a time and the big things first,
+## and drawn as multimeshes. The ship asks here what lies where it wants to land.
 
 class Layer:
 	var meshes: Array = []             ## [Mesh, low-detail Mesh]
@@ -24,8 +25,11 @@ class Cell:
 	var layer := 0
 	var near := true
 	var mesh: Array
+	var count := 0                     ## how many places were tried when it was filled
 
 const MAX_JOBS := 3
+const BATCH := 5                       ## cells one worker fills before it is asked for more
+const UPLOADS := 12                    ## new cells that appear in one frame, at most
 const PLACES := 200                    ## how many places around the camera are looked at in one frame
 
 var world: World
@@ -37,6 +41,10 @@ var body := ""
 var _layers: Array[Layer] = []
 var _cells: Dictionary = {}            # key -> Cell
 var _jobs: Dictionary = {}             # key -> task id
+var _tasks: Dictionary = {}            # task id -> cells it still has to hand in
+var _hard: Dictionary = {}             # those of the cells with something solid in them
+var _known: Dictionary = {}            # key -> [bp, axes, solids] of cells only the ship has asked about
+var _asked: Dictionary = {}            # keys on their way there
 var _done: Array = []
 var _lock := Mutex.new()
 var _gen := 0
@@ -54,9 +62,11 @@ func _exit_tree() -> void:
 	_finish_jobs()
 
 func _finish_jobs() -> void:
-	for k: Vector4i in _jobs:
-		WorkerThreadPool.wait_for_task_completion(_jobs[k])
+	for t: int in _tasks:
+		WorkerThreadPool.wait_for_task_completion(t)
+	_tasks.clear()
 	_jobs.clear()
+	_asked.clear()
 	_done.clear()
 
 func clear() -> void:
@@ -65,6 +75,8 @@ func clear() -> void:
 	for k: Vector4i in _cells:
 		(_cells[k] as Cell).node.queue_free()
 	_cells.clear()
+	_hard.clear()
+	_known.clear()
 	_layers.clear()
 	_todo.clear()
 	_li = 0
@@ -137,6 +149,15 @@ func set_body(id: String, site: Site) -> void:
 			add.call(site.lava, site.lava_radius + 2.0)
 		if site.gate:
 			add.call(site.gate.position, 40.0)
+
+## The graphics level has changed: every cell is filled again, one after the other, the nearest first.
+func retune() -> void:
+	var a := float(Quality.opt("scatter"))
+	if body == "" or a == amount:
+		return
+	amount = a
+	for y in _layers:
+		y.count = maxi(roundi(float(y.d["n"]) * amount), 1)
 
 func _plant_material(bark: bool, reach: float, tree: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -251,6 +272,7 @@ func _tend(cam: Vector3) -> void:
 		if not y.want.has(key):
 			c.node.queue_free()
 			_cells.erase(key)
+			_hard.erase(key)
 			continue
 		if c.node.multimesh == null:
 			continue
@@ -269,23 +291,88 @@ func _tend(cam: Vector3) -> void:
 	for y in _layers:
 		if pace > y.reach:                         # gone again within a second; the big ones need the time
 			continue
+		var first := (0.35 if float(y.d.get("solid", 0.0)) > 0.0 else 1.0) / (y.reach * y.reach)       # one can run into those
 		for key: Vector4i in y.want:
-			if not _cells.has(key) and not _jobs.has(key):
-				_todo.append([y.want[key] / (y.reach * y.reach), key])
+			if _missing(key):
+				_todo.append([y.want[key] * first + (2.0 if _cells.has(key) else 0.0), key])
 	_todo.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 
+## Not there yet, or filled for another graphics level.
+func _missing(key: Vector4i) -> bool:
+	return not _jobs.has(key) and (not _cells.has(key) or (_cells[key] as Cell).count != _layers[key.x / 8].count)
+
 func _fill_next(jobs: int) -> void:
-	while _jobs.size() < jobs and not _todo.is_empty():
-		var key: Vector4i = _todo.pop_back()[1]
-		if not _cells.has(key) and not _jobs.has(key):
-			_start(key)
+	while _tasks.size() < jobs and not _todo.is_empty():
+		var keys: Array[Vector4i] = []
+		while keys.size() < BATCH and not _todo.is_empty():
+			var key: Vector4i = _todo.pop_back()[1]
+			if _missing(key):
+				keys.append(key)
+		if not keys.is_empty():
+			_start(keys)
+
+# ---------------------------------------------------------------- for the ship
+
+## Whether everything solid within r of p is known. If not, it is looked into, and the answer is there a moment later,
+## or, with at_once, now.
+func survey(p: Vector3, r: float, at_once := false) -> bool:
+	if body == "" or world.field == null or body != world.ref.id:
+		return true
+	var keys: Array[Vector4i] = []
+	var known := true
+	for li in _layers.size():
+		var y := _layers[li]
+		if float(y.d.get("solid", 0.0)) <= 0.0:
+			continue
+		var n := ceili(r / (y.cell * 0.7))
+		var seen := {}
+		var fr := D3.tangent_frame(world.dir_at(p))
+		var mid := D3.mul(world.dir_at(p), world.ref.radius)
+		for i in range(-n, n + 1):
+			for j in range(-n, n + 1):
+				var q := D3.normalized(D3.add(mid, D3.xform(fr, PackedFloat64Array([r * i / n, 0.0, r * j / n]))))
+				var a := _address(q, world.ref.radius)
+				var key := Vector4i(li * 8 + int(a[0]), floori(a[1] / y.cell), floori(a[2] / y.cell), 0)
+				if seen.has(key) or _cells.has(key) or _known.has(key):
+					continue
+				seen[key] = true
+				known = false
+				if not _asked.has(key):
+					_asked[key] = true
+					if not _jobs.has(key):
+						keys.append(key)
+	if not keys.is_empty():
+		_start(keys)
+	if at_once and not known:
+		for t: int in _tasks:
+			WorkerThreadPool.wait_for_task_completion(t)
+		_tasks.clear()
+		_collect(1 << 30)
+		return true
+	return known
+
+## What is solid within r of p, as [Transform3D, Colliders].
+func around(p: Vector3, r: float) -> Array:
+	var out: Array = []
+	for key: Vector4i in _hard:
+		var c: Cell = _cells[key]
+		if c.node.position.distance_to(p) < _layers[c.layer].cell + r:
+			out.append([c.node.transform, c.solids])
+	for key: Vector4i in _known:
+		var k: Array = _known[key]
+		if k[2] == null or _cells.has(key):
+			continue
+		var at := world.from_body(k[0])
+		if at.distance_to(p) < _layers[key.x / 8].cell + r:
+			out.append([Transform3D(World._relative(world.frame, k[1]), at), k[2]])
+	return out
 
 ## Middle of the closest trunk, or INF.
 func nearest_tree(p: Vector3, limit: float) -> Vector3:
 	var best := Vector3.INF
-	for key: Vector4i in _cells:
+	for key: Vector4i in _hard:
 		var c: Cell = _cells[key]
-		if c.solids == null or not _layers[c.layer].d.get("tree", false):
+		if not _layers[c.layer].d.get("tree", false):
 			continue
 		for s in c.solids.shapes:
 			var at := c.node.transform * s.xf.origin
@@ -294,18 +381,23 @@ func nearest_tree(p: Vector3, limit: float) -> Vector3:
 				best = at
 	return best
 
-func _start(key: Vector4i) -> void:
+func _start(keys: Array[Vector4i]) -> void:
 	var f := world.field
 	var r := world.ref.radius
-	var li := key.x / 8
-	var y := _layers[li]
 	var g := _gen
 	var avoid := _avoid
-	_jobs[key] = WorkerThreadPool.add_task(func() -> void:
-		var res := _fill(key, f, r, y, avoid)
-		_lock.lock()
-		_done.append([g, key, li, res])
-		_lock.unlock(), false, "scatter")
+	var what: Array = []
+	for key in keys:
+		what.append([key, key.x / 8, _layers[key.x / 8], _layers[key.x / 8].count])
+	var id := WorkerThreadPool.add_task(func() -> void:
+		for w: Array in what:
+			var res := _fill(w[0], f, r, w[2], avoid, w[3])
+			_lock.lock()
+			_done.append([g, w[0], w[1], res, w[3]])
+			_lock.unlock(), false, "scatter")
+	_tasks[id] = keys.size()
+	for key in keys:
+		_jobs[key] = id
 
 ## Fills everything around the camera before the first frame is shown.
 func fill_now(cam: Vector3) -> void:
@@ -319,30 +411,51 @@ func fill_now(cam: Vector3) -> void:
 	_tend(cam)
 	while not _todo.is_empty() or not _jobs.is_empty():
 		_fill_next(16)
-		for k: Vector4i in _jobs.keys():
-			WorkerThreadPool.wait_for_task_completion(_jobs[k])
-			_jobs[k] = -1
-		_collect()
+		for t: int in _tasks:
+			WorkerThreadPool.wait_for_task_completion(t)
+		_tasks.clear()
+		_collect(1 << 30)
 	_tend(cam)
 
-func _collect() -> void:
+func _collect(most := UPLOADS) -> void:
 	if _done.is_empty():
 		return
 	_lock.lock()
 	var got := _done
-	_done = []
+	if got.size() > most:
+		_done = got.slice(most)
+		got = got.slice(0, most)
+	else:
+		_done = []
 	_lock.unlock()
 	for q: Array in got:
 		var key: Vector4i = q[1]
 		if _jobs.has(key):
-			if _jobs[key] >= 0:
-				WorkerThreadPool.wait_for_task_completion(_jobs[key])
+			var t: int = _jobs[key]
 			_jobs.erase(key)
-		if q[0] != _gen or _cells.has(key):
+			if _tasks.has(t):
+				_tasks[t] -= 1
+				if _tasks[t] <= 0:
+					WorkerThreadPool.wait_for_task_completion(t)
+					_tasks.erase(t)
+		if q[0] != _gen:
 			continue
 		var res: Dictionary = q[3]
+		if _asked.erase(key):
+			if _known.size() > 60:
+				_known.clear()
+			_known[key] = [res["bp"], res["axes"], res["solids"]]
+			if not _layers[q[2]].want.has(key):
+				continue
+		if _cells.has(key):
+			var old: Cell = _cells[key]
+			if old.count == q[4]:
+				continue
+			old.node.queue_free()
+			_hard.erase(key)
 		var c := Cell.new()
 		c.layer = q[2]
+		c.count = q[4]
 		c.node = MultiMeshInstance3D.new()
 		c.bp = res["bp"]
 		c.axes = res["axes"]
@@ -361,6 +474,8 @@ func _collect() -> void:
 			c.node.custom_aabb = res["aabb"]
 			c.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if y.d.get("shadow", false) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			c.solids = res["solids"]
+			if c.solids:
+				_hard[key] = true
 		add_child(c.node)
 		_pose(c)
 		_cells[key] = c
@@ -379,7 +494,7 @@ static func _patch(u: float, v: float) -> float:
 	fy = fy * fy * (3.0 - 2.0 * fy)
 	return lerpf(lerpf(_hash2(x, y), _hash2(x + 1, y), fx), lerpf(_hash2(x, y + 1), _hash2(x + 1, y + 1), fx), fy)
 
-static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Array[PackedFloat64Array]) -> Dictionary:
+static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Array[PackedFloat64Array], count: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(key) * 7919 + 17
 	var face := key.x % 8
@@ -409,7 +524,7 @@ static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Arra
 	var hi := -lo
 	var col: Colliders = null
 	var sea_cut := 0.35 if f.sea else -1e9
-	for i in y.count:
+	for i in count:
 		var u := cu + (rng.randf() - 0.5) * c
 		var v := cv + (rng.randf() - 0.5) * c
 		var rs := rng.randf()

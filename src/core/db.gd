@@ -23,6 +23,19 @@ static func codex(id: String) -> Dictionary:
 static func site(body: String) -> Dictionary:
 	return table("sites").get(body, {})
 
+## Worlds with a place to land, and among them those with a survey run or with a waystone.
+static func landings() -> Array:
+	return table("sites").keys()
+
+static func runs() -> Array:
+	return landings().filter(func(b: String) -> bool: return site(b).has("run"))
+
+static func waystones() -> Array:
+	return landings().filter(func(b: String) -> bool: return site(b).has("echo"))
+
+static func shards() -> int:
+	return steps().filter(func(s: Dictionary) -> bool: return s["kind"] == "relay").size()
+
 static func steps() -> Array:
 	return table("story")["steps"]
 

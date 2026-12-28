@@ -225,6 +225,15 @@ func ground_height(p: Vector3) -> float:
 	var d := dir_at(p)
 	return field.height(d[0], d[1], d[2])
 
+## Is there anything under p that carries? Over the giants only a deck does, and only from above.
+func firm(p: Vector3) -> bool:
+	if field == null:
+		return false
+	if not field.gas:
+		return true
+	var d := dir_at(p)
+	return field.firm(d[0], d[1], d[2]) and altitude(p) > field.height(d[0], d[1], d[2]) - 3.0
+
 ## Like ground_height, but the sea surface counts.
 func surface_height(p: Vector3) -> float:
 	var h := ground_height(p)
@@ -495,7 +504,7 @@ func _load_async(b: SolarSystem.Body) -> void:
 
 ## The pictures the ground of a world is painted with: some 25 MB. _bind_field() finds them in memory.
 static func paints(id: String) -> PackedStringArray:
-	var all: Array = ["ground.jpg", "albedo.webp", "albedo.jpg", "normal.jpg", "clouds.jpg", "night.jpg"].map(func(f: String) -> String: return "planets/%s/%s" % [id, f])
+	var all: Array = ["ground.jpg", "albedo.webp", "albedo.jpg", "normal.jpg", "clouds.jpg", "night.jpg", "ring.png"].map(func(f: String) -> String: return "planets/%s/%s" % [id, f])
 	var s: Dictionary = Db.table("terrain")[id]
 	for t: String in s["tiles"]:
 		all.append("tiles/%s.png" % t)
@@ -803,7 +812,7 @@ func ground_color() -> Vector3:
 
 func dust_color() -> Vector3:
 	var c := ground_color()
-	return Vector3(pow(c.x, 0.7), pow(c.y, 0.7), pow(c.z, 0.7)) * 0.9
+	return c * 0.8 + Vector3.ONE * 0.01
 
 ## What hills and mountains leave of the sunlight at a place: 0..1.
 func hill_light(p: Vector3) -> float:

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled, shadows_disabled;
 // The hot plate at the bottom of an engine: rings of burners at idle, one white glare at full power.
 global uniform float sh_time;
+global uniform vec4 sh_mist;
 uniform float power = 0.0;
 uniform vec3 tint : source_color = vec3(0.35, 0.62, 1.0);
 void fragment() {
@@ -15,4 +16,5 @@ void fragment() {
 	vec3 c = mix(vec3(1.0, 0.95, 0.88), tint, smoothstep(0.05, 0.80, r));
 	float glare = 0.30 + 2.1 * exp(-r * r * 3.2);
 	ALBEDO = vec3(0.012) + c * (0.05 + 0.95 * p) * plate * glare * (1.0 + 0.04 * sin(sh_time * 80.0));
+	ALBEDO = mix(sh_mist.rgb, ALBEDO, exp(-length(VERTEX) * sh_mist.w));
 }

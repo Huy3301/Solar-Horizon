@@ -708,7 +708,8 @@ def gas(body, src, n, grade, relief, wind, seed, hn=512, width=4096):
     busy = np.sqrt(blur_wrap((L - blur_wrap(L, 5)) ** 2, 7))
     lo, hi = np.quantile(busy, 0.5), np.quantile(busy, 0.97)
     rug = smooth(lo, hi, busy) * smooth(0.003, 0.012, hi) + wind * smooth(0.0, 0.55, fbm(z, 7, 4, seed + 2))
-    h, m = height_arrays(dem.astype(np.float32), np.clip(rug, 0, 1).astype(np.float32), lon0, -180, hn)
+    rug = 0.22 + 0.78 * np.clip(rug, 0, 1)                  # some storms stand everywhere, or the calm tile would show that it repeats
+    h, m = height_arrays(dem.astype(np.float32), rug.astype(np.float32), lon0, -180, hn)
     save_height(body, h, m)
     nrm = normals(dem.astype(np.float32), R, 256, lon0, -180)
     save_cube(body, 'normal', nrm * .5 + .5, 'jpg', 93)

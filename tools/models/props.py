@@ -573,7 +573,205 @@ def tree(seed=1, h=9.0):
     return [join(ps, 'Tree%d' % seed)]
 
 
+def flat_ring(r0, r1, z, col, n=72, a0=0, a1=TAU, em=0.0, rough=0.75):
+    v, f = [], []
+    for i in range(n + 1):
+        a = a0 + (a1 - a0) * i / n
+        v += [(math.cos(a) * r0, math.sin(a) * r0, z), (math.cos(a) * r1, math.sin(a) * r1, z)]
+    for i in range(n):
+        f.append((2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2))
+    return V(new_obj('ring', v, f, False), col, rough, 0.0, em)
+
+
+def station():
+    """A deck 88 m across that floats over the clouds of a giant: a ring of warm hydrogen carries it, fans keep it in place.
+    Middle of the deck at the origin. The landing pad is a model of its own and stands south of it."""
+    ps = []
+    R = 44.0
+    def at(a, r, z=0.0):
+        return (math.cos(a) * r, math.sin(a) * r, z)
+    # ---- deck: plates between ribs, a kerb, and a rail to lean on
+    ps.append(V(up(lathe('deck', [(0, 0), (9, 0), (18, 0), (27, 0), (35, 0), (40.5, 0), (R, 0)], 96, 'Z')), CONCRETE, 0.86,
+                fn=lambda c, n: [k * (0.93 + 0.10 * ((int((math.atan2(c.y, c.x) + math.pi) / TAU * 48) * 7 + int(c.length / 9) * 5) % 5) / 4) for k in (0.56, 0.565, 0.57)]))
+    for r in (18.0, 27.0, 35.0):
+        ps.append(flat_ring(r - 0.05, r + 0.05, 0.012, DARK, 96))
+    for i in range(24):
+        a = TAU * i / 24
+        d = Vector((math.cos(a), math.sin(a), 0)); t = Vector((-math.sin(a), math.cos(a), 0)) * 0.05
+        ps.append(V(new_obj('seam', [d * 18 - t + Vector((0, 0, .012)), d * 40.5 - t + Vector((0, 0, .012)), d * 40.5 + t + Vector((0, 0, .012)), d * 18 + t + Vector((0, 0, .012))], [(0, 1, 2, 3)], False), DARK, 0.7))
+    ps.append(flat_ring(40.6, 41.4, 0.016, ORANGE, 96))
+    ps.append(V(lathe('kerb', [(43.3, 0.0), (43.3, 0.32), (44.1, 0.32), (44.35, 0.1), (44.35, -1.3), (43.2, -1.9), (40.0, -2.0), (0, -2.0)], 96, 'Z', sharp=25), LIGHT, 0.55, 0.1))
+    ps.append(V(lathe('stripe', [(44.36, -0.95), (44.40, -0.90), (44.40, -0.45), (44.36, -0.40)], 96, 'Z', sharp=25), ORANGE, 0.5))
+    n = 96
+    for i in range(n):
+        a = TAU * i / n
+        if i % 2 == 0:
+            ps.append(V(cyl('post', 0.05, 1.05, at(a, 43.7, 0.80), 'Z', 6, 0), STEEL, 0.35, 0.8))
+    for z, r in ((0.75, 0.032), (1.32, 0.055)):
+        ps.append(V(tube('rail', [at(TAU * i / n, 43.7, z) for i in range(n + 1)], r, 6, caps=False), STEEL, 0.35, 0.8))
+    for i in range(24):
+        ps.append(V(sphere('lamp', 0.11, at(TAU * (i + .5) / 24, 43.72, 0.42), 8, 5), COOL if i % 3 else ORANGE, 0.3, 0, 2.0))
+    # ---- the house: a round core with the control room on top, and two long cabins
+    cy = 29.0
+    ps.append(V(lathe('core', [(5.4, 0), (5.4, 0.5), (5.0, 0.9), (5.0, 7.6), (5.5, 8.2), (5.5, 8.7)], 40, 'Z', (0, cy, 0), sharp=25), WHITE, 0.55))
+    ps.append(V(lathe('cband', [(5.06, 5.9), (5.1, 5.95), (5.1, 6.55), (5.06, 6.6)], 40, 'Z', (0, cy, 0), sharp=25), ORANGE, 0.5))
+    ps.append(V(lathe('glass', [(5.35, 8.7), (6.0, 11.0)], 40, 'Z', (0, cy, 0), sharp=5), GLASS, 0.06, 0.5))
+    ps.append(V(lathe('inner', [(0, 8.75), (4.8, 8.75), (4.9, 9.2), (0, 9.2)], 24, 'Z', (0, cy, 0)), WARM, 0.5, 0, 0.5))
+    for i in range(20):
+        a = TAU * i / 20
+        ps.append(V(tube('mull', [(math.cos(a) * 5.38, cy + math.sin(a) * 5.38, 8.7), (math.cos(a) * 6.03, cy + math.sin(a) * 6.03, 11.0)], 0.07, 5), WHITE, 0.5))
+    ps.append(V(lathe('roof', [(6.05, 11.0), (6.4, 11.1), (6.4, 11.45), (5.2, 11.9), (1.6, 12.3), (0, 12.3)], 40, 'Z', (0, cy, 0), sharp=30), WHITE, 0.5))
+    ps.append(V(cyl('mast', 0.22, 9.0, (0, cy, 16.8), 'Z', 10, r2=0.10), STEEL, 0.4, 0.9))
+    for z, w in ((15.0, 2.6), (17.4, 1.9), (19.6, 1.2)):
+        ps.append(V(box('yard', (w * 2, 0.10, 0.10), (0, cy, z), 0.02, 1), STEEL, 0.4, 0.9))
+        for sx in (-1, 1):
+            ps.append(V(box('ant', (0.16, 0.5, 0.7), (sx * w, cy, z), 0.03, 1), WHITE, 0.5))
+    ps.append(V(sphere('top', 0.24, (0, cy, 21.4), 12, 8), RED, 0.3, 0, 3.0))
+    for sx in (-1, 1):
+        cx = sx * 15.5; y = cy - 1.0
+        ps.append(V(lathe('cabin', [(0, -8.0), (1.7, -7.9), (2.6, -7.2), (2.85, -6.4), (2.85, 6.4), (2.6, 7.2), (1.7, 7.9), (0, 8.0)], 32, 'X', (cx, y, 2.75), sharp=30), WHITE, 0.55))
+        for k in (-4.6, -1.6, 1.6, 4.6):
+            ps.append(V(lathe('hoop', [(2.88, k - 0.16), (2.97, k - 0.12), (2.97, k + 0.12), (2.88, k + 0.16)], 32, 'X', (cx, y, 2.75)), LIGHT, 0.5))
+        ps += [V(box('sill', (15.2, 5.0, 0.9), (cx, y, 0.45), 0.1, 2), GREY, 0.6, 0.3)]
+        ps += window_band('w', (11.4, 0.14, 0.95), (cx, y - 2.80, 3.2), 7, 0.75, seed=5 + sx)
+        ps.append(V(cyl('tun', 1.5, 6.0, (sx * 6.6, y, 2.4), 'X', 20), LIGHT, 0.5))
+        ps.append(V(box('stripe', (12.6, 0.16, 0.22), (cx, y - 2.76, 2.25), 0.02, 1), ORANGE, 0.5))
+        for k in (-1, 1):
+            ps.append(V(box('unit', (1.9, 1.5, 0.9), (cx + k * 3.4, y + 0.2, 5.75), 0.08, 1), GREY, 0.6, 0.3))
+    ps.append(V(box('door', (1.7, 0.5, 2.5), (0, cy - 5.1, 1.25), 0.08, 2), DARK, 0.4, 0.5))
+    ps.append(V(box('dlamp', (1.7, 0.16, 0.14), (0, cy - 5.42, 2.75), 0.02, 1), WARM, 0.4, 0, 2.2))
+    for sx in (-1, 1):
+        ps.append(V(box('hand', (0.08, 0.10, 1.0), (sx * 1.05, cy - 5.32, 1.4), 0.02, 1), ORANGE, 0.5))
+    # ---- the refinery: what the air is sieved for, and where it is kept
+    for i in range(4):
+        x, y = 32.5 - abs(i - 1.5) * 1.5, 13.0 - i * 7.0
+        ps.append(V(sphere('tank', 2.55, (x, y, 3.3), 28, 14), WHITE, 0.45))
+        ps.append(V(lathe('belt', [(2.57, -0.22), (2.62, -0.18), (2.62, 0.18), (2.57, 0.22)], 28, 'Z', (x, y, 3.3)), ORANGE, 0.5))
+        ps.append(V(lathe('foot', [(2.2, 0), (2.2, 0.35), (1.7, 0.7), (1.55, 1.7)], 24, 'Z', (x, y, 0), sharp=25), GREY, 0.6, 0.3))
+        ps.append(V(cyl('neck', 0.35, 1.0, (x, y, 6.2), 'Z', 12), STEEL, 0.4, 0.8))
+    ps.append(V(tube('pipe', [(31.4, 13, 6.6), (32.8, 9.5, 6.6), (33.2, 2.5, 6.6), (32.8, -4.5, 6.6), (31.4, -8, 6.6)], 0.16, 8), STEEL, 0.35, 0.9))
+    ps.append(V(tube('pipe2', [(31.4, 13, 6.6), (27.5, 19.5, 6.6), (24.6, 23.6, 5.2), (23.4, 25.4, 3.4)], 0.16, 8), STEEL, 0.35, 0.9))
+    # ---- a dish on the other side
+    ps.append(V(lathe('dfoot', [(1.9, 0), (1.9, 0.4), (1.1, 1.0), (0.9, 5.2)], 24, 'Z', (-33, 6, 0), sharp=25), LIGHT, 0.6))
+    dish = lathe('dish', [(0, 0), (1.6, 0.25), (3.2, 1.0), (4.6, 2.2), (4.66, 2.12), (3.2, 0.86), (1.6, 0.08), (0, -0.2)], 40, 'Z')
+    V(dish, WHITE, 0.5); xform(dish, rot=(0.55, -0.75, 0.0), loc=(-33, 6, 5.6)); ps.append(dish)
+    horn = cyl('horn', 0.26, 0.7, (0, 0, 3.6), 'Z', 12); V(horn, GREY, 0.5, 0.5); xform(horn, rot=(0.55, -0.75, 0.0), loc=(-33, 6, 5.6)); ps.append(horn)
+    for i in range(3):
+        a = TAU * i / 3
+        st = tube('stay', [(math.cos(a) * 3.4, math.sin(a) * 3.4, 1.15), (math.cos(a) * 0.2, math.sin(a) * 0.2, 3.5)], 0.05, 5); V(st, STEEL, 0.4, 0.8)
+        xform(st, rot=(0.55, -0.75, 0.0), loc=(-33, 6, 5.6)); ps.append(st)
+    # ---- the ring that carries it all: 24 cells, a little bulged
+    RR, rr, zc, N, M = 63.0, 12.0, -14.5, 144, 24
+    v, f = [], []
+    for i in range(N):
+        a = TAU * i / N
+        cell = abs(math.sin(a * 12.0)) ** 0.5
+        k = rr * (0.955 + 0.045 * cell)
+        for j in range(M):
+            b = TAU * j / M
+            v.append((math.cos(a) * (RR + math.cos(b) * k), math.sin(a) * (RR + math.cos(b) * k), zc + math.sin(b) * k * 0.92))
+    for i in range(N):
+        for j in range(M):
+            f.append((i * M + j, ((i + 1) % N) * M + j, ((i + 1) % N) * M + (j + 1) % M, i * M + (j + 1) % M))
+    ring = new_obj('envelope', v, f, True); fix_normals(ring); auto_smooth(ring, 60)
+    def skin(c, n):
+        r = math.hypot(c.x, c.y) - RR; z = c.z - zc
+        b = math.degrees(math.atan2(z, r)) % 360
+        cell = int((math.atan2(c.y, c.x) + math.pi) / TAU * 24 + 1e-3)
+        if 14 < b < 30 or 345 < b < 352: return ORANGE
+        if 200 < b < 340: return (0.52, 0.54, 0.58)
+        return [k * (0.97 + 0.03 * (cell % 2)) for k in (0.87, 0.875, 0.88)]
+    ps.append(V(ring, WHITE, 0.55, fn=skin))
+    for i in range(24):                      # seams
+        a = TAU * i / 24
+        ps.append(V(tube('hoop', [(math.cos(a) * (RR + math.cos(TAU * j / 16) * rr * 0.965), math.sin(a) * (RR + math.cos(TAU * j / 16) * rr * 0.965), zc + math.sin(TAU * j / 16) * rr * 0.965 * 0.92) for j in range(17)], 0.16, 5, caps=False), GREY, 0.6))
+    for i in range(12):                      # struts and cables
+        a = TAU * (i + 0.5) / 12
+        ps.append(V(tube('strut', [at(a, 41.5, -1.7), at(a, RR - rr * 0.86, zc + 3.6)], 0.55, 10), LIGHT, 0.5, 0.2))
+        ps.append(V(tube('strut2', [at(a, 26.0, -2.0), at(a, RR - rr * 0.98, zc - 2.4)], 0.32, 8), STEEL, 0.4, 0.7))
+        ps.append(V(lathe('shoe', [(0, 0), (1.7, 0.0), (1.3, 0.7), (0, 0.8)], 16, 'Z', (0, 0, 0)), GREY, 0.5, 0.4))
+        xform(ps[-1], rot=(0, -math.pi / 2 - 0.35, a), loc=at(a, RR - rr * 0.90, zc + 3.4))
+        for da in (-0.13, 0.13):
+            ps.append(V(tube('cable', [at(a, 43.6, -1.4), at(a + da, RR - rr * 0.45, zc + rr * 0.80)], 0.07, 5), DARK, 0.5, 0.4))
+    # ---- under the deck: ribs, machines and a keel that hangs down into the clouds
+    for i in range(12):
+        a = TAU * (i + 0.5) / 12
+        ps.append(V(box('rib', (36.0, 0.5, 1.3), (0, 0, 0), 0.05, 1), GREY, 0.6, 0.4)); xform(ps[-1], loc=(25.0, 0, -2.6)); xform(ps[-1], rot=(0, 0, a))
+    ps.append(V(lathe('hub', [(9.5, -2.0), (9.5, -7.5), (8.4, -9.0), (6.0, -9.8), (4.6, -13.0), (3.2, -19.0), (2.4, -24.0), (0, -24.5)], 40, 'Z', sharp=28), LIGHT, 0.55, 0.1))
+    ps.append(V(lathe('hband', [(9.56, -5.6), (9.62, -5.5), (9.62, -4.5), (9.56, -4.4)], 40, 'Z'), ORANGE, 0.5))
+    for i in range(10):
+        a = TAU * i / 10
+        ps.append(V(box('grille', (0.3, 3.0, 2.0), (0, 0, 0), 0.05, 1), DARK, 0.5, 0.5)); xform(ps[-1], loc=(9.5, 0, -7.0)); xform(ps[-1], rot=(0, 0, a))
+    ps.append(V(cyl('boom', 0.5, 34, (0, 0, -41), 'Z', 12, r2=0.7), STEEL, 0.4, 0.8))
+    for z in (-30, -38, -46, -54):
+        ps.append(V(lathe('collar', [(0.6, -0.35), (1.15, -0.2), (1.15, 0.2), (0.6, 0.35)], 16, 'Z', (0, 0, z)), ORANGE if z in (-38, -54) else LIGHT, 0.5))
+    ps.append(V(sphere('probe', 2.2, (0, 0, -59.5), 28, 14), WHITE, 0.45))
+    ps.append(V(sphere('low', 0.30, (0, 0, -61.9), 12, 8), RED, 0.3, 0, 3.0))
+    # ---- four fans against the wind
+    for i in range(4):
+        a = TAU * (i + 0.5) / 4
+        parts = [V(lathe('duct', [(4.3, -1.7), (4.9, -1.5), (5.15, 0), (4.9, 1.6), (4.45, 1.9), (4.2, 1.6), (4.2, -1.4), (4.3, -1.7)], 36, 'Y', sharp=30), WHITE, 0.5),
+                 V(lathe('lip', [(5.16, -0.35), (5.22, -0.3), (5.22, 0.3), (5.16, 0.35)], 36, 'Y'), ORANGE, 0.5),
+                 V(lathe('nose', [(0, 1.6), (0.7, 1.2), (0.95, 0.2), (0.9, -1.0), (0.4, -1.9), (0, -2.0)], 20, 'Y'), GREY, 0.4, 0.6)]
+        for k in range(9):
+            b = TAU * k / 9
+            bl = box('blade', (3.4, 0.10, 0.85), (0, 0, 0), 0.02, 1, rot=(0.55, 0, 0)); xform(bl, loc=(2.5, 0.2, 0)); xform(bl, rot=(0, b, 0)); parts.append(V(bl, DARK, 0.35, 0.7))
+        for k in range(3):
+            b = TAU * k / 3 + 0.5
+            vn = box('vane', (3.6, 1.2, 0.14), (0, 0, 0), 0.02, 1); xform(vn, loc=(2.5, -1.0, 0)); xform(vn, rot=(0, b, 0)); parts.append(V(vn, LIGHT, 0.5))
+        parts.append(V(tube('arm', [(-4.9, 0, 0), (-7.4, 0, -0.5)], 0.7, 10), LIGHT, 0.5))
+        for o in parts:
+            xform(o, loc=(RR + rr + 6.4, 0, zc + 1.5)); xform(o, rot=(0, 0, a)); ps.append(o)
+        ps.append(V(sphere('nav', 0.34, at(a, RR + rr + 11.8, zc + 1.5), 10, 6), RED if i % 2 else CYAN, 0.3, 0, 3.0))
+    for i in range(8):
+        a = TAU * i / 8
+        ps.append(V(sphere('nav', 0.30, at(a, RR, zc + rr * 0.92 + 0.15), 10, 6), RED, 0.3, 0, 2.6))
+    return ps
+
+
+def canister():
+    """Helium-3 from the refinery, ready to be fetched: a bottle in a frame."""
+    ps = [V(lathe('bottle', [(0, 0.16), (0.26, 0.17), (0.36, 0.26), (0.38, 0.36), (0.38, 1.12), (0.34, 1.26), (0.22, 1.35), (0.10, 1.38), (0.10, 1.46), (0, 1.47)], 28, 'Z', sharp=40), WHITE, 0.35, 0.1)]
+    ps.append(V(lathe('glow', [(0.385, 0.62), (0.40, 0.64), (0.40, 0.90), (0.385, 0.92)], 28, 'Z', sharp=30), (1.0, 0.74, 0.25), 0.3, 0, 1.4))
+    ps.append(V(lathe('band', [(0.385, 1.0), (0.395, 1.01), (0.395, 1.07), (0.385, 1.08)], 28, 'Z'), ORANGE, 0.5))
+    ps.append(V(cyl('valve', 0.07, 0.14, (0, 0, 1.52), 'Z', 12, 0.01), STEEL, 0.3, 0.9))
+    ps.append(V(box('base', (1.0, 1.0, 0.12), (0, 0, 0.08), 0.03, 2), GREY, 0.5, 0.5))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            ps.append(V(tube('post', [(sx * 0.44, sy * 0.44, 0.10), (sx * 0.44, sy * 0.44, 1.52)], 0.035, 8), STEEL, 0.35, 0.8))
+    c = [(-0.44, -0.44, 1.52), (0.44, -0.44, 1.52), (0.44, 0.44, 1.52), (-0.44, 0.44, 1.52)]
+    for i in range(4):
+        ps.append(V(tube('top', [c[i], c[(i + 1) % 4]], 0.035, 8), STEEL, 0.35, 0.8))
+    return ps
+
+
+def venera():
+    """Venera 13: a pressure ball on a ring, a drum above it, and the disc that braked its fall."""
+    ps = [V(lathe('ringfoot', [(1.05, 0.02), (1.38, 0.0), (1.42, 0.12), (1.30, 0.30), (1.05, 0.30), (1.0, 0.15), (1.05, 0.02)], 40, 'Z', sharp=30), (0.62, 0.55, 0.45), 0.6, 0.4)]
+    ps.append(V(sphere('ball', 0.70, (0, 0, 1.12), 32, 18), (0.66, 0.60, 0.50), 0.5, 0.35))
+    for i in range(12):
+        a = TAU * i / 12
+        ps.append(V(tube('leg', [(math.cos(a) * 1.18, math.sin(a) * 1.18, 0.28), (math.cos(a) * 0.60, math.sin(a) * 0.60, 0.86)], 0.035, 6), STEEL, 0.4, 0.8))
+    for i in range(24):                      # the teeth that kept it steady in the hot wind
+        a = TAU * i / 24
+        ps.append(V(box('tooth', (0.16, 0.03, 0.22), (0, 0, 0), 0.005, 1), LIGHT, 0.5, 0.5)); xform(ps[-1], loc=(1.44, 0, 0.12)); xform(ps[-1], rot=(0, 0, a))
+    ps.append(V(lathe('drum', [(0.44, 1.72), (0.50, 1.78), (0.50, 2.42), (0.42, 2.50)], 28, 'Z', sharp=30), LIGHT, 0.5, 0.4))
+    ps.append(V(lathe('disc', [(0.42, 2.44), (1.08, 2.50), (1.10, 2.54), (0.42, 2.56), (0.30, 2.62), (0, 2.62)], 40, 'Z', sharp=25), WHITE, 0.5, 0.2))
+    ps.append(V(lathe('coil', [(0.30, 2.6), (0.34, 2.64), (0.34, 3.02), (0.28, 3.06), (0, 3.06)], 24, 'Z', sharp=30), GREY, 0.5, 0.5))
+    for i in range(7):
+        ps.append(V(lathe('wind', [(0.34, 2.67 + i * 0.05), (0.375, 2.69 + i * 0.05), (0.34, 2.71 + i * 0.05)], 24, 'Z'), (0.55, 0.36, 0.20), 0.4, 0.7))
+    for sx in (-1, 1):                       # camera ports, and their caps on the ground
+        ps.append(V(cyl('cam', 0.11, 0.24, (sx * 0.62, 0.30, 1.42), 'X', 14), DARK, 0.3, 0.6))
+        ps.append(V(lathe('cap', [(0, 0.10), (0.09, 0.08), (0.12, 0.0)], 14, 'Z', (sx * 1.9, 0.75, 0.0)), LIGHT, 0.5, 0.4))
+    ps.append(V(tube('arm', [(0.35, 1.05, 0.30), (0.42, 1.65, 0.38), (0.44, 1.98, 0.05)], 0.03, 6), STEEL, 0.4, 0.8))
+    ps.append(V(box('foot', (0.16, 0.16, 0.05), (0.44, 1.98, 0.03), 0.01, 1), STEEL, 0.4, 0.8))
+    for i in range(5):                       # colour chart
+        ps.append(V(box('chart', (0.09, 0.02, 0.10), (-0.55 + i * 0.09, 1.36, 0.36), 0.002, 1), [(0.7, 0.2, 0.15), (0.2, 0.5, 0.25), (0.2, 0.3, 0.7), (0.8, 0.8, 0.78), (0.3, 0.3, 0.3)][i], 0.7))
+    return ps
+
+
 ALL = {
+    'station': (station, 1), 'venera': (venera, 1), 'canister': (canister, 1),
     'base_pad': (base_pad, 1), 'base_tower': (base_tower, 1), 'base_hangar': (base_hangar, 1), 'base_dome': (base_dome, 1), 'base_dish': (base_dish, 0),
     'solar_array': (solar_array, 1), 'light_mast': (light_mast, 1), 'container': (container, 1),
     'shard': (shard, 0), 'monolith': (monolith, 1), 'gate': (gate, 0),

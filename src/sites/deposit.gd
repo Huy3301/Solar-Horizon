@@ -18,14 +18,15 @@ var _visual: Node3D
 var _hit := 0.0
 var units := YIELD
 
-func setup(item_id: String, k: String, s: float, dust: Vector3) -> void:
+func setup(item_id: String, k: String, s: float, dust: Vector3, model := "") -> void:
 	item = item_id
 	key = k
 	size = s
-	var def := Db.item(item_id)
-	var crystal: bool = str(def["model"]).begins_with("crystal")
-	_mat = Props.own(Props.material(0.0 if crystal else 0.35, dust, {"grime": 0.2 if crystal else 0.8}))
-	_visual = Props.spawn(def["model"], _mat)
+	if model == "":
+		model = Db.item(item_id)["model"]
+	var clean := not model.begins_with("ore")
+	_mat = Props.own(Props.material(0.0 if clean else 0.35, dust, {"grime": 0.2 if clean else 0.8}))
+	_visual = Props.spawn(model, _mat)
 	_visual.scale = Vector3.ONE * s
 	add_child(_visual)
 

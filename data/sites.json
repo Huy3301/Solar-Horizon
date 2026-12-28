@@ -54,7 +54,7 @@
     "props": [
       {"m": "beacon", "x": 34, "z": 50, "r": 0}, {"m": "beacon", "x": 66, "z": 50, "r": 0}
     ],
-    "lava": [-30, 30, 26], "plume": [-3080, -8460, 4000],
+    "lava": [-30, 30, 26], "plumes": [["volcano", -3080, -8460, 4000]],
     "relay": [-170, -140], "nodes": 4,
     "deposits": [["sulfur", 20, 10], ["sulfur", 84, 24], ["sulfur", -10, 82], ["sulfur", -70, -40], ["iron", 60, -30], ["sulfur", 110, 84], ["sulfur", -120, -90]],
     "run": {"start": [-300, 260], "dir": 100, "n": 11, "alt": 50, "gap": 270, "turn": 26}
@@ -110,7 +110,7 @@
     "pad": [50, 40], "heading": 300,
     "flats": [[-170, -150, 22, 60], [0, 0, 12, 40], [50, 40, 20, 52]],
     "props": [
-      {"m": "beacon", "x": 34, "z": 40, "r": 0}, {"m": "beacon", "x": 66, "z": 40, "r": 0}
+      {"m": "venera", "x": -24, "z": 6, "r": 30, "dust": 0.45, "codex": "venera13", "tag": "venera13"}, {"m": "beacon", "x": 34, "z": 40, "r": 0}, {"m": "beacon", "x": 66, "z": 40, "r": 0}
     ],
     "relay": [-170, -150], "nodes": 3, "echo": "There is one picture on it, over and over. Waves. I believe there was a sea here once.",
     "deposits": [["sulfur", 18, 26], ["iron", 82, 20], ["sulfur", -26, 34], ["iron", 60, 92], ["sulfur", 24, -36]],
@@ -145,6 +145,7 @@
     "props": [
       {"m": "beacon", "x": 14, "z": 30, "r": 0}, {"m": "beacon", "x": 46, "z": 30, "r": 0}
     ],
+    "plumes": [["jet", 24, -560, 900], ["jet", -8, -900, 1500], ["jet", -26, -1450, 2300], ["jet", 132, 690, 1200], ["jet", 168, 1260, 2000], ["jet", -2100, -300, 1700]],
     "relay": [-130, 140], "nodes": 5, "echo": "It wrote down how salty the ocean below us is. And one more thing, which I would rather check twice.",
     "deposits": [["ice", 4, 4], ["ice", 66, 14], ["ice", -16, 44], ["carbon", 44, 76], ["ice", 20, -34]],
     "run": {"start": [180, 160], "dir": 300, "n": 10, "alt": 60, "gap": 230, "turn": 26}
@@ -156,6 +157,7 @@
     "props": [
       {"m": "beacon", "x": 24, "z": 40, "r": 0}, {"m": "beacon", "x": 56, "z": 40, "r": 0}
     ],
+    "plumes": [["geyser", -760, -640, 190, -1, 0.35]],
     "relay": [-190, 150], "nodes": 5, "echo": "Triton goes around Neptune the wrong way, because it was caught and not born here. The stone says they watched it happen.",
     "deposits": [["nitrogen", 8, 16], ["nitrogen", 80, 26], ["tholin", -14, 56], ["nitrogen", 62, 90], ["tholin", 32, -36]],
     "run": {"start": [260, -200], "dir": 280, "n": 11, "alt": 50, "gap": 260, "turn": 28}
@@ -170,5 +172,53 @@
     "relay": [-170, 160], "nodes": 6, "echo": "Two worlds that never look away from each other. This stone faces Pluto. It has a good view of the gate.",
     "deposits": [["ice", 2, 18], ["ice", 70, 24], ["nitrogen", -20, 54], ["ice", 50, 92], ["nitrogen", 24, -30]],
     "run": {"start": [200, 200], "dir": 290, "n": 11, "alt": 60, "gap": 260, "turn": 26}
+  },
+  "jupiter": {
+    "name": "Galileo Station", "lon": -36.377, "lat": -20.143, "hour": -48, "codex": "galileo", "float": 95,
+    "pad": [0, 14], "heading": 60, "flats": [],
+    "props": [
+      {"m": "station", "x": 0, "z": 0, "dust": 0, "codex": "aerostat", "tag": "aerostat"},
+      {"m": "base_pad", "x": 0, "z": 14, "dust": 0},
+      {"m": "container", "x": -24, "z": -20.5, "r": 90, "dust": 0}, {"m": "container", "x": -31, "z": -17, "r": 28, "dust": 0},
+      {"m": "light_mast", "x": -21, "z": -5, "r": 130}, {"m": "light_mast", "x": 21, "z": -5, "r": 230}, {"m": "light_mast", "x": 0, "z": 36, "r": 0}
+    ],
+    "deposits": [["helium", 23, -14, "canister"], ["helium", 24.5, -9.5, "canister"], ["helium", 25, 1, "canister"], ["helium", 23.5, 6, "canister"], ["helium", -14, -20, "canister"]],
+    "run": {"start": [-420, 300], "dir": 100, "n": 11, "alt": 130, "gap": 330, "turn": 24}
+  },
+  "saturn": {
+    "name": "Cassini Station", "lon": -5.464, "lat": 27.537, "hour": -42, "codex": "cassini", "float": 95,
+    "pad": [0, 14], "heading": 180, "flats": [],
+    "props": [
+      {"m": "station", "x": 0, "z": 0, "dust": 0, "codex": "aerostat", "tag": "aerostat"},
+      {"m": "base_pad", "x": 0, "z": 14, "dust": 0},
+      {"m": "container", "x": -24, "z": -20.5, "r": 90, "dust": 0}, {"m": "container", "x": -31, "z": -17, "r": 28, "dust": 0},
+      {"m": "light_mast", "x": -21, "z": -5, "r": 130}, {"m": "light_mast", "x": 21, "z": -5, "r": 230}, {"m": "light_mast", "x": 0, "z": 36, "r": 0}
+    ],
+    "deposits": [["helium", 23, -14, "canister"], ["helium", 24.5, -9.5, "canister"], ["helium", 25, 1, "canister"], ["helium", 23.5, 6, "canister"], ["helium", -14, -20, "canister"]],
+    "run": {"start": [-420, 300], "dir": 220, "n": 11, "alt": 130, "gap": 330, "turn": 24}
+  },
+  "uranus": {
+    "name": "Herschel Station", "lon": -4.778, "lat": 13.669, "hour": -40, "codex": "herschel", "float": 95,
+    "pad": [0, 14], "heading": 300, "flats": [],
+    "props": [
+      {"m": "station", "x": 0, "z": 0, "dust": 0, "codex": "aerostat", "tag": "aerostat"},
+      {"m": "base_pad", "x": 0, "z": 14, "dust": 0},
+      {"m": "container", "x": -24, "z": -20.5, "r": 90, "dust": 0}, {"m": "container", "x": -31, "z": -17, "r": 28, "dust": 0},
+      {"m": "light_mast", "x": -21, "z": -5, "r": 130}, {"m": "light_mast", "x": 21, "z": -5, "r": 230}, {"m": "light_mast", "x": 0, "z": 36, "r": 0}
+    ],
+    "deposits": [["helium", 23, -14, "canister"], ["helium", 24.5, -9.5, "canister"], ["helium", 25, 1, "canister"], ["helium", 23.5, 6, "canister"], ["helium", -14, -20, "canister"]],
+    "run": {"start": [-420, 300], "dir": 340, "n": 11, "alt": 130, "gap": 330, "turn": 24}
+  },
+  "neptune": {
+    "name": "Galle Station", "lon": 17.529, "lat": -23.38, "hour": -44, "codex": "galle", "float": 95,
+    "pad": [0, 14], "heading": 200, "flats": [],
+    "props": [
+      {"m": "station", "x": 0, "z": 0, "dust": 0, "codex": "aerostat", "tag": "aerostat"},
+      {"m": "base_pad", "x": 0, "z": 14, "dust": 0},
+      {"m": "container", "x": -24, "z": -20.5, "r": 90, "dust": 0}, {"m": "container", "x": -31, "z": -17, "r": 28, "dust": 0},
+      {"m": "light_mast", "x": -21, "z": -5, "r": 130}, {"m": "light_mast", "x": 21, "z": -5, "r": 230}, {"m": "light_mast", "x": 0, "z": 36, "r": 0}
+    ],
+    "deposits": [["helium", 23, -14, "canister"], ["helium", 24.5, -9.5, "canister"], ["helium", 25, 1, "canister"], ["helium", 23.5, 6, "canister"], ["helium", -14, -20, "canister"]],
+    "run": {"start": [-420, 300], "dir": 240, "n": 11, "alt": 130, "gap": 330, "turn": 24}
   }
 }

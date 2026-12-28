@@ -2,6 +2,8 @@ class_name Site
 extends Anchor
 ## One landing site: buildings, history, deposits and the relay, all described in data/sites.json.
 
+const DECK := 43.4                     ## radius of the floating stations (tools/models/props.py)
+
 class Thing:                           ## something the scanner can recognise
 	var codex := ""
 	var tag := ""
@@ -37,6 +39,11 @@ static func level_ground(w: World) -> void:
 	var c := SolarSystem.dir_from_lonlat(w.ref, d["lon"], d["lat"])
 	a.bp = D3.mul(c, w.ref.radius)
 	a.axes = D3.tangent_frame(c)
+	if d.has("float"):
+		_hang_deck(w, a, d["float"])
+		a.free()
+		w.refresh_flats()
+		return
 	var todo: Array = (d["flats"] as Array).duplicate()
 	if d.has("lava"):
 		var l: Array = d["lava"]
@@ -56,6 +63,17 @@ static func level_ground(w: World) -> void:
 		w.field.add_flat(m[0], m[1], m[2], m[3])
 	a.free()
 	w.refresh_flats()
+
+## Where there is no ground the site is a deck that floats over the clouds, and under it they lie calm.
+static func _hang_deck(w: World, a: Anchor, over: float) -> void:
+	var sum := 0.0
+	for i in 25:
+		var r := [0.0, 110.0, 220.0, 330.0][ceili(i / 8.0)] as float
+		var dir := a.dir_of(cos(i * TAU / 8.0) * r, sin(i * TAU / 8.0) * r)
+		sum += w.field.height(dir[0], dir[1], dir[2])
+	var c := a.dir_of(0.0, 0.0)
+	w.field.add_flat(c, 120.0, 620.0, sum / 25.0)
+	w.field.decks.append(PackedFloat64Array([c[0] * w.ref.radius, c[1] * w.ref.radius, c[2] * w.ref.radius, DECK, sum / 25.0 + over]))
 
 func build(w: World, state: GameState) -> void:
 	data = Db.site(w.ref.id)
@@ -86,8 +104,8 @@ func build(w: World, state: GameState) -> void:
 			relay.mark_done()
 	if data.has("lava"):
 		_make_lava(data["lava"])
-	if data.has("plume"):
-		_make_plume(data["plume"])
+	for p: Array in data.get("plumes", []):
+		_make_plume(p)
 
 func _face(x: float, z: float, deg: float) -> Basis:
 	return Basis(Quaternion(Vector3.UP, up_of(x, z))) * Basis(Vector3.UP, -deg_to_rad(deg))
@@ -109,6 +127,8 @@ func _prop(p: Dictionary, dust: Vector3) -> void:
 			xf.origin += xf.basis.y * 0.22
 			pad_height = 0.22
 			solids.drum(xf.translated_local(Vector3(0, -1.0, 0)), 16.0, 1.0)
+		if m == "station":
+			_fence(xf)
 		n.transform = xf.scaled_local(Vector3.ONE * s)
 		add_child(n)
 		if m == "base_dish":
@@ -121,6 +141,13 @@ func _prop(p: Dictionary, dust: Vector3) -> void:
 	if p.has("codex"):
 		var h := {"base_dish": 8.0, "gate": 6.0}.get(m, 1.2) as float
 		_thing(p["codex"], p.get("tag", ""), xf.origin + xf.basis.y * h, {"base_dish": 16.0, "gate": 30.0, "apollo": 6.0}.get(m, 3.0), get_child(-1))
+
+## The rail around the deck.
+func _fence(xf: Transform3D) -> void:
+	var n := 40
+	for i in n:
+		var b := Basis(Vector3.UP, i * TAU / n)
+		solids.box(xf * Transform3D(b, b * Vector3(0, 0.65, 43.7)), Vector3(43.8 * tan(PI / n), 0.70, 0.12))
 
 func _thing(codex: String, tag: String, pos: Vector3, radius: float, node: Node3D, item := "") -> void:
 	var t := Thing.new()
@@ -135,8 +162,9 @@ func _thing(codex: String, tag: String, pos: Vector3, radius: float, node: Node3
 func _deposit(q: Array, key: String, state: GameState, dust: Vector3) -> void:
 	var d := Deposit.new()
 	var s := 1.25 + 0.35 * sin(float(key.hash() % 100))
-	d.setup(q[0], key, s, dust)
-	d.position = on_ground(q[1], q[2], -0.06)
+	var made: String = q[3] if q.size() > 3 else ""              # by people, so it stands straight
+	d.setup(q[0], key, s if made == "" else 1.0, dust, made)
+	d.position = on_ground(q[1], q[2], -0.06 if made == "" else 0.0)
 	d.basis = Basis(Quaternion(Vector3.UP, normal_of(q[1], q[2]))) * Basis(Vector3.UP, float(key.hash() % 628) * 0.01)
 	add_child(d)
 	d.solids = solids
@@ -216,23 +244,30 @@ func way_to(tag: String, from: Vector3) -> Vector3:
 	var out := Vector2(l.x, l.z).normalized() * (lava_radius + 3.0)
 	return transform * on_ground(lava.x + out.x, lava.z + out.y, 1.0)
 
-## A volcano over the horizon: east, south and the height of its umbrella, in metres.
+## A volcano over the horizon or a crack in the ice nearby: what it is, east, south, its height, and where the wind blows.
 func _make_plume(l: Array) -> void:
+	var kind := ["volcano", "jet", "geyser"].find(l[0])
+	var tall := float(l[3])
 	var q := QuadMesh.new()
-	q.size = Vector2(3.5, 1.1)
-	q.center_offset = Vector3(0.0, 0.55, 0.0)
+	q.size = [Vector2(3.5, 1.1), Vector2(0.5, 1.1), Vector2(25.0, 1.9)][kind]
+	q.center_offset = Vector3(0.0, q.size.y * 0.5, 0.0)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/plume.gdshader")
 	m.set_shader_parameter("tex_plume", load("res://assets/fx/plume.png"))
 	m.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
-	m.set_shader_parameter("height", float(l[2]))
+	m.set_shader_parameter("height", tall)
+	m.set_shader_parameter("kind", kind)
+	m.set_shader_parameter("seed", fposmod(float(l[1]) * 0.0137, 1.0))
+	if l.size() > 5:
+		m.set_shader_parameter("wind", Vector3(l[4], 0, l[5]).normalized())
 	m.render_priority = -30                 # behind every other effect, in front of the sky
 	var mi := MeshInstance3D.new()
 	mi.name = "Plume"
 	mi.mesh = q
 	mi.material_override = m
-	mi.position = on_ground(l[0], l[1])
-	mi.basis = Basis(Quaternion(Vector3.UP, up_of(l[0], l[1])))
+	mi.position = on_ground(l[1], l[2])
+	mi.basis = Basis(Quaternion(Vector3.UP, up_of(l[1], l[2])))
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.custom_aabb = AABB(Vector3(-2.0, 0.0, -2.0) * float(l[2]), Vector3(4.0, 1.2, 4.0) * float(l[2]))
+	var side := q.size.x * 0.5 * tall
+	mi.custom_aabb = AABB(Vector3(-side, 0.0, -side), Vector3(side * 2.0, q.size.y * tall, side * 2.0))
 	add_child(mi)

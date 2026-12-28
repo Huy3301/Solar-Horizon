@@ -14,6 +14,7 @@ const EPOCH_JD := 2469305.056          ## 16 August 2048: the day the Signal is 
 const OBLIQUITY := 23.4392911
 ## Free-spinning worlds turn faster than life so that dawn and dusk happen while you play.
 const SPIN_SPEEDUP := 40.0
+const SPIN_SPEEDUP_GAS := 8.0          ## the giants are quick enough: their days last ten to seventeen hours
 
 class Body:
 	var id: String
@@ -140,7 +141,7 @@ func _place(data: Dictionary, jd: float) -> void:
 			b.spin_rate = 0.0
 		elif d.has("w"):
 			b.spin0 = deg_to_rad(fposmod(float(d["w"][0]) + float(d["w"][1]) * (jd - 2451545.0), 360.0))
-			b.spin_rate = deg_to_rad(float(d["w"][1])) / 86400.0 * SPIN_SPEEDUP
+			b.spin_rate = deg_to_rad(float(d["w"][1])) / 86400.0 * (SPIN_SPEEDUP_GAS if b.gas else SPIN_SPEEDUP)
 		b.spin = b.spin0
 	bodies["sun"].spin0 = 0.0
 

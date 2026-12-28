@@ -76,7 +76,8 @@ Menus are for fingers, also with a gamepad connected. On a computer the mouse is
 
 Two things worth knowing:
 
-* **LAND does the landing.** Tap it and take your hands off. Near a landing site the ship finds the pad by itself.
+* **LAND does the landing.** Tap it and take your hands off. The ship finds the pad by itself, or level ground if there
+  is no pad around.
 * **DRIVE does the travelling.** Pick a world on the map, take off, tap once. A trip takes ten seconds to a minute.
 
 ## Graphics settings

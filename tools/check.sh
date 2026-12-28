@@ -24,10 +24,13 @@ if [ "$WHAT" != play ]; then
 	echo "== import"
 	rm -f "$LOG/import.log"
 	python3 tools/setup_imports.py || exit 1
-	# Every model goes through a script, and Godot does not notice when that has changed.
+	# Every model goes through a script, and Godot does not notice when that has changed. It looks again
+	# when the check sums of the models and its own list of files are gone.
+	old=0
 	for f in .godot/imported/*.glb-*.md5; do
-		if [ src/dev/model_import.gd -nt "$f" ]; then rm -f "$f"; fi
+		if [ src/dev/model_import.gd -nt "$f" ]; then rm -f "$f"; old=1; fi
 	done
+	[ $old = 1 ] && rm -f .godot/editor/filesystem_cache*
 	"$GODOT" --headless --path . --import > "$LOG/import.log" 2>&1
 	code=$?
 	if [ $code != 0 ] || grep -nE "SCRIPT ERROR|Parse Error|Failed loading resource|SHADER ERROR|Error importing" "$LOG/import.log"; then

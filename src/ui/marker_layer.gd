@@ -182,7 +182,7 @@ func _mark(m: Game.Mark) -> void:
 					p.y = r3.position.y
 				else:
 					p.x = r3.position.x if r3.position.x > c.x else r3.end.x
-		if m.kind == "body" and game.ship.phase != Ship.Phase.DRIVE:
+		if m.kind == "offer" or (m.kind == "body" and game.ship.phase != Ship.Phase.DRIVE):
 			_pill(m, p, d, a)
 			drawn.append(m.kind + ">")
 			return
@@ -203,9 +203,8 @@ func _mark(m: Game.Mark) -> void:
 				_text(p + Vector2(0, -23 if over else 34), Db.distance_text(m.dist), 17, _fade(Look.INK, a))
 		"offer":
 			draw_arc(p, 10.0, 0, TAU, 32, _fade(m.color, a), 3.0, true)
-			var oy := -36.0 if over else 29.0
-			_text(p + Vector2(0, oy), m.text, 14, _fade(Look.INK, a))
-			_text(p + Vector2(0, oy + 16.0), Db.distance_text(m.dist), 14, _fade(Look.DIM, a), "medium")
+			_text(p + Vector2(0, 29), m.text, 14, _fade(Look.INK, a))
+			_text(p + Vector2(0, 45), Db.distance_text(m.dist), 14, _fade(Look.DIM, a), "medium")
 		"ship":
 			var tex := Look.icon("rocket")
 			draw_circle(p, 13.0, _fade(Look.GLASS, a))
@@ -240,9 +239,9 @@ func _mark(m: Game.Mark) -> void:
 				_text(p + Vector2(0, ty), m.text, 18, _fade(Look.INK, a))
 				_text(p + Vector2(0, ty + 17.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a), "medium")
 
-## A world out of sight: name, distance and direction in one line, readable in front of the ship, too.
+## Something out of sight: name, distance and direction in one line, readable in front of the ship, too.
 func _pill(m: Game.Mark, p: Vector2, d: Vector2, a: float) -> void:
-	var far := Db.distance_text(m.dist, true)
+	var far := Db.distance_text(m.dist, m.kind == "body")
 	var w := Look.font("semi").get_string_size(m.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	var w2 := Look.font("medium").get_string_size(far, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	var half := Vector2((w + w2 + 9.0) * 0.5 + 15.0, 16.0)

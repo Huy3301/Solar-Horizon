@@ -5,7 +5,7 @@ render_mode ambient_light_disabled, cull_back, specular_schlick_ggx, diffuse_lam
 #include "res://shaders/lib/scan.gdshaderinc"
 
 global uniform float sh_time;
-uniform sampler2D tex_noise : filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float grime = 0.5;
 uniform vec3 dust_color = vec3(0.5, 0.4, 0.3);
 uniform float dust = 0.0;              // settles on upward faces

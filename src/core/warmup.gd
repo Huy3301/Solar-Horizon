@@ -67,6 +67,8 @@ func _material(shader: String) -> Material:
 
 ## One of each combination is enough.
 func _sample(mesh: Mesh, paint: Material) -> void:
+	if mesh == null:
+		return
 	var key := ""
 	for s in mesh.get_surface_count():
 		var m := (paint if paint else mesh.surface_get_material(s)) as ShaderMaterial

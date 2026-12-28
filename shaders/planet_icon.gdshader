@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 // A small lit globe for the map and the codex.
 #include "res://shaders/lib/grade.gdshaderinc"
-uniform samplerCube tex : source_color, filter_linear_mipmap;
+uniform samplerCube tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 light = vec3(-0.78, 0.30, 0.55);
 uniform float spin = 0.0;
 uniform float tilt = 0.35;

@@ -3,8 +3,8 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, fog_disabled, 
 // A window into somebody else's sky.
 global uniform float sh_time;
 uniform float open = 0.0;
-uniform sampler2D tex_noise : filter_linear_mipmap, repeat_enable;
-uniform samplerCube tex_sky : source_color, filter_linear_mipmap;
+uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform samplerCube tex_sky : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 
 float star(vec3 d, float scale) {
 	vec3 p = d * scale;

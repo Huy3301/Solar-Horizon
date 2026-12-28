@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode unshaded, skip_vertex_transform, cull_disabled, depth_draw_never, fog_disabled, shadows_disabled;
 
 global uniform mat4 sh_inertial;       // inertial -> render directions
-uniform samplerCube tex : source_color, filter_linear_mipmap;
+uniform samplerCube tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float gain = 1.0;
 uniform float black = 0.012;
 varying vec3 v_d;

@@ -5,10 +5,11 @@
 | For | You need |
 |---|---|
 | Playing on a computer, changing the game | [Godot 4.7.2](https://godotengine.org/download/archive/4.7.2-stable/), standard edition |
-| Building the APK | Godot's Android export template, JDK 17 or later, Android SDK with build-tools 35, and a Vulkan driver |
+| Building the APK | Godot's Android export template, JDK 17 or later, Android SDK with build-tools 35, Python 3, and a Vulkan driver |
 | Remaking the assets | Python 3.11 or later and `ffmpeg`, see [below](#remaking-the-assets) |
 
-The scripts are for Linux and macOS. On Windows run them in WSL or Git Bash, or press the buttons in the editor.
+The scripts are for Linux and macOS, but I could only try them on Linux. On Windows run them in WSL, or press the
+buttons in the editor.
 
 The first import turns every texture into the compressed formats phones and computers use. That takes a few minutes, once.
 
@@ -21,7 +22,7 @@ GODOT=/path/to/godot tools/check.sh
 This runs without a screen. It imports the project and stops at any script or import error. Then it runs these side by
 side:
 
-* **Test suite** (`tests/run_tests.gd`): about 850 checks. Data files fit together. Planets stand where they stood on
+* **Test suite** (`tests/run_tests.gd`): about 950 checks. Data files fit together. Planets stand where they stood on
   known dates, such as the eclipse of 2017. The ground you see is the one you stand on. Every world can be reached. A
   save file that was cut off is survived. No button is too small and no text is cut off on a long phone, an old phone
   and a tablet.
@@ -48,9 +49,19 @@ tools/build_apk.sh            # build/SolarHorizon.apk, about 250 MB
 adb install -r build/SolarHorizon.apk
 ```
 
-The script does not trust the export. It fails if scripts have errors, if the shaders were not compiled into the APK
+The script does not trust the export. It fails if scripts have errors, if any shader was not compiled into the APK
 (that needs a Vulkan driver, and without them the game stutters at every new sight), if a library is not ready for
 phones with 16 KB memory pages, if test or developer files slipped in, or if the signature is not valid.
+
+**It does not use Godot quite as it is.** `tools/patch_engine.py` makes a copy of the editor and of the Android template in
+`build/engine/`, and adds a second way to read shadow maps to the text of their shaders. The game uses it on phones with
+an Adreno 8xx, whose driver can make the ground flicker otherwise ([more about that](RESEARCH.md#1-drawing-it-on-a-phone)).
+On all other phones nothing changes. An APK exported from the editor lacks this one thing and is fine apart from it. The
+change fits Godot 4.7.2 only. With another version the script stops and says so, and `PLAIN_GODOT=1 tools/build_apk.sh`
+builds without it.
+
+If you export from the editor after changing a shader, delete `.godot/exported` first. Godot keeps compiled shaders there
+and does not always notice that they are out of date. The script does this by itself.
 
 A new shader also has to be listed in `src/core/warmup.tscn`: that is where the export looks for them, and what the game
 shows the graphics driver behind the loading screen. A test complains if one is missing.
@@ -89,7 +100,7 @@ They are in `src/dev/` and never end up in the APK.
 | Scene | What it does | Example |
 |---|---|---|
 | `autoplay.tscn` | Bot that plays the story | `godot --headless --path . res://src/dev/autoplay.tscn -- from=wake to=to_io` |
-| `touchtest.tscn` | Taps and drags like a player, checks what happens | `godot --path . res://src/dev/touchtest.tscn -- part=1` |
+| `touchtest.tscn` | Taps and drags like a player, checks what happens, counts shaders that were built late | `godot --path . res://src/dev/touchtest.tscn -- part=1` |
 | `director.tscn` | Plays a small script and takes pictures | `godot --path . res://src/dev/director.tscn -- script=scene.json out=pictures` |
 | `viewer.tscn` | Takes pictures of any place on any world at any hour | `godot --path . res://src/dev/viewer.tscn -- shots=list.json out=pictures` |
 

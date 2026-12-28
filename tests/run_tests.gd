@@ -56,6 +56,16 @@ func test_resources() -> void:
 	for f in DirAccess.get_files_at("res://shaders"):
 		if f.ends_with(".gdshader"):
 			check(warm.contains('path="res://shaders/%s"' % f) and warm.contains('shader = ExtResource("%s")' % f.get_basename()), f + " is in src/core/warmup.tscn, or it would stutter when first seen")
+	# A driver bug of the newest Adreno chips mixes up the samplers of a shader. With only one there is nothing to mix up.
+	var textures := RegEx.create_from_string("uniform\\s+sampler\\w+\\s+(\\w+)([^;]*);")
+	for d in ["res://shaders", "res://shaders/lib"]:
+		for f in DirAccess.get_files_at(d):
+			for m in textures.search_all(FileAccess.get_file_as_string(d + "/" + f)):
+				check(m.get_string(2).contains("filter_linear_mipmap_anisotropic, repeat_enable"), "%s in %s has the same filter and wrap as all the others" % [m.get_string(1), f])
+	for gpu: String in ["Adreno (TM) 830", "Adreno (TM) 840"]:
+		check(Quality.mixes_up_samplers(gpu), gpu + " gets shadows that are read like pictures")
+	for gpu: String in ["Adreno (TM) 750", "Samsung Xclipse 960", "Mali-G715", "NVIDIA GeForce RTX 4090", ""]:
+		check(not Quality.mixes_up_samplers(gpu), "'%s' reads shadows the usual way" % gpu)
 	# They are compiled on a computer. Where a phone has a setting of its own, it would not recognise them and compile them again.
 	for s in ["reflections/sky_reflections/texture_array_reflections", "shading/overrides/force_lambert_over_burley"]:
 		check(ProjectSettings.get_setting("rendering/" + s) == ProjectSettings.get_setting("rendering/%s.mobile" % s), s + " is the same on computers and phones")
@@ -442,18 +452,7 @@ func test_drive() -> void:
 	var g := Game.new()
 	root.add_child(g)
 	await process_frame
-	g.new_game()
-	g.begin(false)
-	g.state.tiers["drive"] = 4
-	g.hero.place(g.ship.position - g.ship.basis.x * 6.0, g.ship.basis.x)
-	g.locked = 0.0
-	g.board()
-	_fly(g, 1.0, func() -> bool: return false)
-	g.land_or_launch()
-	_fly(g, 6.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
-	g.controls.throttle = 0.6
-	g.controls.steer = Vector2(0.0, 0.4)
-	_fly(g, 6.0, func() -> bool: return g.ship.ground > 60.0)
+	_new_flight(g)
 	g.controls.throttle = -1.0
 	# the left thumb is often still pushing the stick when LAND is pressed
 	g.controls.steer = Vector2(0.0, 1.0)
@@ -524,8 +523,33 @@ func test_drive() -> void:
 			check(sun > 12.0 or id == "earth", "%s: the first visit comes by day (sun %.0f deg up)" % [id, sun])
 			var ahead := (pad - g.ship.position).normalized()
 			check(absf(g.ship.forward().dot(up)) < 0.5 and rad_to_deg(g.ship.forward().angle_to(ahead)) < 40.0, "%s: looks at it (nose %.0f deg, site %.0f deg off)" % [id, rad_to_deg(asin(g.ship.forward().dot(up))), rad_to_deg(g.ship.forward().angle_to(ahead))])
+	# giving up out there: the title screen shows the base again, and the next journey starts there
+	for far: float in [5.0, 120.0]:
+		g.set_course("saturn")
+		g.drive()
+		_fly(g, far, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+		var where := "in the middle of a drive" if g.ship.phase == Ship.Phase.DRIVE else "above " + g.world.ref.id
+		g.new_game()
+		var pad := g.site.point("pad") if g.site else Vector3.INF
+		check(g.world.ref.id == "earth" and g.ship.phase == Ship.Phase.LANDED and g.ship.position.distance_to(pad) < 4.0 and g.hero.position.distance_to(pad) < 80.0, "a new journey begins at the base, also " + where)
+		_new_flight(g)
 	g.queue_free()
 	await process_frame
+
+## From the main menu to a hundred steps above the pad, able to go anywhere.
+func _new_flight(g: Game) -> void:
+	g.new_game()
+	g.begin(false)
+	g.state.tiers["drive"] = 4
+	g.hero.place(g.ship.position - g.ship.basis.x * 6.0, g.ship.basis.x)
+	g.locked = 0.0
+	g.board()
+	_fly(g, 1.0, func() -> bool: return false)
+	g.land_or_launch()
+	_fly(g, 6.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	g.controls.throttle = 0.6
+	g.controls.steer = Vector2(0.0, 0.4)
+	_fly(g, 6.0, func() -> bool: return g.ship.ground > 60.0)
 
 func _fly(g: Game, limit: float, done: Callable) -> float:
 	var t := 0.0

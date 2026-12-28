@@ -4,8 +4,8 @@ render_mode unshaded, skip_vertex_transform, cull_disabled, depth_draw_never, bl
 // here they turn to the camera and mix those lights by where the sun stands (six-way lighting).
 #include "res://shaders/lib/atmo.gdshaderinc"
 
-uniform sampler2D tex_a : filter_linear_mipmap;      // light from right, above, viewer; opacity
-uniform sampler2D tex_b : filter_linear_mipmap;      // light from left, below, behind
+uniform sampler2D tex_a : filter_linear_mipmap_anisotropic, repeat_enable;      // light from right, above, viewer; opacity
+uniform sampler2D tex_b : filter_linear_mipmap_anisotropic, repeat_enable;      // light from left, below, behind
 uniform float reach = 11000.0;
 uniform float fade = 1.0;
 const vec2 HALF = vec2(0.5, 0.3125);                 // sprite is 1 x 0.625

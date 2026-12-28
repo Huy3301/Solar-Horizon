@@ -13,9 +13,9 @@ global uniform vec3 sh_atm_bme;
 global uniform vec3 sh_atm_bo;
 global uniform vec3 sh_atm_g;
 global uniform float sh_haze;            // thins the air in front of scenery (1 = physical)
-global uniform sampler2D sh_lut_t : filter_linear, repeat_disable;
-global uniform sampler2D sh_lut_ms : filter_linear, repeat_disable;
-global uniform sampler2D sh_lut_e : filter_linear, repeat_disable;
+global uniform sampler2D sh_lut_t : filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform sampler2D sh_lut_ms : filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform sampler2D sh_lut_e : filter_linear_mipmap_anisotropic, repeat_enable;
 
 const float A_PI = 3.14159265;
 

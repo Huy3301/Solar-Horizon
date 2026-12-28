@@ -3,12 +3,12 @@
 
 #include "res://shaders/lib/cube.gdshaderinc"
 
-uniform sampler2D dem_tex : filter_nearest, repeat_disable;  // 3x2 faces, RG = 16-bit height, B = mask
+uniform sampler2D dem_tex : filter_linear_mipmap_anisotropic, repeat_enable;  // 3x2 faces, RG = 16-bit height, B = mask
 uniform vec4 dem_info;         // face size incl. gutter, gutter, lowest height, step
 uniform float body_radius = 1000.0;
-uniform sampler2D tile0_h : filter_linear_mipmap, repeat_enable;
-uniform sampler2D tile1_h : filter_linear_mipmap, repeat_enable;
-uniform sampler2D tileb_h : filter_linear_mipmap, repeat_enable;
+uniform sampler2D tile0_h : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tile1_h : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tileb_h : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 tile_k;           // uv scale of tile 0, 1, b ; w = 1 for worlds with a sea level
 uniform vec4 tile_amp;         // amplitude of 0, 1, b on plains, b in rugged terrain
 uniform vec3 tile_texel;       // metres per texel

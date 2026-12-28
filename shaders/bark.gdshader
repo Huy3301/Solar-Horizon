@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode ambient_light_disabled, cull_back, diffuse_lambert, specular_disabled;
 #include "res://shaders/lib/lit.gdshaderinc"
-uniform sampler2D tex_noise : filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float reach = 50.0;
 varying vec3 v_ins;
 varying vec3 v_tr;

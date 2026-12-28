@@ -80,6 +80,8 @@ func _ready() -> void:
 	sun_light.shadow_bias = 0.06
 	sun_light.shadow_normal_bias = 3.4
 	sun_light.shadow_blur = 0.45
+	if Quality.plain_shadows:
+		sun_light.light_cull_mask &= ~(1 << 31)    # no layer, but a sign for the shader: tools/patch_engine.py
 	add_child(sun_light)
 	var we := WorldEnvironment.new()
 	env = Environment.new()
@@ -226,6 +228,7 @@ func enter(id: String, lon: float, lat: float, alt: float) -> void:
 	ref = sol.get_body(id)
 	frame = D3.tangent_frame(SolarSystem.dir_from_lonlat(ref, lon, lat))
 	origin_alt = alt
+	camera_alt = alt          # until the next picture; the old one belongs to another place
 	_ground_off = Vector2.ZERO
 	_use_body()
 

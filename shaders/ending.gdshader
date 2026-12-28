@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded;
 // Falling through the gate into somebody else's sky.
-uniform samplerCube sky : source_color, filter_linear_mipmap;
+uniform samplerCube sky : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float t = 0.0;
 uniform float aspect = 2.2;
 

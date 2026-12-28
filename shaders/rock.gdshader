@@ -3,8 +3,8 @@ render_mode ambient_light_disabled, cull_back, diffuse_lambert, specular_schlick
 // Scanned rocks, recoloured to belong to the world they lie on.
 #include "res://shaders/lib/lit.gdshaderinc"
 #include "res://shaders/lib/scan.gdshaderinc"
-uniform sampler2D tex_c : source_color, filter_linear_mipmap_anisotropic;
-uniform sampler2D tex_n : filter_linear_mipmap_anisotropic;
+uniform sampler2D tex_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_n : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 tint = vec3(1.0);
 uniform vec3 dust_color = vec3(0.3);
 uniform float dust = 0.3;

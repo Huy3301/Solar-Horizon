@@ -9,7 +9,7 @@ uniform float len = 6.0;               // length at full throttle
 uniform float dense = 1.0;             // thin little jets need more to show in daylight
 uniform vec3 tint : source_color = vec3(0.16, 0.42, 1.0);
 uniform vec3 hot : source_color = vec3(1.0, 0.90, 0.78);
-uniform sampler2D tex_noise : filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 const float TUBE = 2.3;                // tube radius in nozzle radii (Ship.tube)
 const int STEPS = 12;
 varying vec3 v_p;
@@ -68,12 +68,14 @@ void fragment() {
 	}
 	float dt = (t1 - t0) / float(STEPS);
 	float t = t0 + dt * (0.25 + 0.5 * fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))));
+	// the pixels next to this one may have been discarded, so the level of detail comes from the distance
+	float lod = max(log2(t * 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y) * 0.21 / r0 * float(textureSize(tex_noise, 0).x)), 2.0);
 	vec3 sum = vec3(0.0);
 	float shock = smoothstep(0.45, 1.3, power);
 	for (int i = 0; i < STEPS; i++) {
 		vec3 p = v_ro + rd * t;
 		float l = clamp(p.z / reach, 0.0, 1.0);
-		float n = texture(tex_noise, vec2((p.x - p.y) * 0.21 / r0, p.z * 0.09 / r0 - sh_time * 2.7)).r;
+		float n = textureLod(tex_noise, vec2((p.x - p.y) * 0.21 / r0, p.z * 0.09 / r0 - sh_time * 2.7), lod).r;
 		float r = r0 * mix(0.80, 1.35, sqrt(l)) * (0.82 + 0.36 * n * (0.3 + l));
 		float q = dot(p.xy, p.xy) / (r * r);
 		float end = 1.0 - l;

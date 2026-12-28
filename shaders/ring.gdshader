@@ -9,7 +9,7 @@ uniform vec3 to_sun = vec3(0.0, 1.0, 0.0);
 uniform vec3 sun_e = vec3(1.0);
 uniform vec3 oblate = vec3(1.0);
 uniform vec4 ring = vec4(0.0);
-uniform sampler2D ring_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D ring_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 
 varying vec3 v_p;      // position in body space, body radii
 varying vec3 v_eye;    // camera in body space, body radii

@@ -15,8 +15,10 @@ uniform float eye_height = 2.0;    // camera height above the ground
 uniform float half_quads = 48.0;   // half the ring width in quads
 uniform vec4 ground_xf;            // zw = offset that keeps ground textures still when the origin moves
 
-uniform samplerCube tex_albedo : source_color, filter_linear_mipmap;
-uniform samplerCube tex_normal : filter_linear_mipmap;
+// All textures of the game are read with the same filter and wrap. The driver of the newest Adreno chips now and then
+// reads a picture with the settings of another one, and then blocks of the ground flicker. See docs/RESEARCH.md.
+uniform samplerCube tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform samplerCube tex_normal : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tile0_m : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tile1_m : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tileb_m : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -126,11 +128,34 @@ void vertex() {
 	NORMAL = (VIEW_MATRIX * vec4(dw, 0.0)).xyz;
 }
 
+// Whatever needs the neighbouring pixels. A chip may return anything for it inside a branch that not all of them take,
+// so fragment() gets it before the first one.
+struct Around {
+	vec2 uv[3];      // place on the detail tiles, for each axis of the cube
+	vec4 duv[3];     // how much it changes to the next pixel: right in xy, down in zw
+	vec2 dx;         // the same for the tangent plane
+	vec2 dy;
+	vec2 dh;         // and for the height
+	vec3 relief;     // normal of the elevation model
+};
+
+Around look_around(vec3 d) {
+	Around a;
+	for (int i = 0; i < 3; i++) {
+		a.uv[i] = cube_warp(cube_st(d, i));
+		a.duv[i] = vec4(dFdx(a.uv[i]), dFdy(a.uv[i]));
+	}
+	a.dx = dFdx(v_plane);
+	a.dy = dFdy(v_plane);
+	a.dh = vec2(dFdx(v_misc.x), dFdy(v_misc.x));
+	a.relief = texture(tex_normal, d).xyz * 2.0 - 1.0;
+	return a;
+}
+
 // Combines the elevation-model normal with the slopes of the detail tiles (body space).
 // Returns the un-normalised normal, plus albedo variation and cavity, and two octaves of patchiness.
-vec3 macro_normal(vec3 d, vec3 gain, float mask, out float var, out float cav, out vec4 patchy, out vec2 buv) {
-	vec3 nb = texture(tex_normal, d).xyz * 2.0 - 1.0;
-	nb /= max(dot(nb, d), 0.15);
+vec3 macro_normal(vec3 d, Around near, vec3 gain, float mask, out float var, out float cav, out vec4 patchy, out vec2 buv) {
+	vec3 nb = near.relief / max(dot(near.relief, d), 0.15);
 	vec3 w = tile_weights(d);
 	vec3 grad = vec3(0.0);
 	var = 0.0;
@@ -140,10 +165,10 @@ vec3 macro_normal(vec3 d, vec3 gain, float mask, out float var, out float cav, o
 	vec3 vk = vec3(mask, 1.0 - mask, 0.45);
 	float km = body_radius * 0.7853982;
 	for (int i = 0; i < 3; i++) {
-		vec2 uv = cube_warp(cube_st(d, i));
-		vec2 dx = dFdx(uv);
-		vec2 dy = dFdy(uv);
 		if (w[i] > 0.004) {
+			vec2 uv = near.uv[i];
+			vec2 dx = near.duv[i].xy;
+			vec2 dy = near.duv[i].zw;
 			vec4 a = textureGrad(tile0_m, uv * tile_k.x, dx * tile_k.x, dy * tile_k.x);
 			vec4 b = textureGrad(tile1_m, uv * tile_k.y, dx * tile_k.y, dy * tile_k.y);
 			vec4 c = textureGrad(tileb_m, uv * tile_k.z, dx * tile_k.z, dy * tile_k.z);
@@ -204,14 +229,14 @@ Ground fetch_ground(sampler2D tc, sampler2D tn, vec2 pl, vec2 pb, vec2 gx, vec2 
 }
 
 // Shades solid ground. All lighting inputs come from the vertex stage.
-void shade_ground(vec3 d, vec3 macro, float land_detail,
+void shade_ground(vec3 d, vec3 macro, float land_detail, Around near,
 		out vec3 albedo, out vec3 nw, out float rough, out float ao, out vec4 patchy) {
 	float dist = v_misc.z;
 	float keep = 1.0 - v_misc.w;
 	vec3 gain = tile_gain(v_misc.xy) * keep;
 	float var, cav;
 	vec2 buv;
-	vec3 nb = macro_normal(d, gain, v_misc.y, var, cav, patchy, buv);
+	vec3 nb = macro_normal(d, near, gain, v_misc.y, var, cav, patchy, buv);
 	vec3 n = normalize(nb) * anchor;       // body -> render space (transpose)
 	vec3 up = d * anchor;
 	float flatness = dot(n, up);
@@ -225,8 +250,8 @@ void shade_ground(vec3 d, vec3 macro, float land_detail,
 	if (k > 0.004) {
 		float cliff = 1.0 - smoothstep(blend_k.x, blend_k.y, flatness);
 		vec2 pl = v_plane + ground_xf.zw;
-		vec2 gx = dFdx(v_plane);
-		vec2 gy = dFdy(v_plane);
+		vec2 gx = near.dx;
+		vec2 gy = near.dy;
 		float wb = clamp(v_misc.y * 0.7 + (0.92 - flatness) * 2.4 + var * 0.9 + pv * 1.2 + blend_k.z - 0.5, 0.0, 1.0);
 		wb *= 1.0 - v_misc.w * 0.8;
 		Ground a = fetch_ground(ga_c, ga_n, pl, buv, gx, gy, g_size.x, lev);
@@ -244,8 +269,8 @@ void shade_ground(vec3 d, vec3 macro, float land_detail,
 		if (cliff > 0.01) {
 			bool sx = abs(n.x) > abs(n.z);
 			vec2 cuv = sx ? vec2(pl.y, -v_misc.x) : vec2(pl.x, -v_misc.x);
-			vec2 cgx = sx ? vec2(gx.y, -dFdx(v_misc.x)) : vec2(gx.x, -dFdx(v_misc.x));
-			vec2 cgy = sx ? vec2(gy.y, -dFdy(v_misc.x)) : vec2(gy.x, -dFdy(v_misc.x));
+			vec2 cgx = vec2(sx ? gx.y : gx.x, -near.dh.x);
+			vec2 cgy = vec2(sx ? gy.y : gy.x, -near.dh.y);
 			Ground c = fetch_ground(gc_c, gc_n, cuv, cuv, cgx, cgy, g_size.z, lev);
 			c.albedo *= tint_c;
 			float wc = clamp((cliff * 2.0 - 1.0 + (c.height - 0.5) * 0.6) * 1.8 + 0.5, 0.0, 1.0);

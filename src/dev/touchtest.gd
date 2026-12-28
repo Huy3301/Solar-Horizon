@@ -34,6 +34,8 @@ func _ready() -> void:
 			Settings.quality = a.substr(6)
 		if a == "noshots":
 			shots = false
+		if a == "plain":           # shadows as on an Adreno 8xx
+			Quality.plain_shadows = true
 	if out == "":
 		out = "user://"
 	_t0 = Time.get_ticks_msec()

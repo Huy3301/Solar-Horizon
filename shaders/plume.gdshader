@@ -7,8 +7,8 @@ global uniform vec3 sh_sun_e;
 global uniform vec3 sh_center;
 global uniform float sh_radius;
 global uniform float sh_time;
-uniform sampler2D tex_plume : filter_linear_mipmap, repeat_disable;
-uniform sampler2D tex_noise : filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_plume : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float height = 4000.0;
 varying vec2 v_p;      // in plume heights: x from the axis, y up
 varying vec3 v_g;      // from the centre of the world, in its radii
@@ -33,7 +33,9 @@ void vertex() {
 
 void fragment() {
 	float r = length(v_p);
-	float dust = texture(tex_plume, vec2(abs(v_p.x) / 1.75, 1.0 - v_p.y / 1.1)).r;
+	vec2 uv = vec2(abs(v_p.x) / 1.75, 1.0 - v_p.y / 1.1);
+	vec2 rim = max(0.5 / vec2(textureSize(tex_plume, 0)), fwidth(uv) * 0.5);
+	float dust = texture(tex_plume, clamp(uv, rim, 1.0 - rim)).r;
 	float boil = texture(tex_noise, vec2(atan(v_p.x, v_p.y + 0.05) * 0.8, r * 0.45 - sh_time * 0.005)).r;
 	dust *= dust * mix(0.45, 1.55, boil);
 	// sunlight reaches the top long after the ground below is dark

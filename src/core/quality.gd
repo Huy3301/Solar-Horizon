@@ -23,6 +23,7 @@ static var _pm: Object
 static var _pm_tried := false
 static var headroom := 0.0
 static var _built := ""                ## what the shaders on the graphics chip were built for
+static var plain_shadows := mixes_up_samplers(RenderingServer.get_video_adapter_name())
 
 static func opt(k: String) -> Variant:
 	return SET[level][k]
@@ -47,6 +48,12 @@ static func detect() -> String:
 	if gpu.contains("mali"):
 		return "medium" if n >= 710 or (n >= 76 and n < 100) else "low"
 	return "medium" if ram > 5.5 else "low"
+
+## The driver of Adreno 8xx now and then reads a shadow map with the sampler of a picture, and blocks of ground flicker.
+## There World asks for shadows that are read like pictures. tools/patch_engine.py has the story.
+static func mixes_up_samplers(gpu: String) -> bool:
+	var m := RegEx.create_from_string("(?i)adreno\\D*(\\d+)").search(gpu)
+	return m != null and m.get_string(1).to_int() >= 800
 
 static func refresh() -> void:
 	level = Settings.quality if Settings.quality in LEVELS else detect()

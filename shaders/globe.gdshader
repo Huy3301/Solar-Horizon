@@ -4,10 +4,10 @@ render_mode unshaded, skip_vertex_transform, cull_back, depth_draw_never, fog_di
 #include "res://shaders/lib/atmo.gdshaderinc"
 #include "res://shaders/lib/grade.gdshaderinc"
 
-uniform samplerCube tex_albedo : source_color, filter_linear_mipmap;
-uniform samplerCube tex_normal : filter_linear_mipmap;
-uniform samplerCube tex_clouds : filter_linear_mipmap, hint_default_black;
-uniform samplerCube tex_night : filter_linear_mipmap, hint_default_black;
+uniform samplerCube tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform samplerCube tex_normal : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform samplerCube tex_clouds : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_black;
+uniform samplerCube tex_night : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_black;
 uniform float has_normal = 0.0;
 uniform float has_clouds = 0.0;
 uniform float has_ocean = 0.0;
@@ -23,7 +23,7 @@ uniform float rim_power = 3.0;
 uniform float lunar = 0.0;
 uniform float night_gain = 0.0;
 uniform vec4 ring = vec4(0.0);         // inner, outer radius (in body radii), opacity
-uniform sampler2D ring_tex : source_color, repeat_disable;
+uniform sampler2D ring_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float haze_front = 0.0;        // 1 = seen through another world's air, 2 = has the bound air itself
 
 varying vec3 v_d;
@@ -107,14 +107,9 @@ void fragment() {
 		// shadow of the rings on the cloud tops (body y = pole)
 		vec3 sb = to_sun * body_basis;
 		vec3 p = d * oblate;
-		float t = -p.y / sb.y;
-		if (t > 0.0) {
-			float rr = length(p + sb * t);
-			float u = (rr - ring.x) / (ring.y - ring.x);
-			if (u > 0.0 && u < 1.0) {
-				lit *= 1.0 - 0.75 * texture(ring_tex, vec2(u, 0.5)).a;
-			}
-		}
+		float t = -p.y / (abs(sb.y) > 1e-4 ? sb.y : 1e-4);
+		float u = (length(p + sb * t) - ring.x) / (ring.y - ring.x);
+		lit *= 1.0 - 0.75 * texture(ring_tex, vec2(u, 0.5)).a * step(0.0, t) * step(0.0, u) * step(u, 1.0);
 	}
 	float rim = pow(1.0 - ndv, rim_power);
 	lit += haze_front > 1.5 ? vec3(0.0) : rim_color * rim * (smoothstep(-0.25, 0.35, g)) * 0.5;

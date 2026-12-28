@@ -3,7 +3,7 @@ render_mode ambient_light_disabled, cull_disabled, specular_disabled;
 // Leaf cards. Light wraps around and shines through, wind comes in slow gusts.
 #include "res://shaders/lib/lit.gdshaderinc"
 global uniform float sh_time;
-uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float reach = 50.0;
 uniform float flutter = 0.1;
 varying vec3 v_ins;

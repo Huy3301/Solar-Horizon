@@ -6,8 +6,8 @@ render_mode unshaded, skip_vertex_transform, cull_disabled, depth_draw_never, bl
 #include "res://shaders/lib/atmo.gdshaderinc"
 
 global uniform float sh_time;
-uniform samplerCube tex_clouds : filter_linear_mipmap;
-uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform samplerCube tex_clouds : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D noise : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform mat3 anchor;
 uniform float alt = 1050.0;
 uniform float thickness = 220.0;
@@ -87,7 +87,16 @@ float density(vec3 d, vec2 dx, vec2 dy, int axis, float cov) {
 }
 
 void fragment() {
+	// what needs the neighbouring pixels comes first: once one of them is discarded it may be anything
 	vec3 d = normalize(v_dir);
+	float map = texture(tex_clouds, d).r;
+	vec3 cd = d * (sh_radius / 26000.0);
+	vec4 big = texture(noise, cd.xz + cd.y * 0.37);
+	vec3 a = abs(d);
+	int ax = a.x >= a.y ? (a.x >= a.z ? 0 : 2) : (a.y >= a.z ? 1 : 2);
+	vec2 m0 = cube_warp(cube_st(d, ax)) * (sh_radius * 0.7853982);
+	vec2 dx = dFdx(m0);
+	vec2 dy = dFdy(m0);
 	float ring = smoothstep(hole * 0.74, hole * 0.97, v_misc.x);
 	if (ring < 0.004) {
 		discard;
@@ -95,21 +104,11 @@ void fragment() {
 	// from orbit the billows are smaller than a pixel: there the map is the picture, and it is lit
 	// like the globe that takes over further out
 	float orbit = smoothstep(far.x, far.y, v_misc.x);
-	float map = texture(tex_clouds, d).r;
-	float cov = map;
 	// the map is coarse: scatter fair-weather cumulus through its gaps
-	vec3 cd = d * (sh_radius / 26000.0);
-	vec4 big = texture(noise, cd.xz + cd.y * 0.37);
-	cov = max(cov * 1.1, (big.a * 0.75 + big.r * 0.25) * fair - 0.06);
-	cov = clamp(cov, 0.0, 1.0);
+	float cov = clamp(max(map * 1.1, (big.a * 0.75 + big.r * 0.25) * fair - 0.06), 0.0, 1.0);
 	if (cov < 0.02) {
 		discard;
 	}
-	vec3 a = abs(d);
-	int ax = a.x >= a.y ? (a.x >= a.z ? 0 : 2) : (a.y >= a.z ? 1 : 2);
-	vec2 m0 = cube_warp(cube_st(d, ax)) * (sh_radius * 0.7853982);
-	vec2 dx = dFdx(m0);
-	vec2 dy = dFdy(m0);
 	// derivatives jump at cube edges
 	float dl = max(dot(dx, dx), dot(dy, dy));
 	float px = v_misc.x * 0.004 / max(v_misc.y, 0.05);

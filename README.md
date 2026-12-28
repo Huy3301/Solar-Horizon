@@ -87,7 +87,7 @@ too high it lowers the resolution first and the level second. You can choose for
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|
 | Resolution of the 3D picture | 60 % | 72 % | 85 % | 100 % |
-| Edge smoothing | off | 2× | 2× | 4× |
+| Edge smoothing | 2× | 2× | 2× | 4× |
 | Shadow map | 1024 | 2048 | 4096 | 4096 |
 | Rocks and plants | 35 % | 65 % | 100 % | 135 % |
 
@@ -137,10 +137,13 @@ Or open `project.godot` in Godot 4.7.2 and press F5. Signing, CI and the asset s
 
 * The test suite passes, and a bot plays the story from the first step to the last.
 * A touch test plays the game with fake fingers inside an Android 13 emulator: title, walking, jumping, scanning, menus,
-  boarding, take-off, flight, the trip to the Moon, landing, and stepping out.
+  boarding, take-off, flight, saving, the trip to the Moon, landing, stepping out, and a look at all seven landing sites.
+  Everything the graphics driver has to prepare is ready before play starts.
 * **It has not run on a real phone yet.** The emulator draws in software, so it says nothing about speed. What I can say is
   the load: about 200 draw calls and 200,000 triangles in a typical picture, 530 and 370,000 at worst. If it stutters or
   gets hot on yours, that is worth an issue with the model name.
+* The newest Snapdragon phones (Galaxy S25 and S26, for example) have a driver fault that makes the ground flicker in
+  other games made with this engine. This one is built to avoid it, but that too still has to be seen on a real phone.
 
 ## Credits
 

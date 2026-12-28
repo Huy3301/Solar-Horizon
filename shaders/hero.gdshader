@@ -4,9 +4,9 @@ render_mode ambient_light_disabled, cull_back, specular_schlick_ggx, diffuse_lam
 #include "res://shaders/lib/lit.gdshaderinc"
 
 global uniform float sh_time;
-uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic;
-uniform sampler2D tex_orm : filter_linear_mipmap_anisotropic;
-uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic;
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_orm : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 accent : source_color = vec3(1.0, 1.0, 1.0);   // recolours the orange paint
 uniform vec3 lamp_color : source_color = vec3(1.0, 0.42, 0.12);
 uniform float lamp = 1.0;

@@ -1,6 +1,7 @@
 extends Node
 ## Developer tool: plays a scripted scene and takes pictures of it.
-##   godot --path . res://src/dev/director.tscn -- script=<file.json> out=<dir> [ui=1]
+##   godot --path . res://src/dev/director.tscn -- script=<file.json> out=<dir> [ui=0] [plain]
+## With plain, shadows are read as on an Adreno 8xx (Quality.plain_shadows).
 ## The simulation is stepped at 30 Hz without drawing; frames are only rendered for "shot".
 
 const DT := 1.0 / 30.0
@@ -15,6 +16,8 @@ func _ready() -> void:
 		var kv := a.split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
 	out = args.get("out", out)
+	if args.has("plain"):
+		Quality.plain_shadows = true
 	DirAccess.make_dir_recursive_absolute(out)
 	if args.has("fresh"):
 		GameState.erase()

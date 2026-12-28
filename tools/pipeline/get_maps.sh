@@ -6,6 +6,6 @@ mkdir -p "$1"; cd "$1"
 while read -r name url; do
 	case "$name" in ''|'#'*) continue ;; esac
 	[ -s "$name" ] && continue
-	echo "$name"
+	mkdir -p "$(dirname "$name")"; echo "$name"
 	curl -fsSL --retry 4 --retry-delay 3 -o "$name.part" "$url" && mv "$name.part" "$name"
 done < "$LIST"

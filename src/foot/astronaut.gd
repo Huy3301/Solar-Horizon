@@ -23,7 +23,10 @@ const CATCH := 24.0                    ## how hard it brakes to get there
 ## How each world feels, tuned from its real gravity: [fall, jump height, ground grip]
 const FEEL := {
 	"earth": [15.0, 1.15, 30.0], "moon": [2.9, 2.7, 13.0], "mars": [5.6, 1.9, 19.0], "io": [3.1, 2.6, 14.0],
-	"europa": [2.6, 2.8, 11.0], "titan": [2.3, 2.9, 12.0], "pluto": [1.6, 3.2, 10.0]}
+	"europa": [2.6, 2.8, 11.0], "titan": [2.3, 2.9, 12.0], "pluto": [1.6, 3.2, 10.0],
+	"mercury": [5.6, 1.9, 19.0], "venus": [13.5, 1.2, 28.0], "ganymede": [2.7, 2.8, 12.5], "callisto": [2.5, 2.8, 12.0],
+	"triton": [1.8, 3.1, 10.5], "charon": [1.35, 3.4, 9.5], "enceladus": [1.15, 3.7, 9.0],
+	"jupiter": [22.0, 0.85, 36.0], "saturn": [15.5, 1.1, 30.0], "uranus": [13.5, 1.2, 28.0], "neptune": [16.0, 1.1, 30.0]}
 
 var world: World
 var vel := Vector3.ZERO

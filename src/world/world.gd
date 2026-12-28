@@ -475,7 +475,7 @@ func _load_async(b: SolarSystem.Body) -> void:
 
 ## The pictures the ground of a world is painted with: some 25 MB. _bind_field() finds them in memory.
 static func paints(id: String) -> PackedStringArray:
-	var all: Array = ["albedo.webp", "albedo.jpg", "normal.jpg", "clouds.jpg", "night.jpg"].map(func(f: String) -> String: return "planets/%s/%s" % [id, f])
+	var all: Array = ["ground.jpg", "albedo.webp", "albedo.jpg", "normal.jpg", "clouds.jpg", "night.jpg"].map(func(f: String) -> String: return "planets/%s/%s" % [id, f])
 	var s: Dictionary = Db.table("terrain")[id]
 	for t: String in s["tiles"]:
 		all.append("tiles/%s.png" % t)
@@ -511,7 +511,7 @@ func _bind_field() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/terrain_earth.gdshader" if ref.id == "earth" else "res://shaders/terrain_rock.gdshader")
 	field.apply_to(mat)
-	var alb := Celestial._tex(ref.id, ["albedo.webp", "albedo.jpg"])
+	var alb := Celestial._tex(ref.id, ["ground.jpg", "albedo.webp", "albedo.jpg"])       # where clouds hide it, the globe has another
 	mat.set_shader_parameter("tex_albedo", alb)
 	mat.set_shader_parameter("tex_normal", Celestial._tex(ref.id, ["normal.jpg"]))
 	for i in 3:

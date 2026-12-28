@@ -18,6 +18,10 @@ triton_color.tif https://planetarymaps.usgs.gov/mosaic/Triton_Voyager2_ClrMosaic
 pluto_gray.tif https://planetarymaps.usgs.gov/mosaic/Pluto_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif
 pluto_dem.tif https://planetarymaps.usgs.gov/mosaic/Pluto_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif
 charon_gray.tif https://planetarymaps.usgs.gov/mosaic/Charon_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif
+new/mercury_dem.tif https://planetarymaps.usgs.gov/mosaic/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif
+new/venus_dem.tif https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_Topography_Global_4641m_v02.tif
+new/venus_radar.tif https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_C3-MDIR_Global_Mosaic_2025m.tif
+new/charon_dem.tif https://planetarymaps.usgs.gov/mosaic/Charon_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif
 mercury.jpg https://www.solarsystemscope.com/textures/download/8k_mercury.jpg
 venus_atmo.jpg https://www.solarsystemscope.com/textures/download/4k_venus_atmosphere.jpg
 jupiter.jpg https://www.solarsystemscope.com/textures/download/8k_jupiter.jpg

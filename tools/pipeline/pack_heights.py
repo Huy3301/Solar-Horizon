@@ -9,7 +9,8 @@ import numpy as np
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'assets')
-STEP = {'earth': 0.5, 'moon': 0.5, 'mars': 0.5, 'io': 0.5, 'europa': 0.25, 'titan': 0.1, 'pluto': 0.25}
+STEP = {'earth': 0.5, 'moon': 0.5, 'mars': 0.5, 'io': 0.5, 'europa': 0.25, 'titan': 0.1, 'pluto': 0.25,
+        'mercury': 0.5, 'venus': 0.5, 'ganymede': 0.25, 'callisto': 0.25, 'enceladus': 0.05, 'triton': 0.1, 'charon': 0.25}
 
 
 def save(path, rgb):
@@ -57,4 +58,6 @@ if __name__ == '__main__':
         out = list(ex.map(tile, sorted(glob.glob(ROOT + '/tiles/*.hgt'))))
     for o in out: print(*o)
     if out:
-        json.dump({o[0]: o[1] for o in out}, open(ROOT + '/../data/tiles.json', 'w'), indent=1)
+        table = ROOT + '/../data/tiles.json'
+        known = json.load(open(table)) if os.path.exists(table) else {}
+        json.dump(dict(sorted((known | {o[0]: o[1] for o in out}).items())), open(table, 'w'), indent=1)

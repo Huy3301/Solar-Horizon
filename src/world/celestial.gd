@@ -210,6 +210,10 @@ static func _ring_mesh(r0: float, r1: float) -> ArrayMesh:
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
 
+## Its clouds never open: the globe shows them, and the ground has a picture of its own.
+static func veiled(id: String) -> bool:
+	return ResourceLoader.exists("res://assets/planets/%s/ground.jpg" % id)
+
 ## Swaps in the full-resolution maps while a world is the one we are at.
 func set_detail(id: String, on: bool) -> void:
 	var g: Globe = globes[id]
@@ -218,7 +222,7 @@ func set_detail(id: String, on: bool) -> void:
 	g.hi = on
 	if on:
 		g.mat.set_shader_parameter("tex_albedo", _tex(id, ["albedo.webp", "albedo.jpg"]))
-		var nt := _tex(id, ["normal.jpg"])
+		var nt := _tex(id, ["normal.jpg"]) if not veiled(id) else null
 		if nt:
 			g.mat.set_shader_parameter("tex_normal", nt)
 			g.mat.set_shader_parameter("has_normal", 1.0)

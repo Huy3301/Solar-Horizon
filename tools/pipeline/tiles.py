@@ -311,6 +311,7 @@ def voronoi(n, count, seed, jitterless=False):
         acc = np.zeros((count, 2)); c = np.zeros(count)
         np.add.at(acc, idx % count, s - off); np.add.at(c, idx % count, 1)
         pts = np.where(c[:, None] > 0, acc / np.maximum(c, 1)[:, None], pts) % 1.0
+    voronoi.pts = pts
     t = np.concatenate([pts + o for o in [(i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)]])
     tr = cKDTree(t)
     y, x = np.mgrid[0:n, 0:n] / n
@@ -492,6 +493,51 @@ def t_cells():
     H -= pit * 3.4 * amp
     H += pfbm(n, 40, 4, 107, beta=1.9) * 0.35
     alb = -0.34 * np.exp(-(E / 0.008) ** 2) + 0.05 * dome - 0.10 * pit * amp + pfbm(n, 7, 5, 108) * 0.05
+    return H, alb, size
+
+
+def t_grooves():
+    """Ganymede's bright lanes: the crust pulled apart into packs of parallel ridges, each pack with its own direction."""
+    n, size = 1024, 4096.0
+    f1, e, cid = voronoi(n, 17, 201)
+    pts = voronoi.pts
+    g = rng(202)
+    y, x = np.mgrid[0:n, 0:n] / n
+    k = len(pts)
+    th = g.random(k) * np.pi; lam = 62 + 95 * g.random(k) ** 1.4; amp = 5 + 10 * g.random(k); lev = g.random(k) * 26
+    old = g.random(k) < 0.24                              # dark, older ground between the lanes: craters instead of ridges
+    ox = (x - pts[cid, 0] + 0.5) % 1.0 - 0.5; oy = (y - pts[cid, 1] + 0.5) % 1.0 - 0.5
+    bend = pnoise(n, 3, 203) * 26 + pnoise(n, 9, 204) * 7
+    ph = ((ox * np.cos(th[cid]) + oy * np.sin(th[cid])) * size + bend) / lam[cid]
+    f = ph - np.floor(ph)
+    ridge = np.where(f < 0.60, f / 0.60, (1 - f) / 0.40)  # tilted fault blocks: one flank steeper
+    ridge = ridge * ridge * (3 - 2 * ridge)
+    fine = 0.5 + 0.5 * np.cos(ph * 2 * np.pi * 3.02 + pnoise(n, 6, 205))
+    swell = 0.55 + 0.45 * np.clip(pnoise(n, 5, 206), -1, 1)
+    edge = smooth(0.0, 0.016, e)
+    lanes = (ridge * amp[cid] + fine * 1.6) * swell * edge + lev[cid] * 0.55
+    hc, ac = craters(n, size / n, 207, 1500, 9.0, 170.0, b=1.9, soften=0.7, base=pfbm(n, 3, 4, 208, beta=2.4) * 5)
+    o = pblur(old[cid].astype(np.float64), 5)
+    H = lanes * (1 - o) + (hc + 5) * o - 13 * np.exp(-(e / 0.0065) ** 2) * (0.4 + 0.6 * smooth(-0.6, 0.8, pnoise(n, 4, 209)))
+    h2, a2 = craters(n, size / n, 210, 260, 9.0, 120.0, b=1.9, base=pblur(H, 0.8), fresh_pow=1.1)
+    H = h2 + pfbm(n, 70, 4, 211, beta=1.7) * 0.35
+    alb = (0.16 * ridge - 0.02) * (1 - o) - 0.42 * o + a2 * 0.7 + pfbm(n, 7, 5, 212) * 0.07
+    return H, alb, size
+
+
+def t_knobs():
+    """Callisto close up: every old crater rim has crumbled into bright icy spires that stand in smooth dark dust."""
+    n, size = 1024, 4096.0
+    hc, ac = craters(n, size / n, 221, 2300, 16.0, 420.0, b=1.7, soften=1.3, base=pfbm(n, 2, 4, 222, beta=2.5) * 14)
+    rim = smooth(0.5, 5.0, hc - pblur(hc, 13))
+    f1, e, cid = voronoi(n, 5200, 223)
+    lev = rng(224).random(5200) ** 2.2
+    cone = np.clip(1 - f1 / 0.0085, 0, 1) ** 0.85
+    where = np.clip(rim * 0.95 + smooth(1.1, 2.4, pnoise(n, 11, 225)) * 0.7, 0, 1)
+    spire = pwarp(cone * lev[cid], pfbm(n, 40, 3, 226) * 1.6, pfbm(n, 40, 3, 227) * 1.6).clip(0, 1) * pblur(where, 1.5)
+    H = pblur(hc, 2.2) + spire * 52 + where * 3 + pfbm(n, 50, 4, 228, beta=1.9) * 0.4
+    H = pblur(H, 0.6)
+    alb = -0.16 + 1.25 * smooth(0.02, 0.30, spire) + 0.34 * pblur(where, 2) + np.clip(ac, 0, 1) * 0.3 + pfbm(n, 7, 5, 229) * 0.07
     return H, alb, size
 
 

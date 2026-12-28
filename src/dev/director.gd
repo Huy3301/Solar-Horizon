@@ -173,9 +173,11 @@ func visit(c: Dictionary) -> void:
 	game.cam.switch(CameraRig.Mode.FOOT if game.on_foot else CameraRig.Mode.SHIP, 0.0)
 	game.cut()
 
-## With "film" every step is drawn and kept as film_0001.jpg and so on. Start Godot with --fixed-fps 30 for that.
+## With "film" every step is drawn and kept as film_0001.jpg and so on. Start Godot with --fixed-fps 30 for that; with
+## "each": 5 only every fifth is, and it wants --fixed-fps 6.
 func simulate(c: Dictionary) -> void:
 	var film: String = c.get("film", "")
+	var each := int(c.get("each", 1))
 	get_viewport().disable_3d = film == ""
 	if film != "":                              # shadows need a frame after 3D was off
 		await get_tree().process_frame
@@ -196,11 +198,11 @@ func simulate(c: Dictionary) -> void:
 		if ui and ui.has_method("tick"):
 			ui.call("tick", DT)
 		OS.delay_msec(int(c.get("rest", 0)))      # what a frame leaves the other threads, in milliseconds
-		if film != "":
+		if film != "" and i % each == each - 1:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [out, film, i], 0.93)
 			await get_tree().process_frame
-		elif i % 60 == 59:
+		elif film == "" and i % 60 == 59:
 			await get_tree().process_frame
 	get_viewport().disable_3d = false
 

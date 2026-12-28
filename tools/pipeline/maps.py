@@ -525,6 +525,108 @@ def do_pluto():
     globe_preview('pluto', lin2srgb(f), nrm, lon0=lon0, view_lon=(178, 120, 240, 0))
 
 
+def dem_average(name, step, scale=1.0, nodata=-32000, lo=None, hi=None):
+    """Reads a huge elevation model in blocks and averages step x step samples. Returns metres and what is known."""
+    a = tifffile.memmap(os.path.join(SRC, name), mode='r')
+    H, W = a.shape[0] // step, a.shape[1] // step
+    out = np.zeros((H, W), np.float32); cnt = np.zeros((H, W), np.float32)
+    for y in range(0, H, 64):
+        b = np.asarray(a[y * step:min(y + 64, H) * step, :W * step]).astype(np.float32)
+        ok = b > nodata
+        b = b * scale
+        if lo is not None: ok &= (b > lo) & (b < hi)
+        b = np.where(ok, b, 0)
+        n = b.shape[0] // step
+        out[y:y + n] = b.reshape(n, step, W, step).sum((1, 3)); cnt[y:y + n] = ok.reshape(n, step, W, step).sum((1, 3))
+    ok = cnt >= step * step * 0.4
+    return np.where(ok, out / np.maximum(cnt, 1), 0), ok
+
+
+def heal(a, valid, grow=9, detail_sigma=30, shift=0.37):
+    """fill_missing() without a seam where the map ends and without a step around every patch."""
+    p = a.shape[1] // 8
+    wrap = lambda x: np.concatenate([x[:, -p:], x, x[:, :p]], 1)
+    ok = cv2.erode(wrap(valid).astype(np.uint8), np.ones((grow, grow), np.uint8)) > 0
+    b = push_pull(wrap(a), ok)
+    for s in (24, 24, 12, 12, 6, 6, 3, 3, 1.5, 1.5):
+        b = np.where(ok, b, cv2.GaussianBlur(b, (0, 0), s))
+    b, ok = b[:, p:-p], ok[:, p:-p]
+    hp = (b - blur_wrap(b, detail_sigma)) * ok
+    n = int(a.shape[1] * shift)
+    there = np.roll(ok[::-1], n, 1)
+    detail = np.where(there, np.roll(hp[::-1], n, 1), np.roll(hp[:, ::-1], n * 2, 1))
+    far = cv2.distanceTransform((~wrap(ok)).astype(np.uint8), cv2.DIST_L2, 5)[:, p:-p]
+    return (b + detail * np.clip(far / (detail_sigma * 0.8), 0, 1)).astype(np.float32)
+
+
+def borrow(a, lo, hi, calm=0.4, sigma=30, turns=(0.5, 0.36, 0.64)):
+    """Half of a world that was only seen from afar is a blur in its map. Keeps the broad shades there, calmed down, and
+    borrows fine detail from the side that is sharp."""
+    a = a.astype(np.float32)
+    sharp = smooth(lo, hi, blur_wrap(np.abs(a - blur_wrap(a, 2)), 22)).astype(np.float32)
+    low = blur_wrap(a, sigma)
+    hp = a - low
+    mean = float((a * sharp).sum() / sharp.sum())
+    detail, w = np.zeros_like(a), np.zeros_like(a)
+    for i, t in enumerate(turns):                            # turned around the axis, and every other time upside down
+        f = 1 if i % 2 == 0 else -1
+        x = np.roll((hp * sharp)[::f], int(a.shape[1] * t), 1); s = np.roll(sharp[::f], int(a.shape[1] * t), 1)
+        k = (1 - w) * s
+        detail += x * k; w += k
+    dull = mean + (low - mean) * calm + detail
+    return dull + (a - dull) * sharp, sharp
+
+
+def around_pole(a, reach, n):
+    """The south end of a map (degrees from the pole) as seen from below the pole, without the distortion of the map."""
+    y, x = np.mgrid[0:n * 2, 0:n * 2].astype(np.float32)
+    u, v = (x + .5) / n - 1, (y + .5) / n - 1
+    H, W = a.shape
+    px = (np.degrees(np.arctan2(u, v)) % 360) / 360 * W - .5
+    py = (180 - np.hypot(u, v) * reach) / 180 * H - .5
+    e = np.concatenate([a, a[:, :2]], 1).astype(np.float32)
+    return cv2.resize(cv2.remap(e, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), (n, n), interpolation=cv2.INTER_AREA)
+
+
+def back_from_pole(p, reach, h, w):
+    r = (180 - (np.arange(h, dtype=np.float32) + .5) / h * 180)[:, None]
+    a = np.radians((np.arange(w, dtype=np.float32) + .5) / w * 360)[None]
+    n = p.shape[0]
+    x = (r / reach * np.sin(a) + 1) / 2 * n - .5; y = (r / reach * np.cos(a) + 1) / 2 * n - .5
+    return cv2.remap(p, x.astype(np.float32), y.astype(np.float32), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+
+def unshade(L, azimuth, reg=0.02):
+    """Heights from the shading in a picture (linear shape from shading, Pentland 1988): the light comes from the azimuth
+    (degrees, 0 = from the right, 90 = from the top). Undoes one derivative in that direction; what lies across it stays unknown and small."""
+    h, w = L.shape
+    F = np.fft.rfft2(L - L.mean())
+    fy = np.fft.fftfreq(h)[:, None]; fx = np.fft.rfftfreq(w)[None]
+    a = np.radians(azimuth)
+    D = 2j * np.pi * (fx * np.cos(a) - fy * np.sin(a))
+    k = np.hypot(fx, fy) + 1e-9
+    G = np.conj(-D) / (np.abs(D) ** 2 + (reg * 0.35 + k * 0.30) ** 2)
+    return np.fft.irfft2(F * G, (h, w)).astype(np.float32)
+
+
+def rugged(dem, sigma, lo, hi):
+    return smooth(lo, hi, np.sqrt(np.maximum(blur_wrap(dem ** 2, sigma) - blur_wrap(dem, sigma) ** 2, 0))).astype(np.float32)
+
+
+def solid(body, rgb, left, n, dem, rug, dem_left, hn, view_lon=None, lat=15.0, nn=None, name='albedo'):
+    """Everything a world needs that one can land on: colours (sRGB), heights in real metres, ruggedness."""
+    R, lon0, k = B(body)
+    f = cm.equirect_to_cube(srgb2lin(rgb).astype(np.float32), n, lon0, left, ss=2)
+    save_cube(body, name, lin2srgb(f), 'jpg', 93)
+    if name == 'albedo':
+        save_cube(body, 'albedo_lo', lin2srgb(down_faces(f, 256)), 'jpg', 90)
+    h, m = height_arrays(dem.astype(np.float32) * k, rug.astype(np.float32), lon0, dem_left, hn)
+    save_height(body, h, m)
+    nrm = normals(dem.astype(np.float32) * k, R, nn or n, lon0, dem_left)
+    save_cube(body, 'normal', nrm * .5 + .5, 'jpg', 93)
+    globe_preview(body, lin2srgb(down_faces(f, 512)), down_faces(nrm, 512), lon0=lon0, view_lon=view_lon, lat=lat)
+
+
 def simple(body, src, left, n, grade, bump=0.0, bump_sigma=8, nodata=None, width=4096, lo=None):
     R, lon0, k = B(body)
     a = load(src, width) / 255
@@ -555,11 +657,38 @@ def tone(mult, sat=1.0, gamma=1.0):
 
 
 def do_mercury():
-    simple('mercury', 'mercury.jpg', -180, 512, lambda a: np.clip((ramp(np.clip((lum(a) - 0.12) / 0.8, 0, 1), [(0, (0.23, 0.21, 0.20)), (0.5, (0.47, 0.44, 0.41)), (1, (0.80, 0.77, 0.73))])), 0, 1), bump=9000, bump_sigma=12)
+    c = load('mercury.jpg', 8192) / 255
+    L = np.clip((lum(c) - 0.12) / 0.80, 0, 1)
+    low = blur_wrap(L, 220)
+    L = np.clip((L - low * 0.35 + low.mean() * 0.35 - 0.30) * 1.45 + 0.36, 0, 1)
+    # old ground is brownish and dark; what fresh impacts threw out is pale and a little blue
+    rgb = ramp(L, [(0, (0.225, 0.195, 0.170)), (0.30, (0.345, 0.308, 0.275)), (0.55, (0.475, 0.440, 0.405)), (0.80, (0.660, 0.650, 0.640)), (1, (0.860, 0.875, 0.890))])
+    dem, ok = dem_average('new/mercury_dem.tif', 3, 0.5)
+    dem = push_pull(dem, ok)
+    solid('mercury', rgb, -180, 1024, dem, rugged(dem, 7, 130, 640), 0, 1024, view_lon=(58, 160, 250, 330))
 
 
 def do_venus():
-    simple('venus', 'venus_atmo.jpg', -180, 512, tone((1.0, 0.97, 0.88), 0.75, 0.9))
+    R, lon0, k = B('venus')
+    # from outside: the cloud tops
+    c = tone((1.0, 0.97, 0.88), 0.75, 0.9)(load('venus_atmo.jpg', 4096) / 255)
+    f = cm.equirect_to_cube(srgb2lin(c).astype(np.float32), 512, lon0, -180, ss=2)
+    save_cube('venus', 'albedo', lin2srgb(f), 'jpg', 93)
+    globe_preview('venus', lin2srgb(f), None, '_clouds', lon0=lon0)
+    # below them: what the radar of Magellan saw. Rough ground is bright to it, and so are the frosted summits
+    dem, ok = dem_average('new/venus_dem.tif', 1)
+    dem = push_pull(dem, ok).astype(np.float32)
+    r, seen = dem_average('new/venus_radar.tif', 3, 1.0, 1)
+    r = r / 255
+    r = np.where(seen, r, push_pull(r, seen))
+    t = np.clip((r - blur_wrap(r, 200) * 0.4 + 0.4 * r.mean() - 0.20) / 0.52, 0, 1).astype(np.float32)
+    rgb = ramp(t, [(0, (0.205, 0.170, 0.140)), (0.35, (0.335, 0.275, 0.215)), (0.65, (0.500, 0.415, 0.320)), (1, (0.720, 0.640, 0.520))])
+    z = cv2.resize(dem, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_LINEAR)
+    frost = smooth(3600, 5200, z)[..., None] * 0.55
+    rgb = rgb * (1 - frost) + np.array([0.86, 0.82, 0.72], np.float32) * frost
+    small = cv2.resize(r.astype(np.float32), (dem.shape[1], dem.shape[0]), interpolation=cv2.INTER_AREA)
+    dem = blur_wrap(dem, 1.2) + 420 * (small - blur_wrap(small, 9))
+    solid('venus', rgb, -180, 1024, dem, np.clip(rugged(dem, 6, 90, 620) + 0.5 * smooth(0.45, 0.75, blur_wrap(small, 4)), 0, 1), -180, 1024, view_lon=(303, 195, 0, 95), name='ground')
 
 
 def do_jupiter():
@@ -584,23 +713,98 @@ def do_neptune():
 
 
 def do_ganymede():
-    simple('ganymede', 'ganymede_color.tif', 0, 512, tone((1.0, 0.95, 0.90), 0.75, 0.92), bump=2600, nodata=0.02)
+    c = load('ganymede_color.tif', 8192) / 255
+    c = fill_missing(c, lum(c) > 0.02)
+    low = blur_wrap(lum(c), 420)
+    L = np.clip(lum(c) - low * 0.30 + low.mean() * 0.30, 0, 1)
+    hue = c / (lum(c)[..., None] + 1e-3)
+    hue = 1 + (blur_wrap(hue, 30) - 1) * 0.35                # the mosaic was pieced together: keep only a hint of its hues
+    t = np.clip((L - 0.16) / 0.62, 0, 1)
+    rgb = np.clip(ramp(t, [(0, (0.235, 0.195, 0.165)), (0.30, (0.400, 0.350, 0.305)), (0.60, (0.640, 0.605, 0.560)), (1, (0.930, 0.930, 0.915))]) * hue, 0, 1)
+    ls = cv2.resize(L.astype(np.float32), (4096, 2048), interpolation=cv2.INTER_AREA)
+    d = dir_grid(2048, 4096, 0, B('ganymede')[1])
+    bright = smooth(0.34, 0.60, blur_wrap(ls, 5))
+    # ice stands high, dust collects in the lows
+    dem = 2300 * (blur_wrap(ls, 1.2) - blur_wrap(ls, 26)) + 500 * (blur_wrap(ls, 30) - 0.45) + 420 * fbm(d, 4, 5, 21) + 260 * fbm(d, 26, 4, 22)
+    rug = np.clip(1.0 - bright, 0, 1)
+    solid('ganymede', rgb, 0, 1024, dem, rug, 0, 512, view_lon=(289, 200, 100, 20), lat=30)
 
 
 def do_callisto():
-    simple('callisto', 'callisto_gray.tif', 0, 512, g_ramp([(0, (0.16, 0.13, 0.11)), (0.35, (0.34, 0.29, 0.245)), (0.7, (0.58, 0.53, 0.47)), (1, (0.90, 0.88, 0.84))]), bump=2600, nodata=0.02)
+    a = load('callisto_gray.tif', 8192) / 255
+    a = fill_missing(a, a > 0.02)
+    low = blur_wrap(a, 300)
+    a = np.clip(a - low * 0.45 + low.mean() * 0.45, 0, 1)
+    t = np.clip((a - 0.06) / 0.62, 0, 1)
+    rgb = ramp(t, [(0, (0.170, 0.140, 0.115)), (0.28, (0.315, 0.268, 0.225)), (0.60, (0.560, 0.510, 0.455)), (1, (0.930, 0.915, 0.885))])
+    ls = cv2.resize(a.astype(np.float32), (4096, 2048), interpolation=cv2.INTER_AREA)
+    d = dir_grid(2048, 4096, 0, B('callisto')[1])
+    # the rings around Valhalla are too worn to show in one picture: scarps, one behind the other
+    v = cm.lonlat_to_dir(304.0, 14.7, B('callisto')[1])
+    ang = np.degrees(np.arccos(np.clip(d @ v, -1, 1))) + 0.9 * fbm(d, 9, 4, 31)
+    ring = (ang % 2.1) / 2.1
+    ring = np.where(ring < 0.75, ring / 0.75, (1 - ring) / 0.25) * smooth(6.5, 9.0, ang) * (1 - smooth(20, 36, ang))
+    dem = 2600 * (blur_wrap(ls, 1.2) - blur_wrap(ls, 24)) + 700 * fbm(d, 5, 5, 32) + 420 * fbm(d, 30, 4, 33) + 900 * ring
+    rug = np.clip(smooth(0.05, 0.5, fbm(d, 11, 4, 34) + ring * 0.6 + 0.12), 0, 1)
+    solid('callisto', rgb, 0, 1024, dem, rug, 0, 512, view_lon=(304, 40, 130, 220))
 
 
 def do_enceladus():
-    simple('enceladus', 'enceladus_gray.tif', 0, 512, g_ramp([(0, (0.70, 0.78, 0.84)), (0.45, (0.90, 0.93, 0.95)), (1, (1.0, 1.0, 1.0))]), bump=1500, bump_sigma=20)
+    a = load('enceladus_gray.tif', 8192) / 255
+    lat = np.linspace(90, -90, a.shape[0])[:, None].astype(np.float32)
+    t = np.clip((a - 0.5) * 1.1 + 0.5, 0, 1)
+    rgb = ramp(t, [(0, (0.560, 0.680, 0.775)), (0.38, (0.830, 0.885, 0.925)), (0.60, (0.930, 0.955, 0.970)), (1, (1.0, 1.0, 1.0))])
+    # coarse bluish ice lies bare in the cracks of the south
+    crack = np.clip(blur_wrap(np.clip(0.46 - a, 0, 1), 2.0) * 9, 0, 1) * smooth(-58, -72, lat)
+    rgb = rgb * (1 - crack[..., None] * 0.55) + np.array([0.33, 0.60, 0.72], np.float32) * crack[..., None] * 0.55
+    ls = cv2.resize(a.astype(np.float32), (4096, 2048), interpolation=cv2.INTER_AREA)
+    lt = np.linspace(90, -90, 2048)[:, None].astype(np.float32)
+    # the mosaic shows slopes, not colours, lit from the west; around the pole it is pieced together and dark simply means deep
+    side = unshade(ls, 180.0)
+    side = (side - blur_wrap(side, 40)) * 15 * np.cos(np.radians(lt))
+    south = around_pole(a, 50.0, 2048)                       # 0.05 degrees a pixel
+    south = (cv2.GaussianBlur(south, (0, 0), 3.2) - cv2.GaussianBlur(south, (0, 0), 34)) * 1900
+    pole = back_from_pole(south, 50.0, 2048, 4096)
+    w = smooth(-48, -62, lt)
+    d = dir_grid(2048, 4096, 0, B('enceladus')[1])
+    dem = np.clip(side, -1500, 1500) * (1 - w) + pole * w + 380 * fbm(d, 4, 5, 41)
+    solid('enceladus', rgb, 0, 1024, dem, np.clip(rugged(dem, 6, 90, 420), 0, 1), 0, 512, view_lon=(330, 158, 60, 240), lat=-35)
 
 
 def do_triton():
-    simple('triton', 'triton_color.tif', -180, 512, tone((1.05, 0.93, 0.90), 0.30, 0.85), bump=900, nodata=0.03)
+    c = load('triton_color.tif', 8192) / 255
+    c = fill_missing(c, lum(c) > 0.03, detail_sigma=30)
+    L = lum(c)
+    lat = np.linspace(90, -90, L.shape[0])[:, None].astype(np.float32)
+    low = blur_wrap(L, 340)
+    L = np.clip(L - low * 0.25 + low.mean() * 0.25, 0, 1)
+    t = np.clip((L - 0.24) / 0.56, 0, 1)
+    south = smooth(6, -22, lat + 7 * np.sin(np.linspace(0, 8 * np.pi, L.shape[1]))[None])
+    # pink ice of nitrogen and methane in the south, greyish older ground in the north
+    cap = ramp(t, [(0, (0.300, 0.250, 0.235)), (0.35, (0.660, 0.560, 0.510)), (0.70, (0.890, 0.805, 0.755)), (1, (0.985, 0.955, 0.925))])
+    old = ramp(t, [(0, (0.330, 0.310, 0.295)), (0.45, (0.560, 0.560, 0.550)), (1, (0.860, 0.880, 0.875))])
+    rgb = old * (1 - south[..., None]) + cap * south[..., None]
+    ls = cv2.resize(L.astype(np.float32), (4096, 2048), interpolation=cv2.INTER_AREA)
+    ss = cv2.resize(south.astype(np.float32), (4096, 2048), interpolation=cv2.INTER_AREA)
+    d = dir_grid(2048, 4096, -180, B('triton')[1])
+    dem = 900 * (blur_wrap(ls, 1.4) - blur_wrap(ls, 22)) + 200 * fbm(d, 5, 5, 51) + 130 * ss
+    solid('triton', rgb, -180, 1024, dem, np.clip(ss, 0, 1), -180, 512, view_lon=(0, 40, 280, 160), lat=-20)
 
 
 def do_charon():
-    simple('charon', 'charon_gray.tif', -180, 512, lambda a: g_ramp([(0, (0.20, 0.185, 0.18)), (0.5, (0.47, 0.455, 0.445)), (1, (0.78, 0.77, 0.76))])(a) * (1 - smooth(55, 80, np.linspace(90, -90, a.shape[0]))[:, None, None] * (1 - np.array([0.80, 0.60, 0.52], np.float32))), bump=5000, nodata=0.02)
+    a = load('charon_gray.tif', 8192) / 255
+    a, sharp = borrow(heal(a, a > 0.03, grow=13), 0.0035, 0.0085)
+    low = blur_wrap(a, 300)
+    a = np.clip(a - low * 0.25 + low.mean() * 0.25, 0, 1)
+    rgb = ramp(np.clip((a - 0.12) / 0.62, 0, 1), [(0, (0.215, 0.200, 0.195)), (0.40, (0.420, 0.408, 0.400)), (0.75, (0.640, 0.632, 0.622)), (1, (0.850, 0.850, 0.850))])
+    lat = np.linspace(90, -90, a.shape[0])[:, None].astype(np.float32)
+    red = smooth(52, 78, lat)[..., None]                     # what leaks out of Pluto's air freezes onto the pole and turns red
+    rgb = rgb * (1 - red * (1 - np.array([0.82, 0.58, 0.48], np.float32)))
+    dem, ok = dem_average('new/charon_dem.tif', 3, 1.0, -32000, -9500, 5200)
+    dem = heal(dem, ok, grow=11)
+    ls = cv2.resize(a.astype(np.float32), (dem.shape[1], dem.shape[0]), interpolation=cv2.INTER_AREA)
+    dem = blur_wrap(dem.astype(np.float32), 0.8) + 700 * (ls - blur_wrap(ls, 8))
+    solid('charon', rgb, -180, 1024, dem, rugged(dem, 8, 190, 900), -180, 1024, view_lon=(294, 0, 90, 180), nn=512)
 
 
 if __name__ == '__main__':

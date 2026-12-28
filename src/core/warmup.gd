@@ -48,8 +48,8 @@ func _ready() -> void:
 	# Each kind of mesh needs its own version of a shader. The flat ones are in the scene. These are the others:
 	# whatever is out there already, what grows elsewhere, and what only comes later in the story.
 	var out_there := world.get_parent().find_children("*", "GeometryInstance3D", true, false)
-	for s: String in ["terrain_rock", "terrain_earth"]:
-		_sample(world.clip.sample(), _material(s))
+	for s: String in ["terrain_rock", "terrain_earth", "terrain_gas"]:
+		_sample(Clipmap.sample(), _material(s))
 	for i: GeometryInstance3D in out_there:
 		if i is MeshInstance3D:
 			_sample((i as MeshInstance3D).mesh, i.material_override)

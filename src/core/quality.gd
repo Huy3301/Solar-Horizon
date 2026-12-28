@@ -119,7 +119,10 @@ static func _world_opts(w: World) -> void:
 ## After a change in the settings screen, or, with in_play, when the governor steps down.
 static func apply_all(w: World, v: Viewport, in_play := false) -> void:
 	var was := level
+	var before := scale
 	refresh()
+	if in_play or level == was:            # what the phone could do so far still holds: more has to be earned (see watch)
+		scale = minf(before, scale)
 	if level != was and not in_play:
 		note = ""
 		Settings.no_plain = false
@@ -128,6 +131,7 @@ static func apply_all(w: World, v: Viewport, in_play := false) -> void:
 	if level != was:
 		_world_opts(w)
 		w.rebuild_terrain()
+		w.quality_changed.emit()
 	if fresh:
 		Warmup.start(w)
 

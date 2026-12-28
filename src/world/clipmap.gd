@@ -15,6 +15,7 @@ var bounds := Vector2(-100, 100)
 var shadow_levels := 0
 
 var _meshes: Array = []         # [variant 0..3][block 0..8] -> ArrayMesh
+static var _small: ArrayMesh
 var _inst: Array[RID] = []
 var _state: PackedInt64Array = []
 var _shown: PackedByteArray = []
@@ -50,9 +51,11 @@ func _exit_tree() -> void:
 		RenderingServer.free_rid(r)
 	_inst.clear()
 
-## Any one of the meshes; they all have the same format.
-func sample() -> Mesh:
-	return _meshes[0][0]
+## A tiny piece in the format of all the others, also for where there is no ground at all.
+static func sample() -> Mesh:
+	if _small == null:
+		_small = _grid(0, 0, 1, 1, 0)
+	return _small
 
 func _edge(q: int, d: int) -> int:
 	# block border in grid units; the inner borders shift by the parity of the finer level
@@ -65,15 +68,14 @@ func _build_meshes() -> void:
 		var dz := variant >> 1
 		var row: Array = []
 		for b: Array in _BLOCKS:
-			row.append(_grid(_edge(b[0], dx), _edge(b[1], dz), _edge(b[2], dx), _edge(b[3], dz)))
+			row.append(_grid(_edge(b[0], dx), _edge(b[1], dz), _edge(b[2], dx), _edge(b[3], dz), n / 2))
 		_meshes.append(row)
 
-func _grid(x0: int, z0: int, x1: int, z1: int) -> ArrayMesh:
+static func _grid(x0: int, z0: int, x1: int, z1: int, half: int) -> ArrayMesh:
 	var w := x1 - x0 + 1
 	var h := z1 - z0 + 1
 	var v := PackedVector3Array()
 	v.resize(w * h)
-	var half := n / 2
 	for z in h:
 		for x in w:
 			v[z * w + x] = Vector3(x0 + x - half, 0, z0 + z - half)

@@ -339,8 +339,69 @@ func test_governor() -> void:
 	check(Quality._slow > 9.0, "still too slow: time for a lower level")
 	play.call(16.7, 400.0)
 	near(Quality.scale, top, 0.001, "and it comes back when there is room again")
+	await _steps_down()
 	Settings.quality = "auto"
+	Settings.tuned = ""
 	Quality.refresh()
+
+## A lower level in the middle of the game: fewer pixels, not more, and less in the grass without a gap in it.
+func _steps_down() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	g.locked = 0.0
+	Settings.quality = "auto"
+	Settings.tuned = "high"
+	Quality.apply_all(g.world, root)
+	g.step(1.0 / 30.0)
+	g.scatter.fill_now(g.cam.position)
+	var places: float = g.scatter._layers[0].d["n"]
+	var cells := g.scatter._cells.size()
+	Quality.scale = 0.5
+	Quality.apply_view(root)
+	Settings.tuned = "medium"
+	Quality.apply_all(g.world, root, true)
+	near(root.scaling_3d_scale, 0.5, 0.001, "a lower level never means more pixels")
+	check(g.world.clip.n == Quality.SET["medium"]["quads"], "it means coarser ground")
+	check(g.scatter._layers[0].count == roundi(places * float(Quality.SET["medium"]["scatter"])), "and fewer plants (%d of %d places)" % [g.scatter._layers[0].count, roundi(places)])
+	var least := cells
+	var took := 0.0
+	var old := func() -> int: return g.scatter._cells.values().filter(func(c: Scatter.Cell) -> bool: return c.count != g.scatter._layers[c.layer].count).size()
+	while took < 20.0 and int(old.call()) > 0:
+		g.scatter.update(g.cam.position, 1.0 / 30.0)
+		least = mini(least, g.scatter._cells.size())
+		OS.delay_msec(4)
+		took += 1.0 / 30.0
+	check(int(old.call()) == 0 and least > cells * 0.95, "one patch after the other, without gaps (%.1f s, %d of %d there at the worst)" % [took, least, cells])
+	Quality.scale = 0.5
+	for i in 9000:
+		Quality.watch(0.0167)
+	near(Quality.scale, Quality.SET["medium"]["scale"], 0.001, "and the pixels come back once there is time for them")
+	# another choice in the settings where no ground is loaded: on the way to another world
+	for body: String in ["saturn", "io", "earth"]:
+		var b := g.world.sol.get_body(body)
+		g.world._fields.erase(body)
+		if g.world.ref != b:
+			g.world._switch(b, g.cam.position)
+		g.world.field = null
+		Settings.quality = "ultra" if Settings.quality != "ultra" else "low"
+		Quality.apply_all(g.world, root)
+		check(g.world.clip == null, "%s: no ground yet" % body)
+		var warm := root.find_children("*", "Warmup", true, false)
+		check(not warm.is_empty() and warm[-1].get_node("World").get_child_count() > 25, "%s: every shader is built all the same" % body)
+		for i in 5:
+			await process_frame
+		check(root.find_children("*", "Warmup", true, false).is_empty(), "%s: and that comes to an end" % body)
+		var d := Db.site(body)
+		g._enter(body, d["lon"], d["lat"])
+		g._park_on_pad()
+		g.step(1.0 / 30.0)
+		check(g.world.clip != null and g.world.clip.n == Quality.opt("quads"), "%s: then the ground comes, in the new way" % body)
+	Quality.survived()
+	g.queue_free()
+	await process_frame
 
 # ---------------------------------------------------------------- places
 

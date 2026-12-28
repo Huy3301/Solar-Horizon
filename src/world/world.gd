@@ -10,6 +10,7 @@ extends Node3D
 signal rebased(xf: Transform3D)            ## old render space -> new render space
 signal reference_changed(id: String)
 signal surface_ready(id: String)
+signal quality_changed
 
 const TERRAIN_RANGE := 2.0                 ## in radii: beyond this the globe takes over
 const LOAD_RANGE := 45.0

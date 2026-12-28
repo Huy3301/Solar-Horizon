@@ -94,6 +94,7 @@ func _ready() -> void:
 	scatter.name = "Scatter"
 	scatter.world = world
 	add_child(scatter)
+	world.quality_changed.connect(scatter.retune)
 	footing.scatter = scatter
 	story = Story.new()
 	story.game = self

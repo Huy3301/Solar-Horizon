@@ -93,7 +93,6 @@ func _graphics() -> void:
 	_due = 0.0
 	tablet.wake()
 	Quality.apply_all(game.world, get_viewport())
-	game.scatter.set_body(game.world.ref.id, game.site) if game.site else game.scatter.clear()
 
 func _apply(key: String) -> void:
 	match key:

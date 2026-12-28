@@ -156,6 +156,7 @@ func retune() -> void:
 	if body == "" or a == amount:
 		return
 	amount = a
+	_known.clear()
 	for y in _layers:
 		y.count = maxi(roundi(float(y.d["n"]) * amount), 1)
 

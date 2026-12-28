@@ -125,6 +125,7 @@ pip install numpy scipy numba opencv-python-headless pillow tifffile imagecodecs
 | Air | `python tools/pipeline/atmosphere.py assets/atmo previews` |
 | Milky Way and stars | `python tools/pipeline/sky.py maps assets/sky` |
 | Clouds | `python tools/pipeline/cumulus.py`, `python tools/pipeline/noise.py assets/noise` |
+| Io's plume | `python tools/pipeline/plume.py assets/fx/plume.png` |
 | Ground scans | `python tools/pipeline/materials.py downloads assets/ground`, `python tools/pipeline/frost.py assets/ground` |
 | Rocks | `python tools/models/rocks.py downloads assets/scatter work` |
 | Plants | `python tools/models/plants.py assets/scatter work` |

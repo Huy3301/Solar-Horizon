@@ -80,9 +80,19 @@ takes over. (`tools/pipeline/cumulus.py`)
 whole field, it breaks up into street lamps that are worked out in the shader. A lamp smaller than a screen pixel is
 drawn a pixel wide and dimmer, so nothing flickers. (`city_lights()` in `shaders/terrain_earth.gdshader`)
 
+**A volcano on the horizon.** Io's plumes are fountains without air: every grain flies a parabola, and where the
+parabolas pile up they form an umbrella. The dust leaves the ground at [about 0.5 km/s in the small ones and 1 km/s in
+the big ones][plume], which in Io's gravity means some 70 and 280 km up. A script follows 24 million grains and adds
+them up along the line of sight. The result is one picture of 12 kilobytes on one flat rectangle that turns with the
+camera, lit in the shader. (`tools/pipeline/plume.py`, `shaders/plume.gdshader`)
+
 **Dusty worlds without air** use the Lommel-Seeliger law and a small opposition surge instead of plain Lambert
 shading. That is why the full Moon looks flat like a disc and not like a ball. (`light()` in
 `shaders/lib/terrain.gdshaderinc`)
+
+**Footprints.** The Moon keeps them, so the game does too, on every dusty or icy world: 220 small rectangles, the
+oldest one becoming the newest. Each works out a sunken sole with a little wall round it and draws only the shadow
+that relief throws, so it fits any ground in any light. (`shaders/footprint.gdshader`)
 
 ## 4. Two thumbs
 
@@ -141,7 +151,7 @@ Rendering: [Godot renderers][grend] · [Godot rendering architecture][arch] · [
 [Vulkan guide: tile-based rendering][tbr] · [Qualcomm: tiling][qcom] · [ADPF][adpf] · [ADPF best practices][adpfbp]
 
 Planets and sky: [Geometry clipmaps, GPU Gems 2][gems] · [Spherical clipmaps][sclip] · [Biplanar mapping][iq] ·
-[Triplanar mapping][tri] · [Hillaire 2020][hill] · [slides][hills] · [pl-sky][plsky]
+[Triplanar mapping][tri] · [Hillaire 2020][hill] · [slides][hills] · [pl-sky][plsky] · [Plumes on Io, USGS][plume]
 
 Play: [Apple: game controls][applectl] · [Apple: onboarding][appleonb] · [Android: controller pitfalls][padpit] ·
 [Virtual dual sticks][dual] · [Virtual joystick design][joy] · [Unity: first-time experience][unity] ·
@@ -172,6 +182,7 @@ Where the maps, scans and fonts come from is in [assets/LICENSES.md](../assets/L
 [hill]: https://diglib.eg.org/items/8a3e5350-18b3-46bd-9274-3add5af88c75/full
 [hills]: https://blog.selfshadow.com/publications/s2020-shading-course/hillaire/s2020_pbs_hillaire_slides.pdf
 [plsky]: https://github.com/hoffstadt/pl-sky
+[plume]: https://pubs.usgs.gov/publication/70011210
 [applectl]: https://developer.apple.com/design/human-interface-guidelines/game-controls.md
 [appleonb]: https://developer.apple.com/app-store/onboarding-for-games/
 [padpit]: https://developer.android.com/games/sdk/game-controller/common-pitfalls

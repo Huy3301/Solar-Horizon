@@ -86,6 +86,8 @@ func build(w: World, state: GameState) -> void:
 			relay.mark_done()
 	if data.has("lava"):
 		_make_lava(data["lava"])
+	if data.has("plume"):
+		_make_plume(data["plume"])
 
 func _face(x: float, z: float, deg: float) -> Basis:
 	return Basis(Quaternion(Vector3.UP, up_of(x, z))) * Basis(Vector3.UP, -deg_to_rad(deg))
@@ -186,3 +188,24 @@ func tick(dt: float) -> void:
 
 func point(tag: String) -> Vector3:
 	return transform * (tags.get(tag, Vector3.ZERO) as Vector3)
+
+## A volcano over the horizon: east, south and the height of its umbrella, in metres.
+func _make_plume(l: Array) -> void:
+	var q := QuadMesh.new()
+	q.size = Vector2(3.5, 1.1)
+	q.center_offset = Vector3(0.0, 0.55, 0.0)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/plume.gdshader")
+	m.set_shader_parameter("tex_plume", load("res://assets/fx/plume.png"))
+	m.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
+	m.set_shader_parameter("height", float(l[2]))
+	m.render_priority = -30                 # behind every other effect, in front of the sky
+	var mi := MeshInstance3D.new()
+	mi.name = "Plume"
+	mi.mesh = q
+	mi.material_override = m
+	mi.position = on_ground(l[0], l[1])
+	mi.basis = Basis(Quaternion(Vector3.UP, up_of(l[0], l[1])))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-2.0, 0.0, -2.0) * float(l[2]), Vector3(4.0, 1.2, 4.0) * float(l[2]))
+	add_child(mi)

@@ -18,6 +18,8 @@ uniform float hole = 0.0;                             // radius served by the cu
 uniform float fair = 0.62;                            // fair-weather cumulus in the gaps of the map
 uniform vec2 comb = vec2(1.0);                        // draws the billows out into streaks
 uniform vec2 light = vec2(1.0);                       // gain of sun and sky light
+uniform vec3 tint = vec3(1.0);
+uniform float soft = 1.0;                             // less makes the edges fade out over a wider seam
 uniform vec3 far = vec3(4e4, 2e5, 1.0);               // from .x to .y metres the map itself takes over (.z = 1) or it all fades
 
 varying vec3 v_dir;       // body direction of the shell point
@@ -78,7 +80,7 @@ float noise_at(vec2 m, vec2 dx, vec2 dy, float cov) {
 	float base = a.r * 0.72 + a.a * 0.28;
 	float d = clamp((base - (1.0 - cov)) / max(cov, 0.25), 0.0, 1.0);
 	d = clamp(d * 1.35 - (1.0 - b.r * 0.6 - b.g * 0.4) * 0.42 * (1.0 - d * 0.6), 0.0, 1.0);
-	return d;
+	return d * soft;
 }
 
 float density(vec3 d, vec2 dx, vec2 dy, int axis, float cov) {
@@ -152,6 +154,7 @@ void fragment() {
 	float powder = mix(1.0, 0.72, alpha);
 	vec3 col = v_sun * (0.20 + 0.80 * lit) * ph * powder * 0.30 * light.x + v_sky * 0.34 * light.y;
 	col = mix(col, (v_sun * max(dot(d, sdir), 0.0) * 0.95 / A_PI + v_sky * 0.12) * vec3(0.80, 0.82, 0.85), orbit);
+	col *= tint;
 	float fade = clamp(v_misc.x / 700.0, 0.0, 1.0) * near_fade * ring;
 	ALBEDO = col * v_tr + v_ins;
 	ALPHA = alpha * opacity * fade;

@@ -3,6 +3,7 @@ extends Node
 ## what happened. Runs on the desktop (touchtest.tscn), there also without a screen, or as an autoload inside a test APK.
 ## Args after "--": out=<folder for screenshots>, noshots, part=1 (on foot, menus), part=2 (ship, saving)
 ## part=3 (to the Moon and out onto it) or part=5 (a look at every landing site). Without a part it plays all of these.
+## With part=5, world=titan looks at that one only.
 ## part=4 only listens: it reports real fingers and Back swipes, for example from "adb shell input swipe".
 ## part=6 steps through the graphics levels in the settings and takes a picture of each.
 ## level=low, medium, high or ultra sets the graphics.
@@ -15,6 +16,7 @@ var out := ""
 var fails := 0
 var passed := 0
 var part := 0
+var only := ""
 var shots := true
 var _t0 := 0
 
@@ -31,6 +33,8 @@ func _ready() -> void:
 			out = a.substr(4)
 		if a.begins_with("part="):
 			part = int(a.substr(5))
+		if a.begins_with("world="):
+			only = a.substr(6)
 		if a.begins_with("level="):
 			Settings.load_all()
 			Settings.quality = a.substr(6)
@@ -434,6 +438,8 @@ func _moon(s: Vector2) -> void:
 func _tour() -> void:
 	game.story.jump_to("free")
 	for id: String in Db.table("sites"):
+		if only not in ["", id]:
+			continue
 		var d := Db.site(id)
 		var t0 := Time.get_ticks_msec()
 		if game.site:

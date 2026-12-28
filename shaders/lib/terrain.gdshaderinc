@@ -60,6 +60,12 @@ varying float v_gloss;   // set in fragment(): light() cannot see SPECULAR
 
 const float SLOPE_MAX = 1.6;
 
+// The relief tiles hold the root of the slope: fine steps where the ground is flat, where a low sun shows every one.
+vec2 tile_slope(vec4 t) {
+	vec2 v = t.rg * 2.0 - 1.0;
+	return v * abs(v);
+}
+
 vec3 sphere_pos(vec2 q, float h) {
 	float a = dot(q, q);
 	float s = sqrt(1.0 + a);
@@ -160,9 +166,17 @@ Around look_around(vec3 d) {
 	return a;
 }
 
+// Where a material is looked up: coordinates in metres, their derivatives, and which way they lie on the plane.
+struct Chart {
+	vec2 p;
+	vec2 dx;
+	vec2 dy;
+	mat2 lie;
+};
+
 // Combines the elevation-model normal with the slopes of the detail tiles (body space).
 // Returns the un-normalised normal, plus albedo variation and cavity, and two octaves of patchiness.
-vec3 macro_normal(vec3 d, Around near, vec3 gain, float mask, out float var, out float cav, out vec4 patchy, out vec2 buv) {
+vec3 macro_normal(vec3 d, Around near, vec3 gain, float mask, out float var, out float cav, out vec4 patchy, out Chart wide) {
 	vec3 nb = near.relief / max(dot(near.relief, d), 0.15);
 	vec3 w = tile_weights(d);
 	vec3 grad = vec3(0.0);
@@ -180,7 +194,7 @@ vec3 macro_normal(vec3 d, Around near, vec3 gain, float mask, out float var, out
 			vec4 a = textureGrad(tile0_m, uv * tile_k.x, dx * tile_k.x, dy * tile_k.x);
 			vec4 b = textureGrad(tile1_m, uv * tile_k.y, dx * tile_k.y, dy * tile_k.y);
 			vec4 c = textureGrad(tileb_m, uv * tile_k.z, dx * tile_k.z, dy * tile_k.z);
-			vec2 sl = ((a.rg * 2.0 - 1.0) * gain.x + (b.rg * 2.0 - 1.0) * gain.y + (c.rg * 2.0 - 1.0) * gain.z) * SLOPE_MAX;
+			vec2 sl = (tile_slope(a) * gain.x + tile_slope(b) * gain.y + tile_slope(c) * gain.z) * SLOPE_MAX;
 			grad += w[i] * (cube_u(d, i) * sl.x + cube_v(d, i) * sl.y);
 			var += w[i] * dot(vec3(a.b, b.b, c.b) - 0.5, vk);
 			cav += w[i] * dot((vec3(a.a, b.a, c.a) - 0.8) * vec3(1.0, 1.0, 0.6), gain);
@@ -189,7 +203,7 @@ vec3 macro_normal(vec3 d, Around near, vec3 gain, float mask, out float var, out
 			patchy += w[i] * vec4(n1.a, n1.r, n2.a, n2.r);
 			if (w[i] > best) {
 				best = w[i];
-				buv = uv * km;
+				wide = Chart(uv * km, dx * km, dy * km, mat2((cube_u(d, i) * anchor).xz, (cube_v(d, i) * anchor).xz));
 			}
 		}
 	}
@@ -207,40 +221,46 @@ struct Ground {
 
 const float OCTAVE = 6.7;
 
+// One look at a photo-scanned material. Comes back with the slope on the plane in n.xy.
+vec4 look_at_ground(sampler2D tc, sampler2D tn, Chart m, float s, bool turned, out vec4 n) {
+	vec2 q = m.p;
+	vec2 dx = m.dx;
+	vec2 dy = m.dy;
+	if (turned) {
+		q = vec2(q.y, -q.x);
+		dx = vec2(dx.y, -dx.x);
+		dy = vec2(dy.y, -dy.x);
+	}
+	n = textureGrad(tn, q * s, dx * s, dy * s);
+	vec2 xy = n.rg * 2.0 - 1.0;
+	xy = vec2(-xy.x, xy.y) / sqrt(max(1.0 - dot(xy, xy), 0.12));       // uphill, in the picture
+	n.rg = m.lie * (turned ? vec2(-xy.y, xy.x) : xy);
+	return textureGrad(tc, q * s, dx * s, dy * s);
+}
+
 // The same photo-scanned material at two neighbouring scales, chosen by distance, so there is
 // crisp detail at arm's length and still texture on a hillside ten kilometres away.
-Ground fetch_ground(sampler2D tc, sampler2D tn, vec2 pl, vec2 pb, vec2 gx, vec2 gy, float size, float lev) {
+// Every other scale lies a quarter turn round, whichever of the two is the finer one at the moment.
+Ground fetch_ground(sampler2D tc, sampler2D tn, Chart close, Chart wide, float size, float lev) {
 	float i0 = floor(lev);
-	float f = lev - i0;
-	f = smoothstep(0.35, 1.0, f);
-	float s0 = pow(OCTAVE, -i0) / size;
-	float s1 = s0 / OCTAVE;
-	// every other scale lies a quarter turn round, whichever of the two is the finer one at the moment
+	float f = smoothstep(0.35, 1.0, lev - i0);
+	float s = pow(OCTAVE, -i0) / size;
 	bool odd = mod(i0, 2.0) > 0.5;
-	vec2 p0 = i0 < 0.5 ? pl : pb;
-	vec2 x1 = vec2(gx.y, -gx.x);
-	vec2 y1 = vec2(gy.y, -gy.x);
-	vec2 q0 = odd ? vec2(p0.y, -p0.x) : p0;
-	vec4 c = textureGrad(tc, q0 * s0, (odd ? x1 : gx) * s0, (odd ? y1 : gy) * s0);
-	vec4 n = textureGrad(tn, q0 * s0, (odd ? x1 : gx) * s0, (odd ? y1 : gy) * s0);
-	if (odd) {
-		n.rg = vec2(1.0 - n.g, n.r);
+	if (i0 > 0.5) {
+		close = wide;
 	}
+	vec4 n;
+	vec4 c = look_at_ground(tc, tn, close, s, odd, n);
 	if (f > 0.01) {
-		vec2 q1 = odd ? pb : vec2(pb.y, -pb.x);
-		vec4 c1 = textureGrad(tc, q1 * s1, (odd ? gx : x1) * s1, (odd ? gy : y1) * s1);
-		vec4 n1 = textureGrad(tn, q1 * s1, (odd ? gx : x1) * s1, (odd ? gy : y1) * s1);
-		if (!odd) {
-			n1.rg = vec2(1.0 - n1.g, n1.r);
-		}
+		vec4 n1;
+		vec4 c1 = look_at_ground(tc, tn, wide, s / OCTAVE, !odd, n1);
 		c = mix(c, c1, f);
 		n = mix(n, n1, f);
 	}
 	Ground g;
 	vec3 al = c.rgb / 0.22;
 	g.albedo = max(mix(vec3(dot(al, vec3(0.33333))), al, ground_sat), 0.02);
-	vec2 xy = (n.rg * 2.0 - 1.0);
-	g.slope = -vec2(xy.x, -xy.y) / sqrt(max(1.0 - dot(xy, xy), 0.12));
+	g.slope = n.rg;
 	g.rough = n.b;
 	g.ao = n.a;
 	g.height = c.a;
@@ -254,8 +274,8 @@ void shade_ground(vec3 d, vec3 macro, float land_detail, Around near,
 	float keep = 1.0 - v_misc.w;
 	vec3 gain = tile_gain(v_misc.xy) * keep;
 	float var, cav;
-	vec2 buv;
-	vec3 nb = macro_normal(d, near, gain, v_misc.y, var, cav, patchy, buv);
+	Chart wide;
+	vec3 nb = macro_normal(d, near, gain, v_misc.y, var, cav, patchy, wide);
 	vec3 n = normalize(nb) * anchor;       // body -> render space (transpose)
 	vec3 up = d * anchor;
 	float flatness = dot(n, up);
@@ -269,14 +289,13 @@ void shade_ground(vec3 d, vec3 macro, float land_detail, Around near,
 	if (k > 0.004) {
 		float cliff = 1.0 - smoothstep(blend_k.x, blend_k.y, flatness);
 		vec2 pl = v_plane + ground_xf.zw;
-		vec2 gx = near.dx;
-		vec2 gy = near.dy;
+		Chart close = Chart(pl, near.dx, near.dy, mat2(1.0));
 		float wb = clamp(v_misc.y * 0.7 + (0.92 - flatness) * 2.4 + var * 0.9 + pv * 1.2 + blend_k.z - 0.5, 0.0, 1.0);
 		wb *= 1.0 - v_misc.w * 0.8;
-		Ground a = fetch_ground(ga_c, ga_n, pl, buv, gx, gy, g_size.x, lev);
+		Ground a = fetch_ground(ga_c, ga_n, close, wide, g_size.x, lev);
 		a.albedo *= tint_a;
 		if (wb > 0.12) {
-			Ground b = fetch_ground(gb_c, gb_n, pl, buv, gx, gy, g_size.y, lev);
+			Ground b = fetch_ground(gb_c, gb_n, close, wide, g_size.y, lev);
 			b.albedo *= tint_b;
 			wb = clamp((wb * 2.0 - 1.0 + (b.height - a.height) * 0.8) * 1.6 + 0.5, 0.0, 1.0);
 			a.albedo = mix(a.albedo, b.albedo, wb);
@@ -288,9 +307,8 @@ void shade_ground(vec3 d, vec3 macro, float land_detail, Around near,
 		if (cliff > 0.01) {
 			bool sx = abs(n.x) > abs(n.z);
 			vec2 cuv = sx ? vec2(pl.y, -v_misc.x) : vec2(pl.x, -v_misc.x);
-			vec2 cgx = vec2(sx ? gx.y : gx.x, -near.dh.x);
-			vec2 cgy = vec2(sx ? gy.y : gy.x, -near.dh.y);
-			Ground c = fetch_ground(gc_c, gc_n, cuv, cuv, cgx, cgy, g_size.z, lev);
+			Chart wall = Chart(cuv, vec2(sx ? near.dx.y : near.dx.x, -near.dh.x), vec2(sx ? near.dy.y : near.dy.x, -near.dh.y), mat2(1.0));
+			Ground c = fetch_ground(gc_c, gc_n, wall, wall, g_size.z, lev);
 			c.albedo *= tint_c;
 			float wc = clamp((cliff * 2.0 - 1.0 + (c.height - 0.5) * 0.6) * 1.8 + 0.5, 0.0, 1.0);
 			a.albedo = mix(a.albedo, c.albedo, wc);

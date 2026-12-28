@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cuc8bdsm884fv"
-path.bptc="res://.godot/imported/chaos.png-2d3742880d15257e35990636651f7af5.bptc.ctex"
-path.astc="res://.godot/imported/chaos.png-2d3742880d15257e35990636651f7af5.astc.ctex"
+uid="uid://ykrhobebcaot"
+path="res://.godot/imported/chaos.png-2d3742880d15257e35990636651f7af5.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/chaos.png"
-dest_files=["res://.godot/imported/chaos.png-2d3742880d15257e35990636651f7af5.bptc.ctex", "res://.godot/imported/chaos.png-2d3742880d15257e35990636651f7af5.astc.ctex"]
+dest_files=["res://.godot/imported/chaos.png-2d3742880d15257e35990636651f7af5.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

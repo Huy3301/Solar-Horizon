@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bruvmmr3ltm76"
-path.bptc="res://.godot/imported/towers.png-576d184f3bfba5b7cf2f04f9f50a7d90.bptc.ctex"
-path.astc="res://.godot/imported/towers.png-576d184f3bfba5b7cf2f04f9f50a7d90.astc.ctex"
+uid="uid://xs448q0o27xk"
+path="res://.godot/imported/towers.png-576d184f3bfba5b7cf2f04f9f50a7d90.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/towers.png"
-dest_files=["res://.godot/imported/towers.png-576d184f3bfba5b7cf2f04f9f50a7d90.bptc.ctex", "res://.godot/imported/towers.png-576d184f3bfba5b7cf2f04f9f50a7d90.astc.ctex"]
+dest_files=["res://.godot/imported/towers.png-576d184f3bfba5b7cf2f04f9f50a7d90.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

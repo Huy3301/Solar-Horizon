@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://0k0ak1e3yxxq"
-path.bptc="res://.godot/imported/alpine.png-010a80c5130cb5bc86dafd28df4890c6.bptc.ctex"
-path.astc="res://.godot/imported/alpine.png-010a80c5130cb5bc86dafd28df4890c6.astc.ctex"
+uid="uid://bvmgv06s4ukml"
+path="res://.godot/imported/alpine.png-010a80c5130cb5bc86dafd28df4890c6.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/alpine.png"
-dest_files=["res://.godot/imported/alpine.png-010a80c5130cb5bc86dafd28df4890c6.bptc.ctex", "res://.godot/imported/alpine.png-010a80c5130cb5bc86dafd28df4890c6.astc.ctex"]
+dest_files=["res://.godot/imported/alpine.png-010a80c5130cb5bc86dafd28df4890c6.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

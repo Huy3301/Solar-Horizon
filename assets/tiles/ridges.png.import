@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c5pjo38a24ubn"
-path.bptc="res://.godot/imported/ridges.png-13bad9ce490de3aea5ee65a4054d3e18.bptc.ctex"
-path.astc="res://.godot/imported/ridges.png-13bad9ce490de3aea5ee65a4054d3e18.astc.ctex"
+uid="uid://da7kywhb24gk3"
+path="res://.godot/imported/ridges.png-13bad9ce490de3aea5ee65a4054d3e18.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/ridges.png"
-dest_files=["res://.godot/imported/ridges.png-13bad9ce490de3aea5ee65a4054d3e18.bptc.ctex", "res://.godot/imported/ridges.png-13bad9ce490de3aea5ee65a4054d3e18.astc.ctex"]
+dest_files=["res://.godot/imported/ridges.png-13bad9ce490de3aea5ee65a4054d3e18.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

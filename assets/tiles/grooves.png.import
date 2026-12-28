@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ckmkburw1ksos"
-path.bptc="res://.godot/imported/grooves.png-c5f81132adef23452193579470c2f222.bptc.ctex"
-path.astc="res://.godot/imported/grooves.png-c5f81132adef23452193579470c2f222.astc.ctex"
+uid="uid://ciy6d6hj87an5"
+path="res://.godot/imported/grooves.png-c5f81132adef23452193579470c2f222.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/grooves.png"
-dest_files=["res://.godot/imported/grooves.png-c5f81132adef23452193579470c2f222.bptc.ctex", "res://.godot/imported/grooves.png-c5f81132adef23452193579470c2f222.astc.ctex"]
+dest_files=["res://.godot/imported/grooves.png-c5f81132adef23452193579470c2f222.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c4tvbe7fge00s"
-path.bptc="res://.godot/imported/hills.png-b36bf4cd8d18cee21620376391ba0e2c.bptc.ctex"
-path.astc="res://.godot/imported/hills.png-b36bf4cd8d18cee21620376391ba0e2c.astc.ctex"
+uid="uid://mwqq7x3syfgv"
+path="res://.godot/imported/hills.png-b36bf4cd8d18cee21620376391ba0e2c.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/hills.png"
-dest_files=["res://.godot/imported/hills.png-b36bf4cd8d18cee21620376391ba0e2c.bptc.ctex", "res://.godot/imported/hills.png-b36bf4cd8d18cee21620376391ba0e2c.astc.ctex"]
+dest_files=["res://.godot/imported/hills.png-b36bf4cd8d18cee21620376391ba0e2c.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

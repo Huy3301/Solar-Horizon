@@ -7,7 +7,7 @@ wind-blown dunes, ice ridges, lava lobes, convection cells...
 usage: python tiles.py <out_dir> <preview_dir> [name...]
 
 For each tile: <name>.hgt (zlib half-float heights) and <name>.png
-  R,G = slope along u,v ; B = albedo variation ; A = cavity / ambient occlusion
+  R,G = root of the slope along u,v ; B = albedo variation ; A = cavity / ambient occlusion
 """
 import sys, os, json, zlib
 import numpy as np
@@ -681,7 +681,12 @@ def finish(name, H, alb, size, out, prev):
         c = (H - pblur(H, s)) / (s * dx)
         cav += w * np.clip(c * 2.2, -1, 1)
     ao = np.clip(0.80 + cav * 0.9, 0, 1)
-    rgba = np.stack([gx / SMAX * .5 + .5, gy / SMAX * .5 + .5, np.clip(alb * 0.9 + 0.5, 0, 1), ao], -1)
+    # A sun ten degrees high turns a step of 1/100 in the slope into 6 % of light. The root puts the fine steps where the
+    # ground is flat. For the same reason these pictures are not compressed in graphics memory: that alone was a step of
+    # 5/100, in squares of four pixels. What needs no such care has six bits, which makes the files smaller.
+    root = lambda g: np.sign(g) * np.sqrt(np.clip(np.abs(g) / SMAX, 0, 1)) * .5 + .5
+    rest = lambda v: np.round(np.clip(v, 0, 1) * 63) / 63
+    rgba = np.stack([root(gx), root(gy), rest(alb * 0.9 + 0.5), rest(ao)], -1)
     im = np.clip(np.round(rgba * 255), 0, 255).astype(np.uint8)
     cv2.imwrite(f'{out}/{name}.png', im[..., [2, 1, 0, 3]], [cv2.IMWRITE_PNG_COMPRESSION, 9])
     # half floats, exactly as the GPU will read them

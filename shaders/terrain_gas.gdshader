@@ -39,7 +39,7 @@ vec3 cloud_normal(vec3 d, Around near, vec3 gain, out float var, out float cav, 
 			vec4 a = textureGrad(tile0_m, uv * tile_k.x, dx * tile_k.x, dy * tile_k.x);
 			vec4 b = textureGrad(tile1_m, uv * tile_k.y, dx * tile_k.y, dy * tile_k.y);
 			vec4 c = textureGrad(tileb_m, uv * tile_k.z, dx * tile_k.z, dy * tile_k.z);
-			vec2 sl = ((a.rg * 2.0 - 1.0) * gain.x + (b.rg * 2.0 - 1.0) * gain.y * 0.85 + (c.rg * 2.0 - 1.0) * gain.z * 0.55) * SLOPE_MAX;
+			vec2 sl = (tile_slope(a) * gain.x + tile_slope(b) * gain.y * 0.85 + tile_slope(c) * gain.z * 0.55) * SLOPE_MAX;
 			grad += w[i] * (cube_u(d, i) * sl.x + cube_v(d, i) * sl.y);
 			var += w[i] * dot(vec3(a.b, b.b, c.b) - 0.5, vk);
 			cav += w[i] * dot((vec3(a.a, b.a, c.a) - 0.8) * vec3(1.0, 1.0, 0.6), gain);

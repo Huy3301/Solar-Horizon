@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://tabyr6e0cr7l"
-path.bptc="res://.godot/imported/billows.png-c437668e90234e1d75da28d3ced0890e.bptc.ctex"
-path.astc="res://.godot/imported/billows.png-c437668e90234e1d75da28d3ced0890e.astc.ctex"
+uid="uid://dtunac7g13soj"
+path="res://.godot/imported/billows.png-c437668e90234e1d75da28d3ced0890e.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/billows.png"
-dest_files=["res://.godot/imported/billows.png-c437668e90234e1d75da28d3ced0890e.bptc.ctex", "res://.godot/imported/billows.png-c437668e90234e1d75da28d3ced0890e.astc.ctex"]
+dest_files=["res://.godot/imported/billows.png-c437668e90234e1d75da28d3ced0890e.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cm7uwrj50dl80"
-path.bptc="res://.godot/imported/cells.png-f68db94fb495efdc9170d30050129eff.bptc.ctex"
-path.astc="res://.godot/imported/cells.png-f68db94fb495efdc9170d30050129eff.astc.ctex"
+uid="uid://cgh36n4ktmul2"
+path="res://.godot/imported/cells.png-f68db94fb495efdc9170d30050129eff.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/cells.png"
-dest_files=["res://.godot/imported/cells.png-f68db94fb495efdc9170d30050129eff.bptc.ctex", "res://.godot/imported/cells.png-f68db94fb495efdc9170d30050129eff.astc.ctex"]
+dest_files=["res://.godot/imported/cells.png-f68db94fb495efdc9170d30050129eff.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

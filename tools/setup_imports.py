@@ -45,7 +45,7 @@ for f in sorted(glob.glob('assets/sky/*.png')):
 for f in sorted(glob.glob('assets/tiles/*_h.webp')):
     write(f, 'image', {})
 for f in sorted(glob.glob('assets/tiles/*.png')):
-    write(f, 'texture', TEX2D, compress__high_quality='true')
+    write(f, 'texture', TEX2D, compress__mode=0)          # tools/pipeline/tiles.py says why
 for f in sorted(glob.glob('assets/ground/*.webp')):
     # with four channels the better format is not a byte bigger
     write(f, 'texture', TEX2D, compress__high_quality='true')

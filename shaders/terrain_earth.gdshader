@@ -16,11 +16,11 @@ vec2 wave_slope(vec2 p, vec2 dx, vec2 dy, float dist) {
 	// a few directional ripples plus the ripple tile, fading before they alias
 	vec2 s = vec2(0.0);
 	float t = sh_time;
-	vec4 a = textureGrad(tileb_m, p / 41.0 + vec2(t * 0.011, t * 0.004), dx / 41.0, dy / 41.0) * 2.0 - 1.0;
-	vec4 b = textureGrad(tileb_m, vec2(-p.y, p.x) / 23.0 + vec2(-t * 0.013, t * 0.009), vec2(-dx.y, dx.x) / 23.0, vec2(-dy.y, dy.x) / 23.0) * 2.0 - 1.0;
-	vec4 c = textureGrad(tileb_m, p.yx / 190.0 + vec2(t * 0.003, -t * 0.002), dx.yx / 190.0, dy.yx / 190.0) * 2.0 - 1.0;
-	s += (a.xy + b.xy) * 0.22 * (1.0 - smoothstep(200.0, 2600.0, dist));
-	s += c.xy * 0.20 * (1.0 - smoothstep(2000.0, 16000.0, dist));
+	vec2 a = tile_slope(textureGrad(tileb_m, p / 41.0 + vec2(t * 0.011, t * 0.004), dx / 41.0, dy / 41.0));
+	vec2 b = tile_slope(textureGrad(tileb_m, vec2(-p.y, p.x) / 23.0 + vec2(-t * 0.013, t * 0.009), vec2(-dx.y, dx.x) / 23.0, vec2(-dy.y, dy.x) / 23.0));
+	vec2 c = tile_slope(textureGrad(tileb_m, p.yx / 190.0 + vec2(t * 0.003, -t * 0.002), dx.yx / 190.0, dy.yx / 190.0));
+	s += (a + b) * 0.22 * (1.0 - smoothstep(200.0, 2600.0, dist));
+	s += c * 0.20 * (1.0 - smoothstep(2000.0, 16000.0, dist));
 	return s;
 }
 

@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b6itoxat04l41"
-path.bptc="res://.godot/imported/peaks.png-a224c63f54d56e1fb4c5ae67506048d1.bptc.ctex"
-path.astc="res://.godot/imported/peaks.png-a224c63f54d56e1fb4c5ae67506048d1.astc.ctex"
+uid="uid://bw726n75t4ycu"
+path="res://.godot/imported/peaks.png-a224c63f54d56e1fb4c5ae67506048d1.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/peaks.png"
-dest_files=["res://.godot/imported/peaks.png-a224c63f54d56e1fb4c5ae67506048d1.bptc.ctex", "res://.godot/imported/peaks.png-a224c63f54d56e1fb4c5ae67506048d1.astc.ctex"]
+dest_files=["res://.godot/imported/peaks.png-a224c63f54d56e1fb4c5ae67506048d1.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

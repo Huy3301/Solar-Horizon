@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cv62d2rjwua61"
-path.bptc="res://.godot/imported/icecrack.png-bc2e643983a2dd0dc9c28a0d65cf0ac9.bptc.ctex"
-path.astc="res://.godot/imported/icecrack.png-bc2e643983a2dd0dc9c28a0d65cf0ac9.astc.ctex"
+uid="uid://dvcydjatj7cim"
+path="res://.godot/imported/icecrack.png-bc2e643983a2dd0dc9c28a0d65cf0ac9.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/icecrack.png"
-dest_files=["res://.godot/imported/icecrack.png-bc2e643983a2dd0dc9c28a0d65cf0ac9.bptc.ctex", "res://.godot/imported/icecrack.png-bc2e643983a2dd0dc9c28a0d65cf0ac9.astc.ctex"]
+dest_files=["res://.godot/imported/icecrack.png-bc2e643983a2dd0dc9c28a0d65cf0ac9.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c3xo2kop5sosr"
-path.bptc="res://.godot/imported/ripples.png-5838cd3c62c304c088a55984081316c3.bptc.ctex"
-path.astc="res://.godot/imported/ripples.png-5838cd3c62c304c088a55984081316c3.astc.ctex"
+uid="uid://8410ke08ovgp"
+path="res://.godot/imported/ripples.png-5838cd3c62c304c088a55984081316c3.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/tiles/ripples.png"
-dest_files=["res://.godot/imported/ripples.png-5838cd3c62c304c088a55984081316c3.bptc.ctex", "res://.godot/imported/ripples.png-5838cd3c62c304c088a55984081316c3.astc.ctex"]
+dest_files=["res://.godot/imported/ripples.png-5838cd3c62c304c088a55984081316c3.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

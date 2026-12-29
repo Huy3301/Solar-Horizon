@@ -294,7 +294,7 @@ func _pad_heading() -> Vector3:
 ## The pretty view behind the main menu.
 func menu_scene() -> void:
 	playing = false
-	hero.visible = false
+	hero.appear(false)
 	cam.orbit_target = ship.position + world.up_at(ship.position) * 1.2
 	cam.orbit_dist = 25.0
 	cam.orbit_pitch = 0.11
@@ -305,7 +305,7 @@ func menu_scene() -> void:
 
 func begin(resume: bool) -> void:
 	playing = true
-	hero.visible = on_foot
+	hero.appear(on_foot)
 	cam.switch(CameraRig.Mode.FOOT if on_foot else CameraRig.Mode.SHIP, 2.2)
 	locked = 1.6
 	story.begin(resume)
@@ -337,6 +337,7 @@ func step(dt: float) -> void:
 			_fly(dt)
 	else:
 		ship.simulate(dt, _idle())
+	hero.fade(dt)
 	# ---- keep the origin close
 	var p := player_position()
 	if p.length() > REBASE:
@@ -395,8 +396,8 @@ func _subject() -> Vector3:
 ## Boots and wheels take light from the ground they stand on (shaders/lib/contact.gdshaderinc).
 func _contact() -> void:
 	var p := hero.position
-	var high := maxf(world.altitude(p) - world.surface_height(p), 0.0) if on_foot and world.field else 9.0
-	RenderingServer.global_shader_parameter_set("sh_feet", Vector4(p.x, p.y, p.z, 0.62 * clampf(1.0 - high * 1.6, 0.0, 1.0)))
+	var high := maxf(world.altitude(p) - world.surface_height(p), 0.0) if hero.there > 0.0 and world.field else 9.0
+	RenderingServer.global_shader_parameter_set("sh_feet", Vector4(p.x, p.y, p.z, 0.62 * hero.there * clampf(1.0 - high * 1.6, 0.0, 1.0)))
 	var to := Projection((ship.transform * Transform3D(Basis.IDENTITY, Vector3(0, -Ship.GEAR_HEIGHT, 0))).affine_inverse())
 	to.w.w = clampf(remap(ship.ground, 12.0, 25.0, 1.0, 0.0), 0.0, 1.0) if ship.phase != Ship.Phase.DRIVE else 0.0
 	RenderingServer.global_shader_parameter_set("sh_hull", to)
@@ -603,7 +604,7 @@ func interact() -> void:
 			leave_ship()
 
 func board() -> void:
-	_set_foot(false)
+	_set_foot(false, true)
 	cam.switch(CameraRig.Mode.SHIP, 1.3)
 	Sfx.play("hatch")
 	Settings.buzz(30, 0.5)
@@ -617,7 +618,7 @@ func leave_ship() -> void:
 	var side := _step_out()
 	hero.oxygen = 1.0
 	hero.health = 1.0
-	_set_foot(true)
+	_set_foot(true, true)
 	cam.aim = _first_look(side)
 	hero.face = level(cam.aim)
 	cam.switch(CameraRig.Mode.FOOT, 2.2 if vista.on() else 1.3)
@@ -670,9 +671,9 @@ func _step_out() -> Vector3:
 	hero.place(p, side - ship.basis.z * 0.4)
 	return side
 
-func _set_foot(f: bool) -> void:
+func _set_foot(f: bool, softly := false) -> void:
 	on_foot = f
-	hero.visible = f and playing
+	hero.appear(f and playing, softly)
 	beam.hide_beam()
 	Sfx.loop("beam", 0.0)
 	hero.aim = Vector3.INF

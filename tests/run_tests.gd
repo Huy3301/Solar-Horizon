@@ -2161,6 +2161,8 @@ func test_light() -> void:
 		if not f.ends_with(".gdshader"):
 			continue
 		var code := FileAccess.get_file_as_string("res://shaders/" + f)
+		if code.contains("lib/hero.gdshaderinc"):      # the astronaut's shaders share all of their code
+			code += FileAccess.get_file_as_string("res://shaders/lib/hero.gdshaderinc")
 		var mode := RegEx.create_from_string("render_mode([^;]*);").search(code)
 		if code.begins_with("shader_type spatial") and not (mode and mode.get_string(1).contains("unshaded")):
 			lit_ones += 1
@@ -2779,7 +2781,10 @@ func test_change() -> void:
 	await _settle(g, h)
 	play.call("standing there", 1.0)
 	g.board()
-	play.call("climbing in", 3.0)
+	play.call("climbing in", 0.1)
+	check(g.hero.visible and g.hero.there < 0.8 and g.hero._mat.shader == g.hero._grains, "whoever goes aboard is not gone from one picture to the next (%.2f)" % g.hero.there)
+	play.call("climbing in", 2.9)
+	check(not g.hero.visible, "but then is on board")
 	g.land_or_launch()
 	play.call("taking off", 15.0, flies)
 	play.call("flying", 2.0)
@@ -2804,6 +2809,7 @@ func test_change() -> void:
 	play.call("being down", 3.0)
 	g.leave_ship()
 	play.call("climbing out", 5.0)
+	check(g.hero.visible and g.hero.there == 1.0 and g.hero._mat.shader == g.hero._whole, "outside the astronaut is all there, painted without a hole")
 	g.controls.steer = Vector2(0.0, 1.0)
 	play.call("walking away", 8.0)
 	check(g.on_foot and g.world.ref.id == "moon" and down.call(), "from Earth to the Moon and out of the ship")

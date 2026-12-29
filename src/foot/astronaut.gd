@@ -19,6 +19,7 @@ const AIR_SPEED := 8.5
 const STEP := 0.55
 const SOFT := 5.0                      ## landing speed the jetpack aims for
 const CATCH := 24.0                    ## how hard it brakes to get there
+const COMES := 0.3                     ## seconds until it has gone aboard or come out
 
 ## How each world feels, tuned from its real gravity: [fall, jump height, ground grip]
 const FEEL := {
@@ -47,6 +48,8 @@ var aim := Vector3.INF                 ## where the tool points, render space
 var solids: Array = []                 ## [Transform3D of anchor, Colliders]
 var hazard := Callable()               ## (render pos) -> damage per second
 var lamp_on := false
+var there := 1.0                       ## 0 while on board. In between the body comes or goes grain by grain
+var body: Array[MeshInstance3D] = []
 
 var _air := 0.0
 var _phase := 0.0
@@ -60,8 +63,10 @@ var _idle := 0.0
 var _parts: Dictionary = {}
 var aside := false                     ## the camera is so close that the body is only in the way
 var _model: Node3D
-var _body: Array[MeshInstance3D] = []
 var _mat: ShaderMaterial
+var _whole: Shader
+var _grains: Shader
+var _out := true
 var _lit := 1.0
 var _flames: Array[MeshInstance3D] = []
 var _fmat: ShaderMaterial
@@ -79,13 +84,15 @@ func _ready() -> void:
 	_model = (load("res://assets/models/astronaut.glb") as PackedScene).instantiate()
 	add_child(_model)
 	_mat = ShaderMaterial.new()
-	_mat.shader = load("res://shaders/hero.gdshader")
+	_whole = load("res://shaders/hero.gdshader")
+	_grains = load("res://shaders/hero_fade.gdshader")
+	_mat.shader = _whole
 	for t: String in ["albedo", "orm", "normal"]:
 		_mat.set_shader_parameter("tex_" + t, load("res://assets/models/astronaut_%s.png" % t))
 	_mat.set_shader_parameter("lamp_color", Color(0.75, 0.92, 1.0))
 	for m in Props.meshes(_model):
 		m.material_override = _mat
-		_body.append(m)
+		body.append(m)
 	for n: String in ["Hips", "Chest", "Head", "ArmUL", "ArmLL", "ArmUR", "ArmLR", "Tool", "LegUL", "LegLL", "FootL", "LegUR", "LegLR", "FootR"]:
 		_parts[n] = _model if _model.name == n else _model.find_child(n, true, false)
 	_fmat = ShaderMaterial.new()
@@ -131,12 +138,38 @@ func _ready() -> void:
 	_wash.position = Vector3(0, 0.6, 0.6)
 	add_child(_wash)
 
+## Steps out of the ship or goes aboard, softly unless the picture changes anyway.
+func appear(out: bool, softly := false) -> void:
+	_out = out
+	if not out:
+		jetting = false
+		_smoke.emitting = false
+	if not softly:
+		there = 1.0 if out else 0.0
+	_show()
+
+## Once per frame.
+func fade(dt: float) -> void:
+	if there == (1.0 if _out else 0.0):
+		return
+	there = move_toward(there, 1.0 if _out else 0.0, dt / COMES)
+	if not _out:                       # nobody stops dead at the door
+		position += vel.slide(basis.y) * dt
+		_animate(dt, basis.y, 0.0)
+	_show()
+
+func _show() -> void:
+	visible = there > 0.0
+	_mat.shader = _whole if there >= 1.0 else _grains
+	_mat.set_shader_parameter("there", there)
+	_lamp.light_energy = minf(_lamp.light_energy, LAMP * there)
+
 ## Leaves the view to the camera. The shadow stays.
 func step_aside(on: bool) -> void:
 	if on == aside:
 		return
 	aside = on
-	for m in _body:
+	for m in body:
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 func _part(n: String) -> Node3D:
@@ -373,6 +406,7 @@ func _survive(dt: float) -> void:
 
 # ---------------------------------------------------------------- animation
 
+const LAMP := 5.0
 const THIGH := 0.43
 const SHIN := 0.39
 
@@ -461,7 +495,7 @@ func _animate(dt: float, up: Vector3, _mag: float) -> void:
 		f.visible = _jet > 0.03
 	_smoke.emitting = jetting
 	_wash.light_energy = _jet * 1.6
-	_lamp.light_energy = move_toward(_lamp.light_energy, 5.0 if lamp_on else 0.0, dt * 12.0)
+	_lamp.light_energy = move_toward(_lamp.light_energy, LAMP if lamp_on else 0.0, dt * 12.0)
 	_lamp.visible = _lamp.light_energy > 0.02
 
 func set_accent(c: Color) -> void:

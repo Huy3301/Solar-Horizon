@@ -59,6 +59,9 @@ func _ready() -> void:
 	for i: GeometryInstance3D in out_there:
 		if i is MeshInstance3D:
 			_sample((i as MeshInstance3D).mesh, i.material_override)
+	for who: Astronaut in world.get_parent().find_children("*", "Astronaut", true, false):
+		for m in who.body:
+			_sample(m.mesh, _material("hero_fade"))
 	for k: String in Scatter.library():
 		_sample(Scatter.library()[k], _material("rock") if k.begins_with("rock") else _material("outcrop") if Db.table("outcrops").has(k) else null)
 	var dust := Vector3(0.3, 0.3, 0.3)

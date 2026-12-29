@@ -1,7 +1,7 @@
 extends RefCounted
 ## Watches the interface while the game is being played. Buttons, marks and words come and go softly. What goes keeps its
 ## place and its words until nobody can see it any more, and only then the next thing comes there. So nothing ever lies on
-## anything else, and nothing leaps. Call look() after every step of the game.
+## anything else, and nothing leaps. The astronaut comes and goes softly, too. Call look() after every step of the game.
 
 const SEEN := 0.03                     ## what is fainter than this nobody sees
 const FASTEST := 8.5                   ## a fade takes at least an eighth of a second
@@ -72,6 +72,7 @@ func _all() -> Dictionary:
 	var s := hud._status
 	var card := hud._card.modulate.a
 	var out := {
+		"the astronaut": Thing.new(game.hero.there),
 		"the lever": Thing.new(t._lever_a),
 		"the ring for the left thumb": Thing.new(t._home_a),
 		"what stands below": Thing.new(s.seen, Vector2.ZERO, s.what),

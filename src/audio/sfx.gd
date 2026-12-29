@@ -122,6 +122,15 @@ func _loop(n: String, level: float, pitch: float) -> void:
 func _resting() -> bool:
 	return _track not in ["title", "relay", "ending"] and fmod(_since, PLAY + REST) > PLAY
 
+## Godot 4.7.2 replaces the playback's bus data on each write, even at the same
+## volume. Keep the mixer out of that swap. Loading, starting and stopping stay outside.
+static func _level(p: AudioStreamPlayer, db: float) -> void:
+	if is_equal_approx(p.volume_db, db):
+		return
+	AudioServer.lock()
+	p.volume_db = db
+	AudioServer.unlock()
+
 func _process(dt: float) -> void:
 	_since += dt
 	for n: String in _loops:
@@ -135,7 +144,7 @@ func _process(dt: float) -> void:
 			continue
 		if not p.playing:
 			p.play()
-		p.volume_db = linear_to_db(maxf(l["v"], 0.0001))
+		_level(p, linear_to_db(maxf(l["v"], 0.0001)))
 		p.pitch_scale = clampf(lerpf(p.pitch_scale, l["pitch"], 1.0 - exp(-dt * 6.0)), 0.1, 4.0)
 	for i in 2:
 		var goal := (-7.0 if hushed else 0.0) if i == _m and _track != "" else -60.0
@@ -143,7 +152,7 @@ func _process(dt: float) -> void:
 			goal = -58.0
 		var v := db_to_linear(_music[i].volume_db)
 		var g := db_to_linear(goal)
-		_music[i].volume_db = linear_to_db(maxf(move_toward(v, g, dt * (0.45 if g < v else 0.35)), 0.0001))
+		_level(_music[i], linear_to_db(maxf(move_toward(v, g, dt * (0.45 if g < v else 0.35)), 0.0001)))
 		if _music[i].volume_db <= -56.0 and _music[i].playing and i != _m:
 			_music[i].stop()
 

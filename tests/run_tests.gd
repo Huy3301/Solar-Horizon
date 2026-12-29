@@ -2519,6 +2519,19 @@ func test_sound() -> void:
 	var fx := Sfx.new()
 	root.add_child(fx)
 	check(AudioServer.get_bus_effect_count(0) > 0 and AudioServer.get_bus_effect(0, 0) is AudioEffectHardLimiter, "many loud sounds at once are held back before they crackle")
+	# Exercise a live playback too. Wind and engine levels change throughout flight.
+	fx.set_process(false)
+	for target: float in [0.75, 0.18, 0.0, 0.45]:
+		Sfx.loop("engine_low", target)
+		for i in 60:
+			fx._process(1.0 / 60.0)
+			if i % 10 == 0:
+				await process_frame
+		var engine: AudioStreamPlayer = fx._loops["engine_low"]["p"]
+		if target > 0.0:
+			check(engine.playing and absf(engine.volume_linear - target) < 0.002, "live engine fades to %.2f" % target)
+		else:
+			check(not engine.playing, "the engine stops once the fade is over")
 	fx.queue_free()
 	await process_frame
 

@@ -11,6 +11,7 @@ const NEAR := 1.15                     ## the last metres: this share of the dis
 const FALL := 0.92                     ## the same for the height
 const FALL_BRAKE := 25.0               ## m/s2 that catch the fall
 const CLIMB := 75.0                    ## m/s, over a ridge
+const FLARE := 1.5                     ## seconds before a ridge the fall has to be nearly over
 const AHEAD := 5.5                     ## seconds: as far as that the ground is looked at
 const LOOKS := 3                       ## places in every frame
 const KEEP := 10                       ## so many of them are remembered
@@ -94,6 +95,10 @@ func step(dt: float, c: Controls) -> bool:
 	var vh := ship.vel - up * vz
 	var climb := _climb(up, vh, n)
 	var fear := clampf((climb - vz - 25.0) / 50.0, 0.0, 1.0) if climb > 0.0 else 0.0       # right in front of a slope
+	# begun in the middle of a dive: what it takes to stop falling before the ground is there
+	var room := world.altitude(ship.position) - world.barrier(ship.position) - Ship.GEAR_HEIGHT - 8.0
+	var need := vz * vz / (2.0 * maxf(room, 3.0)) if vz < 0.0 and away > ROUND else 0.0
+	var haste := maxf(fear, clampf((need - 32.0) / 40.0, 0.0, 1.0))
 	var p := pace(away, brake, NEAR, maxf(165.0, _start))
 	if climb > CLIMB * 0.8:                # a wall: slower, or it will not get over it
 		p.x = minf(p.x, maxf(vh.length() * CLIMB * 0.8 / climb, 12.0))
@@ -125,7 +130,9 @@ func step(dt: float, c: Controls) -> bool:
 		want = minf(climb, CLIMB)
 		lift = 0.0
 	lift = clampf(lift + (want - vz) * lerpf(2.8, 6.0, fear), -32.0, lerpf(40.0 if climb < 10.0 else 80.0, 170.0, fear))
-	_acc = _acc.lerp(push + up * lift, 1.0 - exp(-dt * lerpf(6.5, 20.0, fear)))
+	if need > 30.0:
+		lift = maxf(lift, minf(need * 1.15, 170.0))
+	_acc = _acc.lerp(push + up * lift, 1.0 - exp(-dt * lerpf(6.5, 20.0, haste)))
 	ship.vel += _acc * dt
 	ship.position += ship.vel * dt
 	ship.carry(up)
@@ -212,7 +219,8 @@ func _climb(up: Vector3, vh: Vector3, n: Vector3) -> float:
 		if s < -3.0 or (to - up * to.dot(up) - way * s).length() > 25.0:       # behind, or no longer on the way
 			_ridges.remove_at(k)
 			continue
-		r[2] = (r[1] - here) / maxf(s / v, 0.25)
+		var lack: float = r[1] - here                                             # what is still missing to that height
+		r[2] = lack / maxf(s / v, 0.25 if lack > 0.0 else FLARE)                   # no dive at it that would end in a jolt
 		fast = maxf(fast, r[2])
 		k += 1
 	if _ridges.size() > KEEP:

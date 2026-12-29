@@ -3,12 +3,16 @@ extends RefCounted
 ## Simple solid shapes in the space of one anchor. No physics engine: planets are far too big for
 ## one, and a capsule against a few dozen boxes and drums is all this game needs.
 
+const BULKY := 1.3                     ## metres to either side: what is smaller has no core
+const RIM := 0.3                       ## metres around the core
+
 class Shape:
 	var kind := 0                      ## 0 box, 1 drum (upright cylinder)
 	var inv: Transform3D
 	var xf: Transform3D
 	var half: Vector3
 	var reach := 0.0
+	var core := Vector3.ZERO           ## without its rim; nothing at all of what is small
 
 var shapes: Array[Shape] = []
 
@@ -25,6 +29,8 @@ func _add(kind: int, xf: Transform3D, half: Vector3) -> Shape:
 	s.xf = xf.orthonormalized()
 	s.inv = s.xf.affine_inverse()
 	s.reach = half.length()
+	if maxf(half.x, half.z) > BULKY:
+		s.core = Vector3(half.x - minf(RIM, half.x * 0.4), half.y, half.z - minf(RIM, half.z * 0.4))
 	shapes.append(s)
 	return s
 
@@ -84,10 +90,13 @@ func resolve(p: Vector3, r: float, h: float, step: float) -> Dictionary:
 		hit = true
 	return {"pos": p, "floor": ground, "hit": hit}
 
-## Distance along a ray to the first solid, or INF.
-func ray(o: Vector3, d: Vector3, max_d: float) -> float:
+## Distance along a ray to the first solid, or INF. core: small things do not count, nor does touching the rim of big ones.
+func ray(o: Vector3, d: Vector3, max_d: float, core := false) -> float:
 	var best := INF
 	for s in shapes:
+		var half := s.core if core else s.half
+		if half.x == 0.0:
+			continue
 		var to := s.xf.origin - o
 		var along := to.dot(d)
 		if along < -s.reach or along > max_d + s.reach or (to - d * along).length() > s.reach:
@@ -101,18 +110,18 @@ func ray(o: Vector3, d: Vector3, max_d: float) -> float:
 			if s.kind == 1 and a != 1:
 				continue
 			if absf(v[a]) < 1e-6:
-				if absf(p[a]) > s.half[a]:
+				if absf(p[a]) > half[a]:
 					ok = false
 					break
 				continue
-			var i := (-s.half[a] - p[a]) / v[a]
-			var j := (s.half[a] - p[a]) / v[a]
+			var i := (-half[a] - p[a]) / v[a]
+			var j := (half[a] - p[a]) / v[a]
 			t0 = maxf(t0, minf(i, j))
 			t1 = minf(t1, maxf(i, j))
 		if ok and s.kind == 1:
 			var aa := v.x * v.x + v.z * v.z
 			var bb := p.x * v.x + p.z * v.z
-			var cc := p.x * p.x + p.z * p.z - s.half.x * s.half.x
+			var cc := p.x * p.x + p.z * p.z - half.x * half.x
 			var disc := bb * bb - aa * cc
 			if disc < 0.0 or aa < 1e-9:
 				ok = cc < 0.0

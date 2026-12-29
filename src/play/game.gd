@@ -33,6 +33,7 @@ var story: Story
 var scanner: Scanner
 var beam: Beam
 var warp: Warp
+var wisps: Wisps
 var site: Site
 var run: SurveyRun
 var scatter: Scatter
@@ -90,6 +91,8 @@ func _ready() -> void:
 	add_child(beam)
 	warp = Warp.new()
 	cam.add_child(warp)
+	wisps = Wisps.new()
+	add_child(wisps)
 	prints = Footprints.new()
 	add_child(prints)
 	scatter = Scatter.new()
@@ -549,6 +552,7 @@ func _atmospherics(dt: float) -> void:
 			k = clampf((ship.speed - 260.0) / 3000.0, 0.0, 0.3)
 		warm = ship.heat
 	warp.set_level(k, warm, dt)
+	wisps.tick(world, cam.position)
 	if ship.heat > 0.15 and not on_foot:
 		cam.shake(ship.heat * dt * 2.2)
 	Sfx.ambience(self, dt)
@@ -823,6 +827,7 @@ func _on_rebased(xf: Transform3D) -> void:
 	cam.on_rebased(xf)
 	scanner.on_rebased(xf)
 	prints.on_rebased(xf)
+	wisps.on_rebased(xf)
 	_last_ship = xf * _last_ship
 	if site:
 		site.refresh()

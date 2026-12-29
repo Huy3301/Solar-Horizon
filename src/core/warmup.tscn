@@ -32,6 +32,7 @@
 [ext_resource type="Shader" path="res://shaders/terrain_gas.gdshader" id="terrain_gas"]
 [ext_resource type="Shader" path="res://shaders/terrain_rock.gdshader" id="terrain_rock"]
 [ext_resource type="Shader" path="res://shaders/warp.gdshader" id="warp"]
+[ext_resource type="Shader" path="res://shaders/wisp.gdshader" id="wisp"]
 [ext_resource type="Shader" path="res://shaders/ending.gdshader" id="ending"]
 [ext_resource type="Shader" path="res://shaders/menu_bg.gdshader" id="menu_bg"]
 [ext_resource type="Shader" path="res://shaders/blur.gdshader" id="blur"]
@@ -129,6 +130,9 @@ shader = ExtResource("terrain_rock")
 
 [sub_resource type="ShaderMaterial" id="m_warp"]
 shader = ExtResource("warp")
+
+[sub_resource type="ShaderMaterial" id="m_wisp"]
+shader = ExtResource("wisp")
 
 [sub_resource type="ShaderMaterial" id="m_ending"]
 shader = ExtResource("ending")
@@ -271,6 +275,10 @@ mesh = SubResource("plane")
 
 [node name="warp" type="MeshInstance3D" parent="World"]
 material_override = SubResource("m_warp")
+mesh = SubResource("plane")
+
+[node name="wisp" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_wisp")
 mesh = SubResource("plane")
 
 [node name="Screen" type="CanvasLayer" parent="."]

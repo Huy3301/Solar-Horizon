@@ -245,6 +245,10 @@ func surface_height(p: Vector3) -> float:
 	var h := ground_height(p)
 	return maxf(h, 0.0) if field and field.sea else h
 
+## How high the thing at p stands that neither the ship nor the view can pass. The clouds of the giants are none.
+func barrier(p: Vector3) -> float:
+	return surface_height(p) if field and firm(p) else -1.0e6
+
 func surface_point(p: Vector3, above := 0.0) -> Vector3:
 	var d := dir_at(p)
 	var h := field.height(d[0], d[1], d[2]) if field else 0.0
@@ -712,7 +716,7 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	var night := smoothstep(-0.006, 0.006, mu + sin(dip))
 	var eclipse := _eclipse()
 	_open = lerpf(_open, night * eclipse, soon)
-	sun_visible = _open * _eye.tick(self, cam, dt)
+	sun_visible = _open * lerpf(_eye.tick(self, cam, dt), 1.0, _sunk())
 	if air:
 		sun_color = air.sun_transmittance(camera_alt, mu)
 		sky_light = air.sky_irradiance(camera_alt, mu)
@@ -744,10 +748,10 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	var amb := sky_light * e0 * ex
 	var gc := ground_color()
 	var gnd := (sun_color * maxf(mu, 0.0) * sun_visible + sky_light) * gc * e0 * ex
-	RenderingServer.global_shader_parameter_set("sh_amb_sky", amb + Vector3.ONE * 0.012 * ex)
-	RenderingServer.global_shader_parameter_set("sh_amb_ground", gnd)
+	var murk := _fill_mist(mu, e0 * ex) * PI               # in a cloud the light comes from everywhere
+	RenderingServer.global_shader_parameter_set("sh_amb_sky", amb.lerp(murk, mist) + Vector3.ONE * 0.012 * ex)
+	RenderingServer.global_shader_parameter_set("sh_amb_ground", gnd.lerp(murk * 0.7, mist))
 	_planet_shine(up, e0 * ex)
-	_fill_mist(cam, mu, e0 * ex)
 	dust = float(near.get("dust", 0.0)) * (1.0 - smoothstep(120.0, 900.0, over))
 	var hung := (sun_color * maxf(mu, 0.0) * sun_visible * 0.5 + sky_light) * dust_color() * 1.7 * (e0 * ex / PI) if dust > 0.0 else Vector3.ZERO
 	RenderingServer.global_shader_parameter_set("sh_dust", Vector4(hung.x, hung.y, hung.z, dust))
@@ -809,6 +813,7 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	var clear := exp(-mist * mist * THICK * 3000.0) if veil == 0.0 or above else 0.0       # the sun is a picture behind all clouds
 	sky.sun_mat.set_shader_parameter("color", (sun_color if air else Vector3.ONE) * minf(1.0, 1.25 / sqrt(maxf(au, 0.3))) * clear)
 	sky.sun_mat.set_shader_parameter("glare", sun_visible * clear)
+	sky.visible = clear > 0.02                   # in the thick of a cloud there is no sky, not even below the horizon
 	# an eye used to the night would see nothing but white where a planet stands in the sun
 	sky.update(self, cam, minf(ex, key / pow(0.87, 0.42) * exposure_bias))
 
@@ -838,10 +843,15 @@ func _planet_shine(up: Vector3, sun: float) -> void:
 	RenderingServer.global_shader_parameter_set("sh_shine", light * sun)
 	RenderingServer.global_shader_parameter_set("sh_shine_dir", from)
 
-## Around a camera inside a cloud it is white, or whatever colour its light has there.
-func _fill_mist(cam: Vector3, mu: float, sun: float) -> void:
+## 0..1: the camera is below the cloud tops of a giant. They are drawn like ground, but give no shade like it.
+func _sunk() -> float:
+	return smoothstep(-30.0, 5.0, camera_ground - camera_alt) if field and field.gas and camera_alt < 9000.0 else 0.0
+
+## Around a camera inside a cloud it is white, or whatever colour its light has there. The answer is how bright.
+func _fill_mist(mu: float, sun: float) -> Vector3:
 	mist = 0.0
 	var light := Vector3.ZERO
+	var high := maxf(mu, 0.0)
 	if veil > 0.0:
 		var gap := camera_alt - veil
 		mist = 1.0 - smoothstep(VEIL_DEEP * 0.2, VEIL_DEEP, absf(gap))
@@ -853,8 +863,20 @@ func _fill_mist(cam: Vector3, mu: float, sun: float) -> void:
 		var deep := camera_ground - camera_alt
 		mist = smoothstep(-14.0, 42.0, deep)
 		if mist > 0.0:
-			light = (sun_color * maxf(mu, 0.0) * 0.5 * sun_visible + sky_light + STARLIGHT) * ground_color() * exp(-maxf(deep, 0.0) / 800.0)
-	RenderingServer.global_shader_parameter_set("sh_mist", Vector4(light.x, light.y, light.z, 0.0) * (sun / PI) + Vector4(0, 0, 0, mist * mist * THICK))
+			# as bright as the tops looked from above, or it would go out like a lamp when the ship dips into them
+			var lit := (0.82 * pow(0.6 * high + 0.4, 1.5) + 0.2 * sqrt(high)) * smoothstep(-0.05, 0.15, mu)
+			var heads: Array = field.style["tint_hi"]
+			var cloud := ground_color().lerp(Vector3(heads[0], heads[1], heads[2]), float(field.style["fresh"]) * 0.8)
+			light = (sun_color * lit * sun_visible + sky_light + STARLIGHT) * cloud * exp(-maxf(deep, 0.0) / 800.0)
+	elif cumulus.visible and cumulus.inside > 0.01:
+		mist = cumulus.inside
+		light = sun_color * (0.20 + 0.42 * high) * smoothstep(0.0, 0.1, mu) + sky_light * 0.85
+	light *= sun / PI
+	RenderingServer.global_shader_parameter_set("sh_mist", Vector4(light.x, light.y, light.z, mist * mist * THICK))
+	# the dome of the sky ends at the horizon, and below these clouds there is no ground
+	var behind := light * (1.0 - exp(-3000.0 * mist * mist * THICK))
+	env.background_color = Color(behind.x, behind.y, behind.z).linear_to_srgb()
+	return light
 
 const LOOKS := 24                          ## points around the camera where the ground is measured
 var _looks := PackedFloat32Array()

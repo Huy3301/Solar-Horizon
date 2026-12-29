@@ -1217,6 +1217,27 @@ func test_landing() -> void:
 		ride.stop()
 		check(g.ship.phase == Ship.Phase.LANDED and ride.room > 3.0, "%s: over it and down (%.1f m to spare)" % [where, ride.room])
 		check(eye.faults.is_empty(), "nothing leaps: %s" % [eye.faults.slice(0, 2)])
+	# begun in the middle of a dive, with hardly any height left: it pulls out in time
+	for q: Array in [["enceladus", 90.0], ["charon", 210.0], ["mars", 150.0]]:
+		var where := "%s, out of a dive" % q[0]
+		var home := Db.site(q[0])
+		g._on_reference(q[0])
+		g._enter(q[0], home["lon"], home["lat"])
+		g._set_foot(false)
+		g.locked = 0.0
+		var pad := g.site.point("pad")
+		var way := g.world.north_at(pad).rotated(g.world.up_at(pad), deg_to_rad(q[1]))
+		var p := g.world.surface_point(pad - way * 3200.0)
+		p += g.world.up_at(p) * (260.0 + maxf(g.world.altitude(pad) - g.world.altitude(p), 0.0))
+		g.ship.place_flying(p, Basis.looking_at(way, g.world.up_at(pad)), 420.0, 0.6)
+		g.land_or_launch()
+		var ride := Ride.new(g)
+		_fly(g, 30.0, func() -> bool:
+			if g.ship.phase == Ship.Phase.LANDING:
+				ride.look(1.0 / 30.0)
+			return g.ship.phase == Ship.Phase.LANDED)
+		ride.stop()
+		check(g.ship.phase == Ship.Phase.LANDED and ride.room > 8.0 and ride.push < 150.0, "%s: it pulls out in time (%.1f m to spare, %.0f m/s2 at most)" % [where, ride.room, ride.push])
 	# the pilot moves the place where it comes down, and over ground that will not do the ship waits
 	var d := Db.site("io")
 	g._on_reference("io")
@@ -1356,6 +1377,7 @@ func test_flights() -> void:
 	for id: String in tour:
 		if not check(g.ship.phase == Ship.Phase.LANDED and g.set_course(id), "%s is the next stop" % id):
 			break
+		var said := g.ship.trip_time(id)
 		g.land_or_launch()
 		var t := _fly(g, 9.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
 		t += _fly(g, 3.0, func() -> bool: return g.can_drive())
@@ -1388,7 +1410,7 @@ func test_flights() -> void:
 		check(g.prompt() == "BOARD", "%s: and back in (%s)" % [id, g.prompt()])
 		g.interact()
 		_fly(g, 1.5, func() -> bool: return not g.on_foot and g.locked <= 0.0)
-		print("  %-10s %3.0f s from the pad to the sky of the next world" % [id, t])
+		print("  %-10s %3.0f s from the pad to the sky of the next world, the map says %3.0f s" % [id, t, said])
 	check(g.state.landed.size() == Db.landings().size(), "all worlds landed on: %d of %d" % [g.state.landed.size(), Db.landings().size()])
 	g.queue_free()
 	await process_frame
@@ -1418,12 +1440,18 @@ func test_dive() -> void:
 		var hear := func(t: String, h: String) -> void: words[0] += t + "/" + h + ";"
 		g.ship.message.connect(hear)
 		var least := INF
+		var under := 0
+		var along := 0
 		for i in 3600:
 			g.world._loaded(g.world._loading)
 			g.controls.clear()
 			g.controls.throttle = 1.0
 			g.controls.boost = true
 			g.step(1.0 / 30.0)
+			if g.ship.ground < -90.0:            # deep in the clouds: the view goes along, and there is nothing left of the sky
+				under += 1
+				along += int(g.cam.position.distance_to(g.ship.position) < 34.0 and g.world.camera_alt < g.world.camera_ground - 20.0
+						and g.world.mist > 0.9 and g.wisps.visible and not g.world.sky.visible)
 			if g.world.ref.id != id or g.ship.hull <= 0.0 or g.locked > 0.0:      # past it, or broken
 				break
 			least = minf(least, g.ship.ground)
@@ -1432,8 +1460,10 @@ func test_dive() -> void:
 		if gas:
 			check(least > -Ship.TOO_DEEP * 1.6 and least < 200.0, "%s: the clouds stop the dive (%.0f m)" % [id, least])
 			check("The clouds press on the hull" in words[0], "%s: and the ship says so (%s)" % [id, words[0].left(80)])
+			check(under > 30 and along > under - 8, "%s: the view follows the ship into the clouds (%d of %d pictures)" % [id, along, under])
 		else:
 			check(least > -3.0, "%s: never under the ground (%.1f m)" % [id, least])
+			check(under == 0 or g.world.mist == 0.0, id + ": no fog without a cloud")
 		_fly(g, 6.0, func() -> bool: return g.locked <= 0.0)
 	g.queue_free()
 	await process_frame
@@ -2169,6 +2199,25 @@ func test_sky() -> void:
 		overhead = minf(overhead, rad_to_deg(r.angle_to(up) - atan(float(c["w"]) * 0.42 / r.length())))
 	check(overhead > 40.0 and cu.shade > 0.98, "on the first morning the sky is open over the hangar (%.0f degrees around the zenith) and the sun shines" % overhead)
 	check(cu._clouds.size() > 40, "and there are clouds all around (%d)" % cu._clouds.size())
+	# through the middle of the biggest cloud around
+	var big: Dictionary = cu._clouds[0]
+	for c in cu._clouds:
+		big = c if c.has("o") and c["w"] > big["w"] else big
+	g.board()
+	g.locked = 0.0
+	var mid := cu.global_transform * (big["o"] as Vector3)
+	var way := g.world.north_at(mid)
+	g.ship.place_flying(mid + g.world.up_at(mid) * float(big["w"]) * 0.02 - way * float(big["w"]), Basis.looking_at(way, g.world.up_at(mid)), 160.0, 0.6)
+	g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+	var foggy := 0
+	var thickest := 0.0
+	for i in 900:
+		g.world._loaded(g.world._loading)
+		g.step(1.0 / 30.0)
+		foggy += int(g.world.mist > 0.3)
+		thickest = maxf(thickest, g.world.mist)
+	check(thickest > 0.8 and foggy > 60, "through a cloud one flies in fog (%.2f, for %.1f s)" % [thickest, foggy / 30.0])
+	check(g.world.mist < 0.05 and g.world.sky.visible and not g.wisps.visible, "and behind it the air is clear again")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	var radius := g.world.ref.radius

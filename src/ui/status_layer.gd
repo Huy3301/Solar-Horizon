@@ -98,9 +98,10 @@ func _flight(s: Ship, cx: float, y: float, a: float) -> void:
 		return
 	var high := game.world.camera_alt > game.world.ref.radius * 0.06
 	var v := roundi(s.speed * 3.6) if not high else roundi(s.speed / SolarSystem.KM)
-	var alt := s.ground if s.ground >= 0.0 and not high else s.altitude
+	var deep := s.ground < 0.0 and game.world.field != null and game.world.field.gas      # in the clouds of a giant
+	var alt := absf(s.ground) if (s.ground >= 0.0 or deep) and not high else s.altitude
 	_number(cx - 66.0, y, Db.group_digits(v), "km/h" if not high else "km/s", a)
-	_number(cx + 66.0, y, Db.distance_text(maxf(alt, 0.0), high), "high", a)
+	_number(cx + 66.0, y, Db.distance_text(maxf(alt, 0.0), high), "deep" if deep and not high else "high", a)
 
 func _drive(cx: float, y: float, a: float) -> void:
 	var id := game.ship.auto_target if game.ship.auto_target != "" else game.course

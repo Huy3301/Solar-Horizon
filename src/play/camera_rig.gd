@@ -40,6 +40,8 @@ var _t := 0.0
 var _orbit := 0.0
 var _pivot := Vector3.ZERO
 var _pull := 1.0
+var _haste := 0.0                      # a wall is in the way: the camera comes closer, in a moment as fast as it can
+var _beside := 0.0                     # the eye is so far to the right of the head, or to the left (less than 0)
 var _reach := 4.1                      # distance to the player before anything gets in the way
 var _back := 17.5                      # behind the ship, above it, and how far the gaze is on the ship itself
 var _high := 4.4
@@ -178,7 +180,7 @@ func _clearance(p: Vector3, up: Vector3, dt: float) -> float:
 		way -= up * way.dot(up)
 		for i in 5:
 			var q := p + way * (i / 5.0)
-			soon = maxf(soon, (2.2 + world.surface_height(q) - world.altitude(q)) * (1.0 - i / 5.0))
+			soon = maxf(soon, (2.2 + world.barrier(q) - world.altitude(q)) * (1.0 - i / 5.0))
 			if i == 0:
 				here = soon
 	_lift = maxf(here, lerpf(_lift, soon, 1.0 - exp(-dt * (12.0 if soon > _lift else 4.0))))
@@ -187,7 +189,7 @@ func _clearance(p: Vector3, up: Vector3, dt: float) -> float:
 func _above_ground(p: Vector3, m: float) -> Vector3:
 	if world.field == null or world.altitude(p) > 9000.0:
 		return p
-	var gap := world.altitude(p) - world.surface_height(p)
+	var gap := world.altitude(p) - world.barrier(p)
 	return p + world.up_at(p) * (m - gap) if gap < m else p
 
 func _foot(dt: float, l: Vector2) -> Transform3D:
@@ -213,25 +215,36 @@ func _foot(dt: float, l: Vector2) -> Transform3D:
 	var head := _pivot + up * 1.62
 	var b := Basis.looking_at(aim, up)
 	_reach = lerpf(_reach, dist * (0.72 if hero.aim != Vector3.INF else 1.0), 1.0 if _fresh else 1.0 - exp(-dt * 5.0))
-	_fresh = false
 	var want := _reach * (1.0 + 0.25 * clampf(-aim.dot(up), 0.0, 1.0))
 	var back := -aim
 	# keep out of hills and walls
 	_step_over(dt, head, b)
 	var side := b.x * (1.0 if _shoulder > 0.0 else -1.0)
-	var origin := head + side * maxf(_room(head, side, absf(_shoulder) + 0.3) - 0.3, 0.0)
+	var room := maxf(_room(head, side, absf(_shoulder) + 0.3) - 0.3, 0.0)
+	var origin := head + side * room
+	_beside = lerpf(_beside, room if _shoulder > 0.0 else -room, 1.0 if _fresh else 1.0 - exp(-dt * 16.0))
 	var free := want
 	if world.field:
-		var was := world.altitude(origin) - world.surface_height(origin)
+		var was := world.altitude(origin) - world.barrier(origin)
 		for i in 6:
 			var p := origin + back * want * (i + 1) / 6.0
-			var gap := world.altitude(p) - world.surface_height(p)
+			var gap := world.altitude(p) - world.barrier(p)
 			if gap < 0.25:
 				free = want / 6.0 * (i + clampf((was - 0.25) / maxf(was - gap, 0.01), 0.0, 1.0))
 				break
 			was = gap
-	free = minf(free, maxf(_room(origin, back, free + 0.25) - 0.25, 0.0))
-	_pull = lerpf(_pull, free, 1.0 - exp(-dt * (22.0 if free < _pull else 5.0)))
+	# walls and hills at once; a post, or the edge of a stone, only if it stays there
+	free = minf(free, maxf(_room(origin, back, free + 0.25, true) - 0.25, 0.0))
+	var clear := minf(free, maxf(_room(origin, back, free + 0.25) - 0.25, 0.0))
+	_haste = move_toward(_haste, 1.0 if free < _pull - 0.05 else 0.0, dt * 10.0)
+	if free < _pull:
+		_pull = lerpf(_pull, free, 1.0 - exp(-dt * lerpf(4.0, 24.0, _haste)))
+	if clear < _pull:
+		_pull = lerpf(_pull, clear, 1.0 - exp(-dt * 3.0))
+	elif free > _pull:
+		_pull = lerpf(_pull, clear, 1.0 - exp(-dt * 5.0))
+	_fresh = false
+	origin = head + b.x * _beside
 	var d2 := minf(_pull, want)
 	# with a wall at the back, the astronaut would fill the whole screen
 	var eyes := head + up * 0.08 + (aim - up * aim.dot(up)).normalized() * 0.12
@@ -268,11 +281,11 @@ func free_way(from: Vector3, way: Vector3, far_enough: float) -> bool:
 	return _room(from, way, far_enough) >= far_enough - 0.01
 
 ## Way to the first solid thing, or as far as asked.
-func _room(from: Vector3, way: Vector3, far_enough: float) -> float:
+func _room(from: Vector3, way: Vector3, far_enough: float, core := false) -> float:
 	var free := far_enough
 	for s: Array in solids:
 		var inv: Transform3D = (s[0] as Transform3D).affine_inverse()
-		free = minf(free, (s[1] as Colliders).ray(inv * from, inv.basis * way, free))
+		free = minf(free, (s[1] as Colliders).ray(inv * from, inv.basis * way, free, core))
 	return free
 
 func _chase(dt: float, l: Vector2) -> Transform3D:

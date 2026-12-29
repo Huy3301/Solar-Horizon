@@ -218,6 +218,9 @@ These are guides by platform and engine companies. I found no independent study 
 * Continuous also means that nothing leaps. The camera eases into every new distance and direction, rises before a ridge
   gets in its way, and a boost tank that ran dry fills up to 30 % before the burner lights again. Without that last
   rule a held button switched the burner, and with it the camera, 364 times in 14 seconds.
+* Easing has two ends. The usual one-line lag filter arrives gently and starts at full speed: at take-off the view turned
+  at 71° a second from one frame to the next. Now it follows like a weight on a damped spring, and the same step is 9°.
+  The tests watch every frame of a flight for such jerks. (`CameraRig.Soft`)
 * Shake sparingly, for things that move air or ground (blogs). Entry heat, hard landings, collisions, the gate.
   It can be switched off, as can vibration.
 

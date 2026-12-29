@@ -164,7 +164,7 @@ func _choose() -> void:
 		jump.ring = h.fuel
 		jump.ring_color = Look.CYAN if h.fuel > 0.25 else Look.RED
 		jump.hot = kind == "jet"
-		jump.text = "Jump" if h.grounded else "Jetpack"
+		jump.text = "Jump" if h.can_jump() else "Jetpack"
 		var near := game.near_deposit()
 		var use := pad("use")
 		use.shown = near != null
@@ -253,7 +253,7 @@ func press(i: int, p: Vector2) -> bool:
 			game.call_ship()
 		elif best.id == "drive":
 			game.drive()
-		elif not best.hold:
+		elif best.id == "jump" or not best.hold:
 			game.controls.tap("interact" if best.id == "go" else best.id)
 		return true
 	if not game.playing:

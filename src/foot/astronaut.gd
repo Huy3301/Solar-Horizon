@@ -17,6 +17,7 @@ const WALK := 2.4
 const RUN := 6.2
 const AIR_SPEED := 8.5
 const STEP := 0.55
+const LEDGE_GRACE := 0.10              ## seconds to finish a jump started at the edge of a drop
 const SOFT := 5.0                      ## landing speed the jetpack aims for
 const CATCH := 24.0                    ## how hard it brakes to get there
 const COMES := 0.3                     ## seconds until it has gone aboard or come out
@@ -61,7 +62,7 @@ var _lead := 0
 var _ankles: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _boots: Array[Basis] = [Basis.IDENTITY, Basis.IDENTITY]
 var _land_time := 1.0
-var _hold := 0.0
+var _walked_off := false
 var _was_jump := false
 var _catching := false                 # the jetpack is breaking a fall by itself
 var _land_squash := 0.0
@@ -202,6 +203,7 @@ func place(p: Vector3, facing: Vector3) -> void:
 	vel = Vector3.ZERO
 	grounded = false
 	_air = 0.0
+	_walked_off = false
 	_phase = 0.25
 	_step_w = 0.0
 	_pace = 0.0
@@ -230,6 +232,9 @@ func muzzle() -> Vector3:
 ## Altitude of the floor below p. Clouds are none.
 func _floor_under(p: Vector3) -> float:
 	return world.ground_height(p) if world.firm(p) else -1.0e6
+
+func can_jump() -> bool:
+	return grounded or (_walked_off and _air < LEDGE_GRACE)
 
 func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 	var up := world.up_at(position)
@@ -263,18 +268,19 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 		# the suit steadies itself when the thumb lets go
 		vh = vh.move_toward(wish * AIR_SPEED, ctrl * dt * maxf(mag, 0.6 if jetting else 0.22))
 	# ---- jump, then jet
-	var pressed := c.jump and not _was_jump
-	var again := pressed and not grounded                # a second press in the air lights the jet at once
+	# A quick tap may have ended before the frame. Only the held state sustains thrust.
+	var pressed := c.take("jump") or (c.jump and not _was_jump)
+	var again := pressed and not can_jump()
 	_was_jump = c.jump
-	_hold = _hold + dt if c.jump else 0.0
-	if pressed and grounded and in_water < 0.8:
+	if pressed and not again and in_water < 0.8:
 		vs = sqrt(2.0 * g * feel(1))
 		grounded = false
+		_walked_off = false
 		_air = 0.0
 		_land_squash = 0.0
 		position += up * 0.06
 		footstep.emit(1.0)
-	var jet := c.jump and not grounded and fuel > 0.0 and (_air > 0.22 or again)
+	var jet := not grounded and fuel > 0.0 and (again or (c.jump and _air > 0.22))
 	if jet:
 		fuel = maxf(fuel - dt / fuel_seconds, 0.0)
 		var lift := g + (7.5 + g * 0.25) * jet_power
@@ -342,9 +348,11 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 		if not grounded:
 			_touchdown(-vs)
 		grounded = true
+		_walked_off = false
 		position += up * (floor_alt - alt) * (1.0 if gap < 0.0 else minf(dt * 18.0, 1.0))
 	elif gap > snap:
 		if grounded:
+			_walked_off = true
 			vel += up * minf((position - before).dot(up) / maxf(dt, 0.001), 3.0)
 		grounded = false
 	if grounded:

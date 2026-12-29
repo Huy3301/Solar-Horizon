@@ -454,6 +454,19 @@ func test_controls() -> void:
 	var t := TouchLayer.new()
 	t.game = g
 	root.add_child(t)
+	# Both touch events can arrive before the next game frame.
+	g.locked = 0.0
+	t.active = true
+	t.tick(0.03)
+	var button := t.pad("jump")
+	t.press(2, button.c)
+	t.release(2)
+	t.feed(0.03)
+	g.step(0.03)
+	check(not g.hero.grounded and not g.hero.jetting and not g.controls.jump, "a tap shorter than a frame jumps without holding thrust")
+	t.feed(0.03)
+	g.step(0.03)
+	check(not g.hero.jetting and g.hero.fuel == 1.0, "the same tap is consumed only once")
 	var fly := func(seconds: float, hz := 30.0) -> void:
 		for i in roundi(seconds * hz):
 			t.feed(1.0 / hz)
@@ -2251,6 +2264,28 @@ func test_gait() -> void:
 			drop = maxf(drop, before - hips.position.y)
 			low = minf(low, hips.position.y)
 	check(drop < 0.055 and hips.position.y - low > 0.07, "the knees absorb the landing over several frames")
+	# The floor drops away under the boots. A late jump is allowed only after walking off.
+	for hz: int in [30, 60, 120]:
+		var dt := 1.0 / hz
+		for delay: float in [0.06, 0.14]:
+			a.place(pad, Vector3.FORWARD)
+			a.position += a.basis.y * 2.0
+			a.fuel = 1.0
+			a.simulate(dt, c, Vector3.FORWARD)
+			check(not a.grounded and a.can_jump(), "just over the edge at %d Hz" % hz)
+			for i in maxi(0, roundi(delay * hz) - 1):
+				a.simulate(dt, c, Vector3.FORWARD)
+			c.tap("jump")
+			a.simulate(dt, c, Vector3.FORWARD)
+			if delay < Astronaut.LEDGE_GRACE:
+				check(not a.jetting and a.fuel == 1.0 and a.vel.dot(a.basis.y) > 4.0, "a late jump still pushes off at %d Hz" % hz)
+				c.tap("jump")
+				a.simulate(dt, c, Vector3.FORWARD)
+				check(a.jetting and a.fuel < 1.0, "a second press lights the jet, never a second jump")
+			else:
+				check(a.jetting and a.fuel < 1.0, "the jet takes over after the grace period at %d Hz" % hz)
+			a.simulate(dt, c, Vector3.FORWARD)
+			check(not a.jetting, "a short press cannot latch the jet on")
 	# The floating station is firm underfoot, even though no soil is there to take a print.
 	var station := Db.site("jupiter")
 	g._on_reference("jupiter")

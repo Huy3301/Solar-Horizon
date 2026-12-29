@@ -319,15 +319,14 @@ func _on_medal(place: int, seconds: float, best: bool) -> void:
 	if _medal:
 		_medal.queue_free()
 	var col: Color = [Look.GOLD, Color(0.82, 0.88, 0.94), Color(0.90, 0.58, 0.36), Look.DIM][place]
-	var v := Look.column(-2)
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	var im := Look.image("trophy", 54, col)
-	im.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(im)
-	var a := Look.soften(Look.label(MEDALS[place], "semi", 38))
-	a.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(a)
-	var b := Look.soften(Look.label("%.2f s" % seconds + ("  new best" if best else ""), "num", 20, Look.DIM))
+	# Leave the sight clear below the result, even on the shortest phone layout.
+	var v := Look.column(0)
+	var heading := Look.row(9)
+	heading.alignment = BoxContainer.ALIGNMENT_CENTER
+	heading.add_child(Look.image("trophy", 34, col))
+	heading.add_child(Look.soften(Look.label(MEDALS[place], "semi", 30)))
+	v.add_child(heading)
+	var b := Look.soften(Look.label("%.2f s" % seconds + ("  new best" if best else ""), "num", 18, Look.DIM))
 	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(b)
 	if place > 0 or not best:
@@ -338,7 +337,7 @@ func _on_medal(place: int, seconds: float, best: bool) -> void:
 	_live.move_child(v, touch.get_index())
 	var want := v.get_combined_minimum_size()
 	v.size = want
-	v.position = Vector2((root.size.x - want.x) * 0.5, _m.y + 94.0)
+	v.position = Vector2((root.size.x - want.x) * 0.5, _m.y + 88.0)
 	v.pivot_offset = want * 0.5
 	v.scale = Vector2(0.7, 0.7)
 	v.modulate.a = 0.0

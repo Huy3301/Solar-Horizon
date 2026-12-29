@@ -1048,6 +1048,9 @@ func test_survey() -> void:
 	h.marks.tick(0.2)
 	check(h.marks._route.kind == "body" and g.course == "moon", "finishing returns to the plotted course")
 	check("Silver target" in h._survey_pace(r), "bronze unlocks a silver target")
+	var result := h._medal.get_rect()
+	check(result.position.y >= h._m.y + 80.0 and result.end.y < h._m.y + 188.0,
+			"the result and next target fit between navigation and the flight sight")
 	g.state.runs["earth"] = r.par * 1.1
 	check("Gold target" in h._survey_pace(r), "silver unlocks a gold target")
 	g.state.runs["earth"] = r.par * 0.9

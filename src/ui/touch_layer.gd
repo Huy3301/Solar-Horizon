@@ -1,8 +1,9 @@
 class_name TouchLayer
 extends Control
 ## The touch controls: a stick that appears under the left thumb, a look area under the right one, a speed lever and a
-## few big buttons. One of them is the biggest, and what is of no use at the moment is not there. Handles any number of
-## fingers and draws itself.
+## few big buttons. One of them is the biggest, and what is of no use at the moment is not there. On foot, on the ground,
+## in the air and in the drive the buttons are not the same ones: first the old set goes, then the new one comes. Handles
+## any number of fingers and draws itself.
 
 class Pad:
 	var id := ""
@@ -44,7 +45,11 @@ var used_touch := false
 var _look := Vector2.ZERO
 var _last: Dictionary = {}         # finger -> last position
 var _stick_a := 0.0
+var _home_a := 0.0                 # the ring where the left thumb can go
 var _lever_a := 0.0
+var _set := ""                     # the buttons that are up: foot, parked, air, drive, or auto while the ship flies itself
+var _up := false                   # they are the ones that are needed now
+var _room := 0.0                   # how far the words have moved aside for a second button
 var _scale := 1.0
 var _t := 0.0
 var _news := 0.0                   # until the ship looks again for a world it does not know
@@ -75,7 +80,7 @@ func _layout() -> void:
 	var rx := size.x - margins.z
 	var by := size.y - margins.w
 	var put := func(id: String, x: float, y: float) -> void: pads[id].c = Vector2(rx - x * k, by - y * k)
-	var fly := game.playing and _flying()
+	var fly := _set == "air"
 	# the biggest one lies where the thumb rests; on the wing the lever has that place
 	put.call("jump", 56.0, 72.0)
 	put.call("use", 164.0, 62.0)
@@ -88,10 +93,12 @@ func _layout() -> void:
 		put.call("land", 56.0, 72.0)
 	pads["land"].r = 36.0 if fly else 46.0
 	# what it says in words stands in line with the biggest one
-	var aside := lerpf(120.0, 222.0, smoothstep(0.0, 1.0, pads["use"].alpha)) if game.on_foot else 192.0 if fly else 120.0
-	for id: String in ["go", "drive", "shop"]:
-		put.call(id, 0.0, 72.0 if id != "shop" else 138.0)
+	var aside := 192.0 if fly else lerpf(120.0, 222.0, smoothstep(0.0, 1.0, _room))
+	for id: String in ["go", "drive"]:
+		put.call(id, 0.0, 72.0)
 		pads[id].c.x = rx - aside * k - pads[id].wide * 0.5
+	put.call("shop", 0.0, 245.0 if fly else 138.0)          # clear of "Scan" in the air, and of "Call ship" on foot
+	pads["shop"].c.x = rx - (192.0 if fly else 184.0 if _set == "foot" else 120.0) * k - pads["shop"].wide * 0.5
 	pads["menu"].c = Vector2(rx - 25.0 * k, margins.y + 25.0 * k)
 	pads["map"].c = Vector2(rx - 87.0 * k, margins.y + 25.0 * k)
 
@@ -114,16 +121,33 @@ func thumb_rects() -> Array[Rect2]:
 
 # ---------------------------------------------------------------- what is on offer
 
+func _wanted() -> String:
+	if game.on_foot:
+		return "foot"
+	match game.ship.phase:
+		Ship.Phase.LANDED: return "parked"
+		Ship.Phase.FLY: return "air"
+		Ship.Phase.DRIVE: return "drive"
+	return "auto"
+
+func _all_gone() -> bool:
+	return _lever_a <= 0.0 and _room <= 0.0 and pads.values().all(func(p: Pad) -> bool: return p.alpha <= 0.0 or p.id in ["menu", "map"])
+
 func _choose() -> void:
-	var on := active and game.playing and game.locked < 1.0 and not game.dead
 	for p: Pad in pads.values():
 		p.shown = false
-		p.hot = false
-		p.ring = -1.0
 	pads["menu"].shown = active and game.playing
 	pads["map"].shown = active and game.playing
-	if not on:
+	_up = active and game.playing and game.locked < 1.0 and not game.dead
+	if _up and _set != _wanted():
+		_up = _all_gone()                  # until then those that go keep their places and their words
+		if _up:
+			_set = _wanted()
+	if not _up:
 		return
+	for p: Pad in pads.values():
+		p.hot = false
+		p.ring = -1.0
 	var st := game.story.current()
 	var kind: String = st["kind"] if game.story.waiting <= 0.0 else ""
 	var prompt := game.prompt()
@@ -166,16 +190,10 @@ func _choose() -> void:
 		scan.shown = flying and _new_world
 		scan.hot = false
 		var land := pad("land")
-		var settling := sh.can_call_off()
-		land.shown = landed or settling or game.can_land()
-		if land.shown:
-			var word := "Take off" if landed else "Stop" if settling else "Land"
-			if word != land.text:              # it is another button at another place
-				land.text = word
-				land.icon = "arrow-bar-up" if landed else "x" if settling else "arrow-bar-to-down"
-				land.alpha = 0.0
-				land.finger = -1
-		land.hot = (landed and kind in ["takeoff", "travel", "gate_fly", "rings", "land"]) or (not landed and kind == "land" and game.world.ref.id == st.get("body", "") and game.near_site(2600.0))
+		land.shown = landed or sh.can_call_off() or game.can_land()
+		land.text = "Take off" if landed else "Land" if flying else "Stop"
+		land.icon = "arrow-bar-up" if landed else "arrow-bar-to-down" if flying else "x"
+		land.hot = (landed and kind in ["takeoff", "travel", "gate_fly", "rings", "land"]) or (flying and kind == "land" and game.world.ref.id == st.get("body", "") and game.near_site(2600.0))
 		go.shown = landed
 		go.text = "Exit ship"
 		go.icon = "door-exit"
@@ -362,15 +380,24 @@ func tick(dt: float) -> void:
 		_new_world = _flying() and game.scanner.unknown_ahead()
 	_choose()
 	_layout()
+	var use := pad("use")
+	var clear := not use.shown or _room >= 1.0 or pad("go").alpha <= 0.0      # the words move aside before it comes, and back once it is gone
+	_room = move_toward(_room, 1.0 if use.shown or use.alpha > 0.0 else 0.0, dt * 6.0)
 	for b: Pad in pads.values():
-		b.alpha = move_toward(b.alpha, 1.0 if b.shown else 0.0, dt * 6.0)
+		if b.alpha <= 0.0:                 # it comes up in the colour it will have
+			b.glow = float(b.hot)
+			b.press = 0.0
+		b.alpha = move_toward(b.alpha, 1.0 if b.shown and (b != use or clear) else 0.0, dt * (6.0 if b.shown else 8.0))
 		b.glow = move_toward(b.glow, float(b.hot), dt * 5.0)
 		b.press = move_toward(b.press, 1.0 if b.finger >= 0 else 0.0, dt * (14.0 if b.finger >= 0 else 7.0))
 		if not b.shown:
 			b.finger = -1
+	var steers := game.on_foot or _flying() or game.ship.phase == Ship.Phase.LANDING
 	_stick_a = move_toward(_stick_a, 1.0 if stick_finger >= 0 else 0.0, dt * (9.0 if stick_finger >= 0 else 4.0))
-	_lever_a = move_toward(_lever_a, 1.0 if active and game.playing and _flying() and not game.dead else 0.0, dt * 5.0)
-	if lever_finger < 0:
+	_home_a = move_toward(_home_a, 1.0 if steers and active and not game.dead else 0.0, dt * 6.0)
+	var held := _up and _set == "air"
+	_lever_a = move_toward(_lever_a, 1.0 if held else 0.0, dt * (6.0 if held else 8.0))
+	if held and lever_finger < 0:
 		lever = game.ship.throttle
 	queue_redraw()
 
@@ -389,11 +416,9 @@ func _draw() -> void:
 func _draw_stick() -> void:
 	var m := STICK_R * _scale
 	var a := _stick_a * opacity
-	var idle := game.on_foot or _flying() or game.ship.phase == Ship.Phase.LANDING
-	if a < 1.0 and active and not game.dead and idle:
-		# where the thumb can go
+	if a < 1.0 and _home_a > 0.0:
 		var home := Vector2(margins.x + m + 30.0 * _scale, size.y - margins.w - m - 24.0 * _scale)
-		var g := (1.0 - a) * opacity
+		var g := (1.0 - a) * opacity * _home_a
 		draw_arc(home, m, 0, TAU, 72, Color(0.0, 0.012, 0.03, 0.16 * g), 5.0, true)
 		draw_arc(home, m, 0, TAU, 72, Color(Look.INK, 0.36 * g), 1.6, true)
 		draw_circle(home, 7.0 * _scale, Color(Look.INK, 0.42 * g), true, -1.0, true)

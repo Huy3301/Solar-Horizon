@@ -221,6 +221,10 @@ These are guides by platform and engine companies. I found no independent study 
 * Easing has two ends. The usual one-line lag filter arrives gently and starts at full speed: at take-off the view turned
   at 71° a second from one frame to the next. Now it follows like a weight on a damped spring, and the same step is 9°.
   The tests watch every frame of a flight for such jerks. (`CameraRig.Soft`)
+* The interface follows the same rule. On foot, parked, in the air and under way the buttons are not the same ones: what goes
+  keeps its place, its colour and its words until it has faded, and only then the next set comes up. While the ship takes off
+  or lands there are no marks in the picture at all. A watcher (`src/dev/tidy.gd`) looks over the shoulders of the bots that
+  play the whole story and reports every button that lies on another, every mark that leaps and every word that is cut off.
 * Shake sparingly, for things that move air or ground (blogs). Entry heat, hard landings, collisions, the gate.
   It can be switched off, as can vibration.
 

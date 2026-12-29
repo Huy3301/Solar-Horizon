@@ -118,7 +118,7 @@ func tap(p: Vector2, finger := 0) -> void:
 
 func tap_pad(id: String, finger := 0) -> bool:
 	var p: TouchLayer.Pad = hud.touch.pads[id]
-	if not p.shown:
+	if not await until(func() -> bool: return p.shown and p.alpha > 0.5, 3.0):
 		check("pad " + id + " is on screen", false)
 		return false
 	await tap(p.c, finger)
@@ -421,8 +421,7 @@ func _moon(s: Vector2) -> void:
 	await slide(0, stick, stick + Vector2(0, -60), 6)
 	check("LAND is offered", await until(func() -> bool: return hud.touch.pads["land"].shown and hud.touch.pads["land"].text == "Land", 20.0))
 	await tap_pad("land", 1)
-	await seconds(0.5)
-	check("lands with a thumb on the stick", game.ship.phase == Ship.Phase.LANDING and hud.touch.pads["land"].text == "Stop", hud.touch.pads["land"].text)
+	check("lands with a thumb on the stick", await until(func() -> bool: return game.ship.phase == Ship.Phase.LANDING and hud.touch.pads["land"].text == "Stop", 3.0), hud.touch.pads["land"].text)
 	touch(0, stick + Vector2(0, -60), false)
 	check("touches down on the Moon", await until(func() -> bool: return game.ship.phase == Ship.Phase.LANDED, 40.0))
 	await seconds(0.8)

@@ -5,7 +5,8 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
+const Tidy := preload("res://src/dev/tidy.gd")
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -2733,6 +2734,102 @@ func test_marks() -> void:
 			check(arrows == 0 and dots == 24, "over the ground the compass alone shows where Mars is (%d arrows, %d dots)" % [arrows, dots])
 		else:
 			check(arrows > 8 and dots == 0, "in space an arrow shows where it is (%d arrows, %d dots)" % [arrows, dots])
+	h.queue_free()
+	g.queue_free()
+	await process_frame
+
+## From standing beside the ship to standing on another world the controls change a dozen times.
+func test_change() -> void:
+	root.size = Vector2i(1280, 576)
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	var g := Game.new()
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	g.new_game()
+	g.begin(false)
+	g.state.tiers = {"drive": 4, "jet": 1, "engine": 1}
+	g._apply_upgrades()
+	g.story.jump_to("to_moon")
+	var tidy := Tidy.new(g, h)
+	var play := func(part: String, seconds: float, done := Callable()) -> void:
+		var throttle := g.controls.throttle
+		var steer := g.controls.steer
+		for i in roundi(seconds * 60.0):
+			if done.is_valid() and done.call():
+				break
+			g.world._loaded(g.world._loading)
+			if not h.paused():
+				g.controls.throttle = throttle
+				g.controls.steer = steer
+				g.step(1.0 / 60.0)
+			h.tick(1.0 / 60.0)
+			tidy.look(1.0 / 60.0, part)
+		g.controls.clear()
+	var flies := func() -> bool: return g.ship.phase == Ship.Phase.FLY
+	var down := func() -> bool: return g.ship.phase == Ship.Phase.LANDED
+	await _settle(g, h)
+	play.call("standing there", 1.0)
+	g.board()
+	play.call("climbing in", 3.0)
+	g.land_or_launch()
+	play.call("taking off", 15.0, flies)
+	play.call("flying", 2.0)
+	g.land_or_launch()
+	play.call("coming down", 1.2)
+	check(h.marks._spots.is_empty() and h.touch.pad("land").text == "Stop" and not h.touch.pad("land").hot, "on the way down the picture is free of marks, and there is a button to stop, which is not orange")
+	g.land_or_launch()
+	play.call("going up again", 2.0)
+	check(h.marks._spots.any(func(s: MarkerLayer.Spot) -> bool: return s.mark.kind == "body") or h.marks.has_compass(), "in the air the way is marked again")
+	g.controls.throttle = 1.0
+	g.controls.steer = Vector2(0.0, 0.5)
+	play.call("speeding up", 2.0)
+	g.drive()
+	play.call("the drive begins", 5.0)
+	g.drive()
+	play.call("stopping on the way", 2.0)
+	g.drive()
+	play.call("the drive", 150.0, flies)
+	play.call("being there", 2.0)
+	g.land_or_launch()
+	play.call("landing", 60.0, down)
+	play.call("being down", 3.0)
+	g.leave_ship()
+	play.call("climbing out", 5.0)
+	g.controls.steer = Vector2(0.0, 1.0)
+	play.call("walking away", 8.0)
+	check(g.on_foot and g.world.ref.id == "moon" and down.call(), "from Earth to the Moon and out of the ship")
+	check(tidy.sets == ["foot", "parked", "auto", "air", "auto", "air", "drive", "air", "drive", "air", "auto", "parked", "foot"], "all sets of buttons have been up (%s)" % [tidy.sets])
+	check(tidy.said == ["low", "down", "low", "drive", "high", "drive", "low", "down", "lungs"], "and all kinds of numbers (%s)" % [tidy.said])
+	# what the radio says waits while a menu is open, and what it says next does not cut it short
+	g.said.emit("c", "A message of a good length, so that nobody has read it to the end after a second.")
+	play.call("a message", 1.2)
+	h.open("map")
+	play.call("the menu", 12.0)
+	h.close()
+	play.call("the menu is closed", 1.0)
+	check(h._comms.visible and h._line.text.begins_with("A message") and h._comms.modulate.a > 0.9, "the message has waited for the menu to be closed")
+	g.said.emit("h", "The next one.")
+	play.call("another message", 1.0)
+	check(h._line.text == "The next one." and h._comms.modulate.a > 0.9, "the next one comes after it")
+	check(tidy.faults.is_empty(), "all changes softly, and nothing lies on anything else (%d faults) %s" % [tidy.faults.size(), tidy.faults.slice(0, 8)])
+	# all that can be up at the same time on foot and in the air
+	var up := {"foot": ["jump", "use", "scan", "call", "go", "shop"], "air": ["boost", "scan", "land", "drive", "shop"], "parked": ["land", "go", "shop"], "auto": ["land", "shop"], "drive": ["drive", "shop"]}
+	for set_: String in up:
+		h.touch._set = set_
+		h.touch._room = 1.0
+		h.touch._lever_a = float(set_ == "air")
+		for p: TouchLayer.Pad in h.touch.pads.values():
+			p.alpha = float(p.id in ["menu", "map"] or p.id in up[set_])
+			if p.id in ["go", "drive", "shop"]:
+				p.text = {"go": "Place shards", "drive": "Drive to Enceladus", "shop": "Open workshop"}[p.id]
+				p.wide = Look.width(p.text, 19) + 76.0
+		h.touch._layout()
+		check(tidy.overlaps().is_empty(), "%s: there is room for all buttons at once %s" % [set_, tidy.overlaps()])
 	h.queue_free()
 	g.queue_free()
 	await process_frame

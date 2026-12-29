@@ -8,6 +8,7 @@ extends Node
 
 const DT := 1.0 / 30.0
 const Steady := preload("res://src/dev/steady.gd")
+const Tidy := preload("res://src/dev/tidy.gd")
 
 var game: Game
 var hud: Hud
@@ -39,6 +40,7 @@ var _doing: Array = []
 var _aloft := 0.0
 var _rich := 0.0
 var steady: Steady                     ## watches for leaps of the camera and things that blink
+var tidy: Tidy                         ## watches how buttons, marks and words come and go
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -63,6 +65,7 @@ func _ready() -> void:
 	hud.title.visible = false
 	hud.toasted.connect(func(k: String, h: String, x: String) -> void: print("      [%s] %s  %s" % [k, h, x]))
 	steady = Steady.new(game, hud)
+	tidy = Tidy.new(game, hud)
 	game.new_game()
 	var from: String = args.get("from", "wake")
 	if from != "wake":
@@ -75,10 +78,11 @@ func _ready() -> void:
 	print("view from the helmet: %.1f %% of the time on foot, %d times" % [100.0 * _walk[1] / maxi(_walk[0], 1), _walk[2]])
 	for r: String in report:
 		print(r)
-	print("UNSTEADY %d times" % steady.faults.size())
-	for f: String in steady.faults.slice(0, 40):
-		print("  ", f)
-	failed = failed or not steady.faults.is_empty()
+	for w: Array in [["UNSTEADY", steady.faults], ["UNTIDY", tidy.faults]]:
+		print("%s %d times" % [w[0], w[1].size()])
+		for f: String in w[1].slice(0, 40):
+			print("  ", f)
+		failed = failed or not w[1].is_empty()
 	print("RESULT ", "FAILED" if failed else "OK")
 	GameState.leave_folder()
 	Warmup.quit(get_tree(), 1 if failed else 0)
@@ -137,6 +141,7 @@ func play(to: String) -> void:
 		game.step(DT)
 		hud.tick(DT)
 		steady.look(DT, "%s after %.1f s" % [id, step_t])
+		tidy.look(DT, "%s after %.1f s" % [id, step_t])
 		var doing := [game.on_foot, game.ship.phase, game.can_land(), game.can_drive()]
 		_calm = _calm + DT if doing == _doing else 0.0
 		_doing = doing
@@ -336,6 +341,7 @@ func land_anywhere() -> bool:
 		game.ship.place_flying(game.world.surface_point(Vector3.ZERO) + Vector3.UP * 400.0, Basis.IDENTITY, 80.0, 0.3)
 		game.cam.switch(CameraRig.Mode.SHIP, 0.0)
 		steady.forget()
+		tidy.forget()
 		print("      (is at %.0f, %.0f on %s)" % [lon, lat, b.id])
 	if t - _spot > 40.0 or (game.on_foot and t - _spot > 25.0):
 		_spot = 0.0
@@ -359,6 +365,7 @@ func quit_and_continue() -> void:
 	game.load_game(GameState.read())
 	game.begin(true)
 	steady.forget()
+	tidy.forget()
 
 ## Goes where the DRIVE button leads. If the game does not offer the way back to the story, the bot is stuck.
 func follow() -> void:

@@ -6,6 +6,14 @@ extends CanvasLayer
 signal quit_to_title
 signal toasted(kind: String, head: String, text: String)
 
+## A short message at the right edge.
+class Message:
+	var box: PanelContainer
+	var stays := 3.4               ## seconds
+	var t := 0.0                   ## how long there was time to read it
+	var a := 0.0
+	var y := 0.0
+
 var game: Game
 var touch: TouchLayer
 var marks: MarkerLayer
@@ -17,6 +25,8 @@ var _live: Control                    # everything that lies on the live picture
 const COLUMN := 330.0                 ## width of what there is to read, at the left edge
 const RIM := 230.0                    ## the shade behind the words fades out over so wide a rim, or it would look like a box
 const ASIDE := 0.16                   ## how much of the interface is left while there is something to look at
+const MANY := 3                       ## messages at a time
+const GLANCE := 1.3                   ## seconds that every message gets, even if others are waiting
 
 var _card: HBoxContainer              # what to do
 var _gem: Control
@@ -24,19 +34,24 @@ var _goal: Label
 var _sub: Label
 var _hint_t := 0.0
 var _card_x := 0.0
+var _digits := RegEx.create_from_string("[0-9]+")
 var _news := 0.0                      # a new goal lights up
 var _step_shown := ""
 var _comms: HBoxContainer             # what is said
 var _bar: ColorRect
 var _who: Label
 var _line: Label
+var _comms_y := 0.0
 var _veil: NinePatchRect                # a soft shade behind both of them
+var _shade := Rect2()
 var _line_t := 0.0
 var _line_len := 0.0
+var _next: Array = []                 # who says what as soon as the line before has gone
 var _chars := 0.0
 var _voice := "c"
 var _blip := 0.0
-var _toasts: VBoxContainer
+var _toasts: Control
+var _messages: Array[Message] = []    # the first are on the screen, MANY at most
 var _status: StatusLayer
 var _hurt: ColorRect
 var _hurt_mat: ShaderMaterial
@@ -96,9 +111,7 @@ func _ready() -> void:
 	_live.add_child(_status)
 	_build_card()
 	_build_comms()
-	_toasts = VBoxContainer.new()
-	_toasts.alignment = BoxContainer.ALIGNMENT_BEGIN
-	_toasts.add_theme_constant_override("separation", 8)
+	_toasts = Control.new()
 	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live.add_child(_toasts)
 	touch = TouchLayer.new()
@@ -195,6 +208,14 @@ func _build_comms() -> void:
 # ---------------------------------------------------------------- events
 
 func _on_said(who: String, text: String) -> void:
+	if _comms.visible and _comms.modulate.a > 0.0:
+		_next = [who, text]
+		_line_t = maxf(_line_t, _line_len)
+	else:
+		_speak(who, text)
+
+func _speak(who: String, text: String) -> void:
+	_next = []
 	var v: Array = Db.table("story")["voices"][who]
 	_voice = who
 	_who.text = v[0]
@@ -213,15 +234,11 @@ func toast(kind: String, head: String, text: String) -> void:
 	toasted.emit(kind, head, text)
 	if kind == "codex" and tablet.visible:
 		return
-	while _toasts.get_child_count() > 2:
-		var old := _toasts.get_child(0)
-		_toasts.remove_child(old)
-		old.queue_free()
 	var col: Color = {"codex": Look.CYAN, "upgrade": Look.ORANGE, "shard": Look.CYAN, "warn": Look.RED}.get(kind, Look.INK)
 	var ic: String = {"codex": "book-2", "upgrade": "tools", "shard": "diamond", "warn": "alert-triangle"}.get(kind, "info-circle")
 	var p := PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.size_flags_horizontal = Control.SIZE_SHRINK_END
+	p.modulate.a = 0.0
 	p.add_theme_stylebox_override("panel", Look.box(Look.GLASS, 24, Color.TRANSPARENT, 1, Vector2(16, 7)))
 	var h := Look.row(11)
 	p.add_child(h)
@@ -238,12 +255,37 @@ func toast(kind: String, head: String, text: String) -> void:
 		v.add_child(l)
 	h.add_child(Look.gap(0))
 	_toasts.add_child(p)
-	p.modulate.a = 0.0
-	var tw := p.create_tween()
-	tw.tween_property(p, "modulate:a", 1.0, 0.22)
-	tw.tween_interval(3.4 if kind != "shard" else 5.0)
-	tw.tween_property(p, "modulate:a", 0.0, 0.4)
-	tw.tween_callback(p.queue_free)
+	var m := Message.new()
+	m.box = p
+	if kind == "shard":
+		m.stays = 5.0
+	_messages.append(m)
+
+## They come below each other. For a fourth one the oldest goes early, and when one has gone the others move up.
+func _tick_messages(dt: float) -> void:
+	_toasts.position = Vector2(root.size.x - _m.z, _m.y + 64.0 * clampf(Settings.ui_scale, 0.8, 1.3))
+	_toasts.modulate.a = _show
+	if title.visible:
+		for m in _messages:
+			m.box.queue_free()
+		_messages.clear()
+	if _messages.size() > MANY:
+		_messages[0].stays = minf(_messages[0].stays, maxf(_messages[0].t, GLANCE))
+	var goes_on := dt if touch.active and _show > 0.5 else 0.0       # they wait until somebody can read them
+	var y := 0.0
+	for i in mini(_messages.size(), MANY):
+		var m := _messages[i]
+		m.t += goes_on
+		var done := m.t >= m.stays
+		m.y = y if m.a <= 0.0 else lerpf(m.y, y, 1.0 - exp(-dt * 11.0))
+		m.a = move_toward(m.a, 0.0 if done else 1.0, dt * 5.0)
+		m.box.reset_size()
+		m.box.position = Vector2(-m.box.size.x, m.y)
+		m.box.modulate.a = m.a
+		y = m.y + m.box.size.y + 8.0
+		if done and m.a <= 0.0:
+			m.box.queue_free()
+	_messages = _messages.filter(func(m: Message) -> bool: return not m.box.is_queued_for_deletion())
 
 func _on_objective() -> void:
 	var s := game.story.current()
@@ -253,6 +295,9 @@ func _on_objective() -> void:
 		_step_shown = s["id"]
 		_card_x = -30.0
 		_card.modulate.a = 0.0
+		for l: Label in [_goal, _sub]:
+			l.text = ""
+			l.modulate.a = 0.0
 		_hint_t = 14.0
 		_news = 1.0
 
@@ -364,11 +409,10 @@ func tick(dt: float) -> void:
 	_status.tick(dt)
 	_tick_card(dt)
 	_tick_comms(dt)
+	_shade_words(dt)
 	for t in _scrims:
 		t.modulate.a = _show * 0.42
-	_toasts.position = Vector2(root.size.x - _m.z - 340.0, _m.y + 64.0 * clampf(Settings.ui_scale, 0.8, 1.3))
-	_toasts.size = Vector2(340, 10)
-	_toasts.modulate.a = _show
+	_tick_messages(dt)
 	_tick_hurt(dt)
 	if _fade_t < 1.0:
 		_fade_t = minf(_fade_t + dt / _fade_len, 1.0)
@@ -404,53 +448,67 @@ func _tick_card(dt: float) -> void:
 		goal = "Return to " + game.course_name(game.way_back())
 	if game.run and game.run.timed and game.run.running:
 		goal = "Survey run"
-	if _goal.text != goal:
-		_goal.text = goal
+	_reword(_goal, goal, dt)
 	var pr := game.story.progress_text() if not away else ""
 	var t := pr if pr != "" else (hint if away or _hint_t > 0.0 or game.story.kind() in ["takeoff", "travel", "land", "board"] else "")
 	if s["kind"] == "craft" and pr != "" and game.state.can_afford(Db.upgrade(s["upgrade"])["tiers"][int(s["tier"])]["cost"]):
 		t = "Ready to build. Open the workshop."
 	if game.run and game.run.timed and game.run.running:
 		t = "Ring %d of %d     %s" % [game.run.next + 1, game.run.points.size(), Look.time_text(game.run.clock)]
-	if _sub.text != t:
-		_sub.text = t
-	_sub.visible = t != ""
+	_reword(_sub, t, dt)
 	_card.reset_size()
 
+## Other words: the old ones go, then the new ones come. A number in them that has changed is simply the new one.
+func _reword(l: Label, t: String, dt: float) -> void:
+	if l.text != t and (l.modulate.a <= 0.0 or _digits.sub(l.text, "", true) == _digits.sub(t, "", true)):
+		l.text = t
+	l.modulate.a = move_toward(l.modulate.a, 1.0, dt * 6.0) if l.text == t else move_toward(l.modulate.a, 0.0, dt * 8.0)
+	l.visible = l.text != ""
+
 func _tick_comms(dt: float) -> void:
-	_shade_words()
+	if title.visible:                     # what was said in another game
+		_comms.visible = false
+		_next = []
 	if not _comms.visible:
 		return
-	_line_t += dt
+	var fresh := _comms.modulate.a <= 0.0
+	var goes_on := dt if touch.active else 0.0        # while a menu is open it waits
+	_line_t += goes_on
 	var full := _line.text.length()
 	var was := int(_chars)
-	_chars = minf(_chars + dt * 46.0, full)
+	_chars = minf(_chars + goes_on * 46.0, full)
 	_line.visible_characters = int(_chars)
 	_blip -= dt
 	if int(_chars) > was and _blip <= 0.0 and Settings.voice_blips and _chars < full:
 		_blip = 0.075
 		Sfx.play("blip_" + _voice, -14.0, randf_range(0.92, 1.1))
 	var out := _line_t > _line_len
-	_comms.modulate.a = move_toward(_comms.modulate.a, 0.0 if out else _talk, dt * (3.0 if out else 6.0))
+	_comms.modulate.a = move_toward(_comms.modulate.a, 0.0 if out else _talk, dt * (8.0 if _next else 3.0 if out else 6.0))
 	if out and _comms.modulate.a <= 0.0:
 		_comms.visible = false
+		if _next:
+			_speak(_next[0], _next[1])
 	_comms.reset_size()
-	_comms.position = Vector2(_m.x - 9.0, _card.position.y + (_card.size.y if _card.visible else 0.0) + 14.0)
+	var y := _card.position.y + (_card.size.y if _card.visible else 0.0) + 14.0      # below what to do, however long that is
+	_comms_y = y if fresh else lerpf(_comms_y, y, 1.0 - exp(-dt * 9.0))
+	_comms.position = Vector2(_m.x - 9.0, _comms_y)
 
 ## The darker spot behind the words grows and fades with them.
-func _shade_words() -> void:
+func _shade_words(dt: float) -> void:
 	var a := 0.0
 	var r := Rect2(_m.x, _m.y, 10, 10)
 	for c: Control in [_card, _comms]:
 		if c.visible:
 			a = maxf(a, c.modulate.a)
 			r = r.merge(Rect2(c.position, c.size))
-	_veil.visible = a > 0.01
-	_veil.modulate.a = a * 0.30
 	r = r.grow_individual(190.0, 190.0, 165.0, 150.0)                 # the rim is as wide as RIM, most of it outside the words
 	r = r.grow_individual(0.0, 0.0, maxf(RIM * 2.0 - r.size.x, 0.0), maxf(RIM * 2.0 - r.size.y, 0.0))
-	_veil.position = r.position
-	_veil.size = r.size / _veil.scale
+	var k := 1.0 - exp(-dt * 7.0) if _veil.visible else 1.0
+	_shade = Rect2(_shade.position.lerp(r.position, k), _shade.size.lerp(r.size, k))
+	_veil.visible = a > 0.01
+	_veil.modulate.a = a * 0.30
+	_veil.position = _shade.position
+	_veil.size = _shade.size / _veil.scale
 
 func _tick_hurt(dt: float) -> void:
 	var h := game.hero.health if game.on_foot else game.ship.hull

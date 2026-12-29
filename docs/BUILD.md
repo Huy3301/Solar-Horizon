@@ -35,7 +35,8 @@ side:
     memory before the ship gets there, and rocks and trees stand there in time even at full speed. Nobody walks through a
     stone. The view stays clear of the ground, of decks and of the astronaut's back.
   * *Interface:* no button is too small and no text is cut off on a long phone, an old phone and a tablet. The marks at
-    the edge of the screen can all be read, whichever way the player looks.
+    the edge of the screen can all be read, whichever way the player looks. There is room for all buttons that can be up
+    at the same time. A radio message waits while a menu is open.
   * *The rest:* sounds that loop do so without a click, the speed report counts right, and whoever leaves right after the
     start is not kept waiting.
 * **Fingers** (`src/dev/touchtest.gd`): sends the touch events a phone would send. Walk, jump, scan, open and close the
@@ -46,9 +47,10 @@ side:
   world, quit and continue, faint, lose the ship, or spend what the story needs on something else. After that it only
   follows what the game shows. If the game does not lead it back to the story, the check fails.
 
-Both bots and two groups of the tests also watch every step for what a still picture does not show: a camera that leaps,
-sunlight that goes out or flares up at once, a burner that stutters, buttons and marks that blink (`src/dev/steady.gd`).
-One of those is enough to fail. So is anything left in memory when the game closes.
+Both bots and some groups of the tests also watch every step for what a still picture does not show: a camera that leaps,
+sunlight that goes out or flares up at once, a burner that stutters, buttons and marks that blink (`src/dev/steady.gd`),
+buttons that lie on each other, and words that vanish or change all at once (`src/dev/tidy.gd`). One of those is enough to
+fail. So is anything left in memory when the game closes.
 
 `tools/check.sh import` and `tools/check.sh play` do one half each. `tools/check.sh play 7` sends out another restless
 player: every number is a different one. Logs are in `build/check/`.

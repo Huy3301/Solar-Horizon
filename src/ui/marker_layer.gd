@@ -35,6 +35,14 @@ var _spots: Array[Spot] = []          # of this picture
 var _side := {}                       # which way round marks at the edge have moved aside
 var _was := {}                        # the marks of the last picture
 var _shift := {}                      # how far those that have leapt still are from their new place
+var _seen := {}                       # how far they have come up, by key
+var _gone: Array[Spot] = []           # those that are fading away, at their last place
+var _compass_a := 0.0
+var _sight_a := 0.0
+var _name_a := 1.0                    # under way the read-out below says where to, and how far it is
+var _word_a := 0.0                    # what the ship makes of the place below, as it was said last
+var _word := ""
+var _good := true
 var drawn: Array[String] = []         ## kinds of marks in the last picture, and those at the edge with a >
 
 func _ready() -> void:
@@ -51,6 +59,8 @@ func note(pos: Vector3, text: String, color: Color) -> void:
 func on_rebased(xf: Transform3D) -> void:
 	for n in _notes:
 		n.pos = xf * n.pos
+	for s: Spot in _was.values():
+		s.mark.pos = xf * s.mark.pos
 
 func tick(dt: float) -> void:
 	_t += dt
@@ -59,7 +69,19 @@ func tick(dt: float) -> void:
 	_notes = _notes.filter(func(n: Note) -> bool: return n.t < 1.6)
 	_marks = game.markers() if game.playing else ([] as Array[Game.Mark])
 	_spots = spots() if opacity > 0.01 else ([] as Array[Spot])
+	_come_and_go(dt)
 	_glide(dt)
+	var s := game.ship
+	var pilot := game.playing and not game.on_foot
+	var lands := pilot and s.phase == Ship.Phase.LANDING and s.landing
+	_compass_a = move_toward(_compass_a, 1.0 if has_compass() else 0.0, dt * 4.0)
+	_sight_a = move_toward(_sight_a, 1.0 if pilot and s.phase in [Ship.Phase.FLY, Ship.Phase.DRIVE] else 0.0, dt * 5.0)
+	_name_a = move_toward(_name_a, 1.0 if s.phase != Ship.Phase.DRIVE else 0.0, dt * 8.0)
+	if _word_a > 0.0 or _gone.is_empty():       # it stands where a mark may have been
+		_word_a = move_toward(_word_a, smoothstep(3.0, 7.0, s.landing.height) if lands else 0.0, dt * 5.0)
+	if lands:
+		_word = s.landing.word()
+		_good = s.landing.spot.good()
 	queue_redraw()
 
 func _fade(c: Color, a: float) -> Color:
@@ -71,14 +93,18 @@ func _text(p: Vector2, t: String, px: int, c: Color, f := "semi", centre := true
 func _draw() -> void:
 	if game == null or not game.playing or opacity <= 0.01:
 		return
-	_compass()
-	if not game.on_foot:
-		_reticle()
+	if _compass_a > 0.0:
+		_compass(opacity * _compass_a)
+	if _sight_a > 0.0:
+		_sight(opacity * _sight_a)
 	drawn.clear()
+	for s in _gone:
+		_mark(s, s.a)
 	for i in range(_spots.size() - 1, -1, -1):
-		_mark(_spots[i])
-	if game.ship.phase == Ship.Phase.LANDING and game.ship.landing and not game.on_foot:
-		_landing()
+		_mark(_spots[i], _spots[i].a * _seen.get(_spots[i].mark.key, 1.0))
+		drawn.append(_spots[i].mark.kind + (">" if _spots[i].off else ""))
+	if _word_a > 0.01:
+		_landing(opacity * _word_a)
 	if game.on_foot and game.scanner.busy and game.scanner.target and game.site:
 		_scan_box(game.site.transform * game.scanner.target.pos, game.scanner.target.radius)
 	for n in _notes:
@@ -92,9 +118,7 @@ func _draw() -> void:
 func has_compass() -> bool:
 	return game.world.camera_alt <= game.world.ref.radius * 0.25
 
-func _compass() -> void:
-	if not has_compass():
-		return
+func _compass(all: float) -> void:
 	var p := game.player_position()
 	var w := game.world
 	var up := w.up_at(p)
@@ -111,7 +135,7 @@ func _compass() -> void:
 	for i in range(ceili((head - TAPE_DEG * 0.5) / 15.0), floori((head + TAPE_DEG * 0.5) / 15.0) + 1):
 		var deg := i * 15
 		var x := cx + (deg - head) * k
-		var a := opacity * (1.0 - pow(absf(x - cx) / (TAPE * 0.5), 2.0))
+		var a := all * (1.0 - pow(absf(x - cx) / (TAPE * 0.5), 2.0))
 		var m := posmod(deg, 360)
 		if m % 90 == 0:
 			_text(Vector2(x, y + 13.0), ["N", "E", "S", "W"][m / 90], 17, Color(Look.INK, a))
@@ -126,7 +150,7 @@ func _compass() -> void:
 		var b := rad_to_deg(atan2(d.dot(e), d.dot(n)))
 		var rel := wrapf(b - head, -180.0, 180.0)
 		var x := cx + clampf(rel, -TAPE_DEG * 0.5, TAPE_DEG * 0.5) * k
-		var a := opacity * (1.0 if absf(rel) < TAPE_DEG * 0.5 else 0.55)
+		var a: float = all * (1.0 if absf(rel) < TAPE_DEG * 0.5 else 0.55) * _seen.get(m.key, 1.0)
 		if m.kind in ["goal", "ring"]:
 			_diamond(Vector2(x, y + 26.0), 5.5, _fade(m.color, a), true)
 		else:
@@ -161,7 +185,7 @@ func strength(m: Game.Mark, p: Vector2) -> float:
 func _named(m: Game.Mark) -> bool:
 	return m.kind == "body" and game.ship.phase != Ship.Phase.DRIVE
 
-## Up or down, the pilot has eyes for the ground only.
+## Taking off or landing the pilot has eyes for the ground only: the picture is free of marks, and the compass shows the way.
 func _busy() -> bool:
 	return not game.on_foot and game.ship.phase in [Ship.Phase.LANDING, Ship.Phase.TAKEOFF]
 
@@ -184,7 +208,7 @@ func _spot(m: Game.Mark) -> Spot:
 	var cam := game.cam
 	var small := m.kind in ["item", "thing"]
 	var offer := m.kind == "offer"             # nobody has to go there: never at the edge, never in the way
-	if offer and _busy():
+	if _busy():
 		return null
 	var s := Spot.new()
 	s.mark = m
@@ -274,6 +298,33 @@ func _in_the_way(p: Vector2, s: Spot, others: Array[Spot]) -> bool:
 			return true
 	return false
 
+## New marks come up softly, and those that are no longer needed fade where they were. One that belongs to something else
+## all of a sudden fades here and comes up there.
+func _come_and_go(dt: float) -> void:
+	var eye := game.cam.position
+	var now := {}
+	for s in _spots:
+		var key := s.mark.key
+		if key == "":
+			continue
+		var old: Spot = _was.get(key)
+		if old and (old.mark.pos - eye).angle_to(s.mark.pos - eye) > 0.07:
+			_leave(old)
+			_was.erase(key)
+			old = null
+		now[key] = move_toward(_seen.get(key, 0.0) if old else 0.0, 1.0, dt * 6.0)
+	for key: String in _was:
+		if not now.has(key):
+			_leave(_was[key])
+	_seen = now
+	for s in _gone:
+		s.a -= dt * 8.0
+	_gone = _gone.filter(func(s: Spot) -> bool: return s.a > 0.0)
+
+func _leave(s: Spot) -> void:
+	s.a *= _seen.get(s.mark.key, 1.0)
+	_gone.append(s)
+
 ## A mark that leaps, say to the other side of the thumb, slides there, so that the eye can follow.
 func _glide(dt: float) -> void:
 	var now := {}
@@ -292,21 +343,18 @@ func _glide(dt: float) -> void:
 	_was = now
 	_shift = shift
 
-func _mark(s: Spot) -> void:
+func _mark(s: Spot, a: float) -> void:
 	var m := s.mark
 	var p: Vector2 = s.p + _shift.get(m.key, Vector2.ZERO)
-	var a := s.a
 	var off := s.off
 	if off:
 		if _named(m):
 			_pill(m, p, s.d, a)
-			drawn.append(m.kind + ">")
 			return
 		var o := s.d.orthogonal()
 		var tip := PackedVector2Array([p + s.d * 19.0 + o * 7.0, p + s.d * 26.0, p + s.d * 19.0 - o * 7.0])
 		draw_polyline(tip, Color(0.0, 0.012, 0.03, 0.3 * a), 6.0, true)
 		draw_polyline(tip, _fade(m.color, a), 2.6, true)
-	drawn.append(m.kind + (">" if off else ""))
 	var over := off and p.y > size.y * 0.6         # near the lower edge the words go above the mark
 	var gaze := clampf(remap(p.distance_to(size * 0.5), GAZE, GAZE + 50.0, 1.0, 0.0), 0.0, 1.0)
 	match m.kind:
@@ -351,10 +399,10 @@ func _mark(s: Spot) -> void:
 				var at := PI * 0.25 + PI * 0.5 * q
 				draw_arc(p, r, at - 0.36, at + 0.36, 14, Color(0.0, 0.012, 0.03, 0.22 * a), 5.0, true)
 				draw_arc(p, r, at - 0.36, at + 0.36, 14, _fade(m.color, a), 2.2, true)
-			if game.ship.phase != Ship.Phase.DRIVE:        # under way the read-out below says the same
+			if _name_a > 0.0:
 				var ty := -r - 24.0 if over else r + 21.0
-				_text(p + Vector2(0, ty), m.text, 17, Color(Look.INK, a))
-				_text(p + Vector2(0, ty + 17.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a), "num")
+				_text(p + Vector2(0, ty), m.text, 17, Color(Look.INK, a * _name_a))
+				_text(p + Vector2(0, ty + 17.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a * _name_a), "num")
 
 func _pill_half(m: Game.Mark) -> Vector2:
 	return Vector2((Look.width(m.text, 17) + Look.width(Db.distance_text(m.dist, m.kind == "body"), 15, "num") + 9.0) * 0.5 + 17.0, 17.0)
@@ -393,31 +441,24 @@ func _scan_box(pos: Vector3, radius: float) -> void:
 # ---------------------------------------------------------------- coming down
 
 ## What the ship makes of the place below.
-func _landing() -> void:
-	var l := game.ship.landing
-	var good := l.spot.good()
-	var a := opacity * smoothstep(3.0, 7.0, l.height)
-	if a <= 0.01:
-		return
-	var p := Vector2(size.x * 0.5, size.y - margins.w - (72.0 if good else 92.0))
-	var t := l.word()
-	var w := Look.width(t, 16)
-	Look.draw_icon(self, "circle-check" if good else "alert-triangle", p + Vector2(-w * 0.5 - 4.0, -5.5), 19.0, Color(Look.CYAN if good else Look.RED, a))
-	_text(p + Vector2(10.0, 0), t, 16, Color(Look.INK, a))
-	if not good:
+func _landing(a: float) -> void:
+	var p := Vector2(size.x * 0.5, size.y - margins.w - (72.0 if _good else 92.0))
+	var w := Look.width(_word, 16)
+	Look.draw_icon(self, "circle-check" if _good else "alert-triangle", p + Vector2(-w * 0.5 - 4.0, -5.5), 19.0, Color(Look.CYAN if _good else Look.RED, a))
+	_text(p + Vector2(10.0, 0), _word, 16, Color(Look.INK, a))
+	if not _good:
 		_text(p + Vector2(0, 21.0), "Move it with the left thumb", 14, _fade(Look.DIM, a), "medium")
 
 # ---------------------------------------------------------------- flight
 
-func _reticle() -> void:
+## Where the nose points.
+func _sight(a: float) -> void:
 	var s := game.ship
-	if s.phase != Ship.Phase.FLY and s.phase != Ship.Phase.DRIVE:
-		return
 	var ahead := s.position + s.forward() * 700.0
 	if game.cam.is_position_behind(ahead):
 		return
 	var p := game.cam.unproject_position(ahead)
-	var a := opacity * 0.9
+	a *= 0.9
 	for pass_: Array in [[Color(0.0, 0.012, 0.03, 0.25 * a), 5.0], [Color(Look.INK, a), 1.8]]:
 		draw_arc(p, 9.0, 0, TAU, 36, pass_[0], pass_[1], true)
 		draw_line(p + Vector2(-24, 0), p + Vector2(-14, 0), pass_[0], pass_[1], true)

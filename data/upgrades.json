@@ -12,12 +12,12 @@
   },
   "engine": {
     "name": "Main engines", "icon": "bolt", "group": "ship",
-    "desc": "Top speed near the ground, and how long boost lasts.",
+    "desc": "Higher cruising and boosted speeds. Hold Boost for as long as you like.",
     "tiers": [
-      {"name": "Stock", "text": "830 km/h", "cost": {}, "mult": 1.0, "drain": 0.16},
-      {"name": "Tuned", "text": "+20% speed, longer boost", "cost": {"iron": 8, "titanium": 6}, "mult": 1.2, "drain": 0.13},
-      {"name": "Vectored", "text": "+45% speed, longer boost", "cost": {"carbon": 10, "helium": 8}, "mult": 1.45, "drain": 0.10},
-      {"name": "Plasma", "text": "+75% speed, twice the boost", "cost": {"sulfur": 10, "tholin": 8}, "mult": 1.75, "drain": 0.08}
+      {"name": "Stock", "text": "830 km/h", "cost": {}, "mult": 1.0},
+      {"name": "Tuned", "text": "+20% speed", "cost": {"iron": 8, "titanium": 6}, "mult": 1.2},
+      {"name": "Vectored", "text": "+45% speed", "cost": {"carbon": 10, "helium": 8}, "mult": 1.45},
+      {"name": "Plasma", "text": "+75% speed", "cost": {"sulfur": 10, "tholin": 8}, "mult": 1.75}
     ]
   },
   "shield": {

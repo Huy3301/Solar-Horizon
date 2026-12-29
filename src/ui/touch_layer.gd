@@ -185,8 +185,7 @@ func _choose() -> void:
 		var flying := sh.phase == Ship.Phase.FLY
 		var boost := pad("boost")
 		boost.shown = flying
-		boost.ring = sh.boost_energy
-		boost.ring_color = Look.RED if sh.boost_dry or sh.boost_energy < 0.25 else Look.CYAN
+		boost.hot = sh.boost
 		scan.shown = flying and _new_world
 		scan.hot = false
 		var land := pad("land")

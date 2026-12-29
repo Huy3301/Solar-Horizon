@@ -100,8 +100,7 @@ Three things worth knowing:
   over rocks, water, lava or a slope the ship waits.
 * **Drive does the travelling.** Pick a world on the map, take off, tap once. The map says how long it takes: from half a
   minute to a little over one.
-* **Boost has a tank,** the ring around the button. If you empty it, the ring turns red and the burner needs three seconds
-  before it lights again.
+* **Hold Boost** with the throttle up for as long as you like. Release it to cruise and press it again at any time.
 
 ## Graphics settings
 

@@ -479,6 +479,30 @@ func test_controls() -> void:
 		g.ship.place_flying(g.world.surface_point(g.site.point("pad")) + g.world.up_at(g.site.point("pad")) * 900.0, look, speed, throttle)
 		t.active = true
 		t.tick(0.03)
+	# Boost stays on through a long burn and restarts at the very next press.
+	up_there.call(1.0)
+	var burn := Controls.new()
+	burn.boost = true
+	var gaps := 0
+	for tick in 600:
+		g.ship.simulate(1.0 / 30.0, burn)
+		gaps += int(not g.ship.boost)
+	check(gaps == 0, "twenty seconds at full boost without a single cutout")
+	burn.boost = false
+	g.ship.simulate(1.0 / 30.0, burn)
+	check(not g.ship.boost, "releasing boost returns to cruise")
+	burn.boost = true
+	g.ship.simulate(1.0 / 30.0, burn)
+	check(g.ship.boost, "boost resumes immediately")
+	g.set_course("moon")
+	g.drive()
+	g.controls.tap("land")
+	g.step(1.0 / 30.0)
+	check(g.ship.phase == Ship.Phase.FLY and g.course == "moon", "take the helm with the landing key and keep the plotted course")
+	g.drive()
+	check(g.ship.phase == Ship.Phase.DRIVE, "drive can re-engage immediately")
+	g.drive()
+	g.course = ""
 	# ---- the throttle: how far it goes must not depend on the frame rate, nor on who asks
 	for hz: float in [30.0, 60.0, 120.0]:
 		up_there.call(0.25)
@@ -2358,7 +2382,7 @@ func test_smooth() -> void:
 	g.land_or_launch()
 	watch.call("take-off", 6.0, 0, nothing, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
 	watch.call("hovering", 2.0, 0, nothing, never)
-	watch.call("boost held for longer than it lasts", 14.0, 5, func() -> void:
+	watch.call("uninterrupted boost", 14.0, 5, func() -> void:
 		c.throttle = 1.0
 		c.boost = true
 		c.steer = Vector2(0.0, 0.5 if g.ship.altitude < 600.0 else 0.0), never)

@@ -180,7 +180,6 @@ func _forget() -> void:
 	hero.fuel = 1.0
 	ship.hull = 1.0
 	ship.shield = 1.0
-	ship.boost_energy = 1.0
 	story.forget()
 	vista.end()
 	_new_ground = ""
@@ -281,7 +280,6 @@ func _wire_state() -> void:
 func _apply_upgrades() -> void:
 	var e := state.tier_data("engine")
 	ship.engine_mult = e["mult"]
-	ship.boost_drain = e["drain"]
 	ship.shield_mult = state.tier_data("shield")["mult"]
 	var j := state.tier_data("jet")
 	hero.fuel_seconds = j["fuel"]
@@ -524,7 +522,7 @@ func near_deposit() -> Deposit:
 func _fly(dt: float) -> void:
 	if controls.take("interact"):
 		interact()
-	if controls.take("land") and ship.phase != Ship.Phase.DRIVE:
+	if ship.phase != Ship.Phase.DRIVE and controls.take("land"):
 		land_or_launch()
 	if controls.take("drive"):
 		drive()

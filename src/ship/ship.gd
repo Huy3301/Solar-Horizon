@@ -19,7 +19,6 @@ enum Phase { LANDED, TAKEOFF, FLY, LANDING, DRIVE }
 const GEAR_HEIGHT := 2.05
 const LOCAL_SPEED := 230.0
 const BY_HAND := 2.0e6 * SolarSystem.KM  ## further than this from every world the ship gets no faster: by hand one flies around a planet and its moons, the rest is for the drive
-const BOOST_AGAIN := 0.3               ## an empty boost tank must fill up this far before it can be used again
 const ARRIVE_HEIGHT := 460.0               ## the drive ends this high above the ground ...
 const ARRIVE_SHORT := 1250.0               ## ... and this far before the landing site
 const DEEP := 900.0                    ## metres under the cloud tops of a giant where the hull begins to creak ...
@@ -32,8 +31,6 @@ var throttle := 0.0
 var speed := 0.0                       ## forward, m/s; can be astronomically large
 var vel := Vector3.ZERO                ## actual velocity while below ~10 km/s
 var boost := false
-var boost_energy := 1.0
-var boost_dry := false                 ## ran empty, and has not filled up to BOOST_AGAIN yet
 var hull := 1.0
 var shield := 1.0
 var altitude := 0.0                    ## over the datum
@@ -51,7 +48,6 @@ var accent := Color(1, 1, 1)
 
 # upgrades
 var engine_mult := 1.0
-var boost_drain := 0.16
 var shield_mult := 1.0
 var drive_k := 1.05
 
@@ -337,6 +333,7 @@ func _touch() -> void:
 
 func engage_drive(target: String, site := PackedFloat64Array()) -> void:
 	auto_target = target
+	_hover = 0.0
 	auto_site = site
 	_view = PackedFloat64Array() if site.size() == 3 else _viewpoint(world.sol.get_body(target))
 	phase = Phase.DRIVE
@@ -416,11 +413,6 @@ func simulate(dt: float, c: Controls) -> void:
 			_sim_drive(dt, c)
 		_:
 			_sim_fly(dt, c)
-	# without this a held button would light the burner for one frame in every three
-	if boost_energy <= 0.0:
-		boost_dry = true
-	elif boost_energy >= BOOST_AGAIN:
-		boost_dry = false
 	_hurt_wait -= dt
 	if _hurt_wait <= 0.0:
 		shield = minf(shield + dt * 0.12, 1.0)
@@ -435,7 +427,6 @@ func _sim_landed(dt: float) -> void:
 		basis = basis.slerp(stand.basis(), k).orthonormalized()
 	_bank = lerpf(_bank, 0.0, 1.0 - exp(-dt * 6.0))
 	engine_level = move_toward(engine_level, 0.0, dt * 0.45)
-	boost_energy = minf(boost_energy + dt * 0.3, 1.0)
 
 func _sim_takeoff(dt: float, c: Controls) -> void:
 	var done := leaving.step(dt, c)
@@ -483,8 +474,7 @@ func _local_limit() -> float:
 func _sim_fly(dt: float, c: Controls) -> void:
 	if c.throttle >= 0.0:
 		throttle = c.throttle
-	boost = c.boost and throttle > 0.05 and not boost_dry
-	boost_energy = clampf(boost_energy + (-boost_drain if boost else 0.10) * dt, 0.0, 1.0)
+	boost = c.boost and throttle > 0.05
 	var others := world.nearest_other(position)
 	var h := minf(minf(_near, others), BY_HAND)
 	var limit := _local_limit()
@@ -617,9 +607,12 @@ func _avoid_ground(dt: float) -> void:
 			rotate_basis(basis.x, 1.2 * dt)
 
 func _sim_drive(dt: float, c: Controls) -> void:
-	if c.take("land") or c.steer.length() > 0.9:
+	if c.take("land"):
+		disengage()
+		return
+	if c.steer.length() > 0.9:
 		_hover += dt
-		if _hover > 0.35 or c.steer.length() <= 0.9:
+		if _hover > 0.35:
 			_hover = 0.0
 			disengage()
 			return

@@ -70,6 +70,10 @@ func _process(delta: float) -> void:
 		game.step(dt)
 	else:
 		Sfx.ambience(game, dt)
+	if game.playing and not hud.paused() and not _cover.visible and _swap == "":
+		Gauge.tick(game, delta)
+	else:
+		Gauge.rest()
 	hud.tick(dt)
 	if _cover.visible:
 		_cover.modulate.a = move_toward(_cover.modulate.a, 0.0, dt * 1.3)

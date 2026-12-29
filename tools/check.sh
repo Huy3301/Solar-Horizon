@@ -75,7 +75,7 @@ for who in story restless; do
 		fi
 	done
 done
-if grep -nE "SCRIPT ERROR|USER ERROR" "$LOG"/tests.log "$LOG"/touch.log "$LOG"/story_*.log "$LOG"/restless_*.log; then
+if grep -nE "SCRIPT ERROR|USER ERROR|leaked at exit|still in use at exit" "$LOG"/tests.log "$LOG"/touch.log "$LOG"/story_*.log "$LOG"/restless_*.log; then
 	bad=1
 fi
 if [ $bad = 0 ]; then echo "ALL CHECKS PASSED"; else echo "CHECKS FAILED: see $LOG"; fi

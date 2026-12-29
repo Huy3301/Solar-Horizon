@@ -17,11 +17,11 @@ func _ready() -> void:
 	_flag(a, "Radio chirps", "voice_blips")
 	var b := _section()
 	_slide(b, "Look speed", "look", 0.4, 2.0)
-	_flag(b, "Flip up and down in flight", "invert_fly")
-	_flag(b, "Flip up and down when looking", "invert_look")
+	_flip(b)
 	_flag(b, "Level the ship by itself", "auto_level")
 	_flag(b, "Vibration", "haptics")
 	_flag(b, "Camera shake", "shake")
+	_speed(b)
 
 func _section() -> VBoxContainer:
 	var p := Look.panel(Look.CARD, 24, Vector2(26, 14))
@@ -78,6 +78,24 @@ func _flag(v: VBoxContainer, text: String, key: String) -> void:
 		Settings.set_value(key, on)
 		_apply(key))
 	_line(v, text).add_child(b)
+
+func _flip(v: VBoxContainer) -> void:
+	var s := Look.Segments.new(["Never", "Flying", "Looking", "Both"], int(Settings.invert_fly) + 2 * int(Settings.invert_look), 16, 13)
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	s.picked.connect(func(i: int) -> void:
+		Settings.set_value("invert_fly", i & 1 != 0)
+		Settings.set_value("invert_look", i & 2 != 0))
+	_line(v, "Flip up and down").add_child(s)
+
+## How well it runs here, see Gauge.
+func _speed(v: VBoxContainer) -> void:
+	var b := Look.button("Copy report")
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.disabled = Gauge.all.time < 1.0
+	b.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(Gauge.report())
+		b.text = "Copied")
+	_line(v, "Speed", Gauge.in_short()).add_child(b)
 
 func _process(dt: float) -> void:
 	if _due > 0.0:

@@ -81,7 +81,7 @@ func _ready() -> void:
 	failed = failed or not steady.faults.is_empty()
 	print("RESULT ", "FAILED" if failed else "OK")
 	GameState.leave_folder()
-	get_tree().quit(1 if failed else 0)
+	Warmup.quit(get_tree(), 1 if failed else 0)
 
 ## Puts the save in the state it would have at that step.
 func _prepare(from: String) -> void:

@@ -5,7 +5,7 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
 
 var passed := 0
 var failed := 0
@@ -36,7 +36,7 @@ func _main() -> void:
 		print("%-10s %4d ok%s   %.1f s" % [g, passed - n, "" if failed == before else ", %d FAILED" % (failed - before), (Time.get_ticks_msec() - t0) / 1000.0])
 	GameState.leave_folder()
 	print("TESTS %s: %d passed, %d failed" % ["FAILED" if failed else "OK", passed, failed])
-	quit(1 if failed else 0)
+	Warmup.quit(self, 1 if failed else 0)
 
 func check(ok: bool, what: String) -> bool:
 	if ok:
@@ -582,6 +582,54 @@ func _axis(a: JoyAxis, v: float) -> void:
 	e.axis_value = v
 	Input.parse_input_event(e)
 	Input.flush_buffered_events()
+
+## The numbers a player can copy in the settings, to report how the game runs on their phone.
+func test_gauge() -> void:
+	Settings.fps = 60
+	Settings.quality = "auto"
+	Quality.refresh()
+	Gauge.reset()
+	check(Gauge.in_short() == "Play for a while first" and Gauge.report().count("|---") == 9, "it can be asked before there is anything to say")
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	var feed := func(ms: float, n: int) -> void:
+		for i in n:
+			Gauge.tick(g, ms / 1000.0)
+	feed.call(16.6, 940)
+	feed.call(27.0, 50)
+	feed.call(70.0, 10)
+	var p: Gauge.Part = Gauge.parts.get("earth, on foot")
+	if check(p != null and Gauge.parts.size() == 1 and p.frames == 1000, "it knows who walks where (%s)" % [Gauge.parts.keys()]):
+		near(p.within(0.5), 16.6, 0.5, "half of the frames")
+		near(p.within(0.94), 16.6, 0.5, "94 % of them")
+		near(p.within(0.95), 27.0, 0.51, "95 %")
+		near(p.within(0.995), 70.0, 0.51, "the last few")
+		near(p.worst, 70.0, 0.01, "the worst")
+		check(p.late == 60, "60 of them came late (%d)" % p.late)
+	Quality.scale = 0.5
+	Quality.headroom = 0.83
+	g.on_foot = false
+	for how: Array in [[Ship.Phase.LANDED, 0.0, "earth, standing"], [Ship.Phase.TAKEOFF, 9.0, "earth, taking off"], [Ship.Phase.FLY, 900.0, "earth, flying"],
+			[Ship.Phase.FLY, 90000.0, "in space"], [Ship.Phase.DRIVE, 1e6, "travelling"], [Ship.Phase.LANDING, 200.0, "earth, landing"]]:
+		g.ship.phase = how[0]
+		g.ship.ground = how[1]
+		feed.call(250.0, 3)
+		check(Gauge.parts.has(how[2]) and Gauge.parts[how[2]].frames == 3, "%s has a line of its own" % how[2])
+	check(is_equal_approx(p.scale / p.frames, Quality.SET[Quality.level]["scale"]) and is_equal_approx(Gauge.all.least, 0.5) and is_equal_approx(Gauge.all.heat, 0.83), "it notes the resolution and the heat")
+	check(is_equal_approx(Gauge.parts["travelling"].within(0.5), 250.0), "a very long frame is not made shorter")
+	var lines := Gauge.report().split("\n")
+	var rows := Array(lines).filter(func(l: String) -> bool: return l.begins_with("|"))
+	check(rows.size() == 2 + 1 + 7 and rows.all(func(l: String) -> bool: return l.count("|") == 10), "the report is a table: a line for everything and one for each (%d)" % rows.size())
+	check(rows[2].begins_with("| everything") and rows[3].begins_with("| earth, on foot"), "the longest comes first")
+	print("  " + "\n  ".join(lines))
+	Gauge.reset()
+	Quality.headroom = 0.0
+	Quality.refresh()
+	g.queue_free()
+	await process_frame
 
 # ---------------------------------------------------------------- places
 
@@ -1442,6 +1490,7 @@ func test_flights() -> void:
 		g.interact()
 		_fly(g, 1.5, func() -> bool: return not g.on_foot and g.locked <= 0.0)
 		print("  %-10s %3.0f s from the pad to the sky of the next world, the map says %3.0f s" % [id, t, said])
+		check(absf(t - said) < 5.0 + said * 0.2, "%s: the trip takes as long as the map says (%.0f s, not %.0f)" % [id, t, said])
 	check(g.state.landed.size() == Db.landings().size(), "all worlds landed on: %d of %d" % [g.state.landed.size(), Db.landings().size()])
 	g.queue_free()
 	await process_frame
@@ -2179,6 +2228,9 @@ func test_layout() -> void:
 			h.page(tab)
 			await _settle(g, h)
 			_inspect(h, view, "%s %s" % [shape, tab])
+			if tab == "settings":
+				var tall := h.tablet.find_children("*", "ScrollContainer", true, false).filter(func(c: ScrollContainer) -> bool: return c.is_visible_in_tree() and c.get_child(0).get_combined_minimum_size().y > c.size.y + 0.5)
+				check(tall.is_empty(), shape + " all settings are in view at once")
 		h.close()
 		await _settle(g, h)
 	h.queue_free()

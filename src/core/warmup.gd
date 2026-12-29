@@ -23,10 +23,16 @@ static func start(w: World) -> void:
 ## The way to end the game. When Godot 4.7 quits it asks its worker threads once whether they are done. If shaders are
 ## still waiting to be built at that moment, the threads with nothing to do go back to sleep, and it waits for them for
 ## ever: whoever opens the game and leaves at once would be looking at a frozen picture. So everything is stopped first,
-## and then waits behind the last job in the queue, until nothing new has come in meanwhile.
+## and then waits behind the last job in the queue, until nothing new has come in meanwhile. Sounds, too, are only given
+## back once their own thread has noticed that they are over.
 static func quit(tree: SceneTree, code := 0) -> void:
+	Sfx.stop()
 	RenderingServer.render_loop_enabled = false
 	tree.paused = true
+	var silent := Time.get_ticks_msec() + 100
+	while Time.get_ticks_msec() < silent:
+		OS.delay_msec(10)
+		await tree.process_frame
 	var before := -1
 	while true:
 		var last := WorkerThreadPool.add_task(Time.get_ticks_msec, false, "the last one")

@@ -137,6 +137,10 @@ sh_mist={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+sh_dust={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 sh_shine={
 "type": "vec3",
 "value": Vector3(0, 0, 0)

@@ -16,6 +16,7 @@ varying float v_h;
 varying float v_lit;
 uniform vec3 tone = vec3(1.0);
 uniform vec3 root = vec3(1.0);
+uniform vec3 tip = vec3(1.0);
 uniform float saturation = 1.0;
 
 void vertex() {
@@ -43,7 +44,7 @@ void fragment() {
 	ALPHA_ANTIALIASING_EDGE = 0.26;                     // on top of the threshold: together 0.38 again
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(tex, 0));
 	vec3 al = mix(vec3(dot(c.rgb, vec3(0.3333))), c.rgb, saturation) * tone * v_tone;
-	al = mix(al * root, al, smoothstep(0.0, 0.6, v_h));
+	al = mix(al * root, al, smoothstep(0.0, 0.6, v_h)) * mix(vec3(1.0), tip, smoothstep(0.35, 1.05, v_h));
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}

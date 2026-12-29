@@ -127,12 +127,12 @@ static func label(text: String, f := "medium", size := 18, color := INK) -> Labe
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
-## A label that stands on the live picture: see write().
-static func soften(l: Label) -> Label:
-	l.add_theme_color_override("font_outline_color", Color(0.0, 0.012, 0.03, 0.30))
+## A label that stands on the live picture: see write(). Whole sentences need more of it than a word or a number.
+static func soften(l: Label, sentence := false) -> Label:
+	l.add_theme_color_override("font_outline_color", Color(0.0, 0.012, 0.03, 0.36 if sentence else 0.30))
 	l.add_theme_constant_override("outline_size", 4)
-	l.add_theme_color_override("font_shadow_color", Color(0.0, 0.012, 0.03, 0.15))
-	l.add_theme_constant_override("shadow_outline_size", 9)
+	l.add_theme_color_override("font_shadow_color", Color(0.0, 0.012, 0.03, 0.26 if sentence else 0.15))
+	l.add_theme_constant_override("shadow_outline_size", 13 if sentence else 9)
 	l.add_theme_constant_override("shadow_offset_x", 0)
 	l.add_theme_constant_override("shadow_offset_y", 1)
 	return l

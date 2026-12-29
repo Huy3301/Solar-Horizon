@@ -14,6 +14,7 @@ global uniform vec3 sh_atm_bo;
 global uniform vec3 sh_atm_g;
 global uniform float sh_haze;            // thins the air in front of scenery (1 = physical)
 global uniform vec4 sh_mist;             // inside a cloud: its light, and how much of it hides every metre
+global uniform vec4 sh_dust;             // what the wind keeps close to the ground: its light, and how much of a far ridge it covers
 global uniform sampler2D sh_lut_t : filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform sampler2D sh_lut_ms : filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform sampler2D sh_lut_e : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -139,6 +140,11 @@ void atm_haze(vec3 cam, vec3 pos, int steps, out vec3 inscatter, out vec3 trans)
 // Haze and clouds between the camera and a surface point: call from vertex(), add in fragment().
 void atm_aerial(vec3 cam, vec3 pos, int steps, out vec3 inscatter, out vec3 trans) {
 	atm_haze(cam, pos, steps, inscatter, trans);
+	if (sh_dust.w > 0.0) {                   // sets the ridges apart, one behind the other
+		float k = sh_dust.w * (1.0 - exp(-max(distance(cam, pos) - 25.0, 0.0) / 320.0));
+		inscatter = mix(inscatter, sh_dust.rgb, k);
+		trans *= 1.0 - k;
+	}
 	if (sh_mist.w > 0.0) {
 		float k = exp(-distance(cam, pos) * sh_mist.w);
 		inscatter = inscatter * k + sh_mist.rgb * (1.0 - k);

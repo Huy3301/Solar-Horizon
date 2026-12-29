@@ -28,7 +28,7 @@ var _comms: HBoxContainer             # what is said
 var _bar: ColorRect
 var _who: Label
 var _line: Label
-var _veil: TextureRect                # a soft shade behind both of them
+var _veil: NinePatchRect                # a soft shade behind both of them
 var _line_t := 0.0
 var _line_len := 0.0
 var _chars := 0.0
@@ -145,10 +145,10 @@ func refresh_layout() -> void:
 # ---------------------------------------------------------------- pieces
 
 func _build_card() -> void:
-	_veil = TextureRect.new()
-	_veil.texture = Look.shape("shade")
-	_veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_veil.stretch_mode = TextureRect.STRETCH_SCALE
+	_veil = NinePatchRect.new()
+	_veil.texture = Look.shape("veil")
+	for side in 4:
+		_veil.set_patch_margin(side, 127)
 	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_live.add_child(_veil)
 	_card = Look.row(11)
@@ -166,11 +166,11 @@ func _build_card() -> void:
 	_card.add_child(_gem)
 	var v := Look.column(1)
 	_card.add_child(v)
-	_goal = Look.soften(Look.label("", "semi", 20))
+	_goal = Look.soften(Look.label("", "semi", 20), true)
 	_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_goal.custom_minimum_size = Vector2(COLUMN - 27.0, 0)
 	v.add_child(_goal)
-	_sub = Look.soften(Look.label("", "medium", 16, Look.DIM))
+	_sub = Look.soften(Look.label("", "medium", 16, Look.DIM.lerp(Look.INK, 0.4)), true)
 	_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sub.custom_minimum_size = Vector2(COLUMN - 27.0, 0)
 	v.add_child(_sub)
@@ -185,9 +185,9 @@ func _build_comms() -> void:
 	_comms.add_child(_bar)
 	var v := Look.column(1)
 	_comms.add_child(v)
-	_who = Look.soften(Look.label("", "semi", 15))
+	_who = Look.soften(Look.label("", "semi", 15), true)
 	v.add_child(_who)
-	_line = Look.soften(Look.label("", "medium", 18))
+	_line = Look.soften(Look.label("", "medium", 18), true)
 	_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_line.custom_minimum_size = Vector2(COLUMN - 20.0, 0)
 	v.add_child(_line)
@@ -445,8 +445,8 @@ func _shade_words() -> void:
 			a = maxf(a, c.modulate.a)
 			r = r.merge(Rect2(c.position, c.size))
 	_veil.visible = a > 0.01
-	_veil.modulate.a = a * 0.46
-	r = r.grow_individual(r.size.x * 0.42 + 40.0, r.size.y * 0.5 + 60.0, r.size.x * 0.30, r.size.y * 0.55 + 20.0)
+	_veil.modulate.a = a * 0.32
+	r = r.grow_individual(127.0, 127.0, 108.0, 104.0)                 # the rim is 127 wide, most of it outside the words
 	_veil.position = r.position
 	_veil.size = r.size
 

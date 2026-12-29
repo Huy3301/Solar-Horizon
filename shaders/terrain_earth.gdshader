@@ -24,6 +24,18 @@ vec2 wave_slope(vec2 p, vec2 dx, vec2 dy, float dist) {
 	return s;
 }
 
+// Metres along the face of the cube that looks this way, so that what is drawn with them stays where it is on the planet.
+void sea_chart(vec3 d, Around near, out vec2 p, out vec2 dx, out vec2 dy) {
+	vec3 a = abs(d);
+	float x = step(max(a.y, a.z), a.x);
+	float y = (1.0 - x) * step(a.z, a.y);
+	float z = 1.0 - x - y;
+	float km = body_radius * 0.7853982;
+	p = (near.uv[0] * x + near.uv[1] * y + near.uv[2] * z) * km;
+	dx = (near.duv[0].xy * x + near.duv[1].xy * y + near.duv[2].xy * z) * km;
+	dy = (near.duv[0].zw * x + near.duv[1].zw * y + near.duv[2].zw * z) * km;
+}
+
 // From high up the lights are a satellite picture. Closer it breaks up into street lamps, and those go out
 // around the camera, because the ground the player stands on is open country.
 vec3 city_lights(vec3 d, vec3 dx, vec3 dy, float dist) {
@@ -56,9 +68,22 @@ void fragment() {
 	vec4 mt = texture(tex_albedo, d);
 	vec3 macro = mt.rgb;
 	float dist = v_misc.z;
-	float h = v_misc.x;
-	// shoreline: exact near the eye, satellite mask far away
-	float land = mix(smoothstep(-0.25, 0.25, h), smoothstep(0.35, 0.65, mt.a), smoothstep(2500.0, 9000.0, dist));
+	// red soil under blue air comes out mauve, so it leans to ochre here, until from orbit it is the globe's again
+	macro *= mix(vec3(1.0), vec3(0.94, 1.09, 0.76), smoothstep(1.12, 1.65, macro.r / max(macro.g, 0.001)) * (1.0 - smoothstep(30000.0, 90000.0, dist)));
+	// The relief knows no coves and no spits. Noise lays them in, a hand's breadth high, but not where one stands: there the
+	// water has to begin where feet get wet. The line is as sharp as a pixel, and from far away it is the satellite's.
+	vec2 sea, sea_dx, sea_dy;
+	sea_chart(d, near, sea, sea_dx, sea_dy);
+	vec4 wide = vec4(0.48, 0.54, 0.50, 0.47);                              // the mean of the picture
+	vec4 small = wide;
+	if (dist < 9000.0) {
+		wide = textureGrad(tex_noise, sea / 310.0, sea_dx / 310.0, sea_dy / 310.0);
+		small = textureGrad(tex_noise, sea.yx / 53.0, sea_dx.yx / 53.0, sea_dy.yx / 53.0);
+	}
+	float h = v_misc.x + ((wide.a - 0.47) * 0.62 + (small.r - 0.48) * 0.22) * smoothstep(40.0, 200.0, dist)
+			* (1.0 - smoothstep(0.5, 1.8, abs(v_misc.x)));
+	float edge = max(abs(dFdx(h)) + abs(dFdy(h)), 0.012);
+	float land = mix(smoothstep(-edge, edge, h), smoothstep(0.35, 0.65, mt.a), smoothstep(2500.0, 9000.0, dist));
 	vec3 up = d * anchor;
 	// cloud shadows
 	vec3 sdir = anchor * sh_sun_dir;
@@ -83,6 +108,11 @@ void fragment() {
 		float trees = smoothstep(0.50, 0.72, pat.w * 0.6 + pat.y * 0.4 + green * 0.30 - 0.06) * smoothstep(0.05, 0.4, green)
 			* smoothstep(60.0, 260.0, dist) * (1.0 - v_misc.w);
 		al *= mix(vec3(1.0), vec3(0.42, 0.52, 0.40), trees * 0.8);
+		// and from the air, where the satellite picture is a blur, the bush is a sprinkle of dark clumps
+		float air = smoothstep(150.0, 600.0, dist) * (1.0 - smoothstep(2500.0, 7000.0, dist));
+		float bush = smoothstep(0.50, 0.60, wide.g * 0.42 + small.a * 0.26 * (1.0 - smoothstep(500.0, 1500.0, dist)) + wide.a * 0.26 * smoothstep(500.0, 1500.0, dist)
+				+ pat.y * 0.42 - 0.06 + green * 0.08) * smoothstep(0.02, 0.3, green) * (1.0 - v_misc.w);
+		al *= mix(1.0 + (wide.r - 0.48) * 0.5 * air, mix(1.0, 0.50, air), bush);
 		float flatness = dot(nw, up);
 		// up close the satellite's flat olive becomes sun-bleached grass with greener hollows
 		float veg = smoothstep(0.05, 0.45, (macro.g - macro.b) / max(lum, 0.01)) * (1.0 - smoothstep(0.13, 0.26, lum)) * (1.0 - smoothstep(700.0, 4200.0, dist));
@@ -92,9 +122,10 @@ void fragment() {
 			float grain = clamp(dot(al, vec3(0.3, 0.6, 0.1)) / max(lum, 0.004), 0.25, 2.2);
 			al = mix(al, turf * grain, veg * 0.85 * smoothstep(0.55, 0.8, flatness));
 		}
-		// wet, pale beach
-		float beach = (1.0 - smoothstep(1.2, 4.5, h)) * smoothstep(0.80, 0.95, flatness) * (1.0 - smoothstep(0.35, 0.6, lum)) * (1.0 - smoothstep(4000.0, 9000.0, dist));
-		al = mix(al, vec3(0.36, 0.29, 0.19) * mix(0.55, 1.0, smoothstep(0.1, 1.6, h)), beach);
+		// a pale beach, wet where the waves run up, and dunes that grass has got hold of
+		float beach = (1.0 - smoothstep(1.1, 2.3, h + (wide.r - 0.48) * 3.2 + (small.a - 0.47) * 1.4)) * smoothstep(0.80, 0.95, flatness)
+				* (1.0 - smoothstep(0.35, 0.6, lum)) * (1.0 - smoothstep(4000.0, 9000.0, dist));
+		al = mix(al, vec3(0.44, 0.365, 0.25) * mix(0.90, 1.08, small.g) * mix(0.46, 1.0, smoothstep(0.08, 0.34, h)), beach);
 		// snow caps where the satellite saw none but the height says so
 		float snow = smoothstep(200.0, 300.0, h + (flatness - 0.8) * 90.0 - (1.0 - abs(d.y)) * 60.0 + abs(d.y) * 160.0) * smoothstep(0.55, 0.8, flatness);
 		al = mix(al, vec3(0.80, 0.83, 0.88), snow);
@@ -109,14 +140,22 @@ void fragment() {
 		vec3 wn = normalize(up - vec3(ws.x, 0.0, ws.y));
 		vec3 V = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 		float fr = 0.02 + 0.98 * pow(1.0 - clamp(dot(wn, V), 0.0, 1.0), 5.0);
-		// body colour: turquoise shallows to deep blue
-		vec3 absorb = exp(-depth * vec3(1.5, 0.42, 0.26));
-		vec3 deep = vec3(0.004, 0.021, 0.046);
-		vec3 bed = vec3(0.26, 0.25, 0.16);
-		vec3 wc = deep + bed * absorb * 0.75 * (1.0 - far);
-		wc *= 1.0 + (textureGrad(tex_noise, v_plane / 2300.0, near.dx / 2300.0, near.dy / 2300.0).a - 0.5) * 0.7 * (1.0 - far);
-		float foam = (1.0 - smoothstep(150.0, 900.0, dist)) * (1.0 - smoothstep(0.0, 0.9, depth)) * (0.5 + 0.5 * sin(h * 7.0 + sh_time * 1.3 + ws.x * 14.0)) * (1.0 - far);
-		wc = mix(wc, vec3(0.72), foam * 0.7);
+		// Body colour: pale turquoise over sand, then blue. Everything is 50 times smaller here, the depth as well, so the
+		// water takes light away that much faster. Seagrass grows in dark meadows where the surf does not reach.
+		vec3 absorb = exp(-depth * vec3(3.0, 0.92, 0.60));
+		vec3 deep = vec3(0.003, 0.019, 0.046);
+		vec4 vast = textureGrad(tex_noise, sea.yx / 1900.0, sea_dx.yx / 1900.0, sea_dy.yx / 1900.0);
+		float meadow = smoothstep(0.43, 0.63, vast.r * 0.55 + wide.r * 0.32 + small.b * 0.13) * smoothstep(0.45, 0.95, depth);
+		vec3 bed = vec3(0.32, 0.37, 0.27) * mix(vec3(1.0), vec3(0.24, 0.40, 0.38), meadow * 0.85);
+		vec3 wc = deep + bed * absorb * 0.8 * (1.0 - far);
+		wc *= 1.0 + (vast.a - 0.47) * 0.5 * (1.0 - far);
+		// Surf: the swell breaks in lines that run up the beach, torn here and there, and leaves a seam of foam.
+		float torn = small.a * 0.6 + wide.b * 0.4;
+		float swell = sin(depth * 15.0 + sh_time * 0.6 + (wide.g - 0.54) * 7.0);
+		float surf = smoothstep(0.70, 0.98, swell) * smoothstep(0.42, 0.62, torn) * (1.0 - smoothstep(0.22, 0.70, depth)) * (1.0 - smoothstep(0.04, 0.16, edge));
+		float seam = (1.0 - smoothstep(0.0, max(0.075 + 0.045 * sin(sh_time * 0.8 + wide.b * 14.0), edge * 1.5), depth)) * mix(0.45, 1.0, small.g);
+		float foam = max(surf * 0.75, seam) * (1.0 - smoothstep(1500.0, 5000.0, dist)) * (1.0 - far);
+		wc = mix(wc, vec3(0.70), foam * 0.85);
 		float ry = clamp(dot(reflect(-V, wn), up), 0.0, 1.0);
 		vec3 refl = v_sky / A_PI * mix(vec3(1.25, 1.22, 1.15), vec3(0.42, 0.55, 0.85), pow(ry, 0.45));
 		al = mix(wc * (1.0 - fr), al, land);

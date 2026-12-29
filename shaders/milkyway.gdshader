@@ -18,7 +18,7 @@ void fragment() {
 	vec3 c = max(texture(tex, v_d).rgb - black, 0.0);
 	float l = dot(c, vec3(0.3, 0.6, 0.1));
 	// deepen the dust lanes, drain most of the brown out of them, and let the bright core roll off
-	vec3 tone = mix(vec3(0.90, 0.97, 1.14), c / max(l, 1e-4), 0.42);
+	vec3 tone = mix(vec3(0.84, 0.97, 1.24), c / max(l, 1e-4), 0.24);
 	float v = l * (0.30 + l * 3.4);
 	ALBEDO = tone * (v / (1.0 + v * 1.25)) * gain * 1.15;
 }

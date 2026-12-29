@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the few soft shapes the interface is made of: a glass disc, a plain disc, a glow, a shade and a scrim.
+"""Draws the few soft shapes the interface is made of: a glass disc, a plain disc, a glow, a shade, a veil and a scrim.
 
 usage: python make_shapes.py        writes assets/ui/shapes/*.png
 """
@@ -81,6 +81,13 @@ def shade():
     save('shade', np.zeros(x.shape + (3,)), (1 - smooth(0.0, 1.0, r)) ** 1.3)
 
 
+def veil():
+    """For behind words. Drawn out in nine pieces: even under the words, whatever their size, with the same soft rim all round."""
+    x, y = grid(256)
+    r = np.minimum(np.hypot(x, y) / 128, 1)
+    save('veil', np.zeros(x.shape + (3,)), np.exp(-3.6 * r * r) * (1 - r ** 6))
+
+
 def scrim():
     """Dark at the top, nothing at the bottom, and no line where it ends."""
     n = 128
@@ -93,4 +100,4 @@ def scrim():
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    glass(); disc(); halo(); shade(); scrim()
+    glass(); disc(); halo(); shade(); veil(); scrim()

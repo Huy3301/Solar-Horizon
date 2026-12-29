@@ -168,7 +168,7 @@ func set_body(id: String, site: Site) -> void:
 			elif m is String:
 				for s in mesh.get_surface_count():
 					var bark: bool = l.get("tree", false) and s == 0
-					mesh.surface_set_material(s, _plant_material(bark, y.reach, l.get("tree", false)))
+					mesh.surface_set_material(s, _plant_material(bark, y.reach, "tree" if l.get("tree", false) else "tuft" if m.begins_with("tuft") else "bush"))
 				y.mats.append(null)
 			else:
 				y.mats.append(world.rock_mat)
@@ -229,7 +229,7 @@ func retune() -> void:
 	for y in _layers:
 		y.count = _how_many(y.d)
 
-func _plant_material(bark: bool, reach: float, tree: bool) -> ShaderMaterial:
+func _plant_material(bark: bool, reach: float, kind: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/bark.gdshader" if bark else "res://shaders/foliage.gdshader")
 	m.set_shader_parameter("reach", reach)
@@ -237,10 +237,15 @@ func _plant_material(bark: bool, reach: float, tree: bool) -> ShaderMaterial:
 		m.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
 	else:
 		m.set_shader_parameter("tex", load("res://assets/scatter/plants_c.png"))
-		m.set_shader_parameter("flutter", 0.05 if tree else 0.16)
-		if not tree:
-			m.set_shader_parameter("tone", Vector3(0.74, 0.78, 0.74))
-			m.set_shader_parameter("root", Vector3(0.42, 0.46, 0.34))
+		m.set_shader_parameter("flutter", 0.05 if kind == "tree" else 0.16)
+		if kind == "tuft":                                              # green at the foot, straw at the tips
+			m.set_shader_parameter("tone", Vector3(0.70, 0.79, 0.66))
+			m.set_shader_parameter("root", Vector3(0.38, 0.47, 0.30))
+			m.set_shader_parameter("tip", Vector3(1.16, 1.02, 0.82))
+			m.set_shader_parameter("saturation", 0.85)
+		elif kind == "bush":                                            # saltbush is a cool grey green
+			m.set_shader_parameter("tone", Vector3(0.62, 0.78, 0.80))
+			m.set_shader_parameter("root", Vector3(0.40, 0.46, 0.42))
 			m.set_shader_parameter("saturation", 0.80)
 	return m
 

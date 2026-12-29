@@ -146,11 +146,12 @@ func _clear(p: Vector2) -> Vector2:
 				p.y = r.end.y
 	return p
 
-## How clearly a mark at p is drawn. All others give way to the goal.
+## How clearly a mark at p is drawn. All others give way to the goal, with the figures that stand below them.
 func strength(m: Game.Mark, p: Vector2) -> float:
 	if m.kind == "goal":
 		return 1.0
-	return clampf(remap(p.distance_to(_goal_at), 24.0, 48.0, 0.0, 1.0), 0.0, 1.0)
+	var near := Vector2(p.x, clampf(_goal_at.y, p.y, p.y + 26.0)) if _goal_at.is_finite() else p
+	return clampf(remap(near.distance_to(_goal_at), 24.0, 48.0, 0.0, 1.0), 0.0, 1.0)
 
 ## A mark for something out of sight that says its name.
 func _named(m: Game.Mark) -> bool:

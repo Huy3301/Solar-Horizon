@@ -95,13 +95,16 @@ void fragment() {
 	}
 	vec3 lp = a.rgb * a.rgb;                         // stored as square roots
 	vec3 ln = b * b;
-	float lit = dot(lp, v_wp) + dot(ln, v_wn);
+	// Against the sun the thin rim shines, but these clouds stand in one another's way: a full share of it for each of
+	// them would draw an outline round every one, like a pencil.
+	float lit = dot(lp, v_wp) + dot(ln.xy, v_wn.xy) + ln.z * v_wn.z * 0.42;
 	float lining = ln.z * v_mix.y * (1.2 - a.a);
 	// light that has bounced many times fills the inside evenly
 	float deep = 0.30 + 0.40 * lp.y + 0.30 * lp.z;
-	vec3 c = v_sun * (lit * 0.30 + deep * 0.17 * (0.35 + 0.65 * v_mix.w) + lining * 0.30);
+	vec3 c = v_sun * (lit * 0.30 + deep * 0.17 * (0.35 + 0.65 * v_mix.w) + lining * 0.16);
 	c += v_sky * (lp.y * 0.34 + ln.y * 0.12 + 0.10);
 	c += v_sun * vec3(0.95, 0.9, 0.72) * (ln.y * v_mix.w * 0.045);      // light thrown back by the land
-	ALBEDO = c + v_ins.rgb * 1.0;
+	c *= mix(vec3(0.80, 0.87, 1.05), vec3(1.10, 1.03, 0.96), smoothstep(0.08, 0.55, lit));      // the shade is blue, the light warm
+	ALBEDO = c + v_ins.rgb;
 	ALPHA = al;
 }

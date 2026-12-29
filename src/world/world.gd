@@ -747,6 +747,9 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	RenderingServer.global_shader_parameter_set("sh_amb_ground", gnd)
 	_planet_shine(up, e0 * ex)
 	_fill_mist(cam, mu, e0 * ex)
+	var low := float(near.get("dust", 0.0)) * (1.0 - smoothstep(120.0, 900.0, over))
+	var hung := (sun_color * maxf(mu, 0.0) * sun_visible * 0.5 + sky_light) * dust_color() * 1.7 * (e0 * ex / PI) if low > 0.0 else Vector3.ZERO
+	RenderingServer.global_shader_parameter_set("sh_dust", Vector4(hung.x, hung.y, hung.z, low))
 	RenderingServer.global_shader_parameter_set("sh_ground_k", 1.0 - smoothstep(0.02, 1.2, camera_alt / ref.radius))
 	_tint = _tint.lerp(sun_color, soon)
 	var m := maxf(_tint.x, maxf(_tint.y, maxf(_tint.z, 1e-4)))

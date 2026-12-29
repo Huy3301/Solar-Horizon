@@ -6,7 +6,8 @@ extends MultiMeshInstance3D
 
 const BASE := 900.0                       ## every cumulus of an air mass starts at one height
 const REACH := 11000.0
-const CELL := 1000.0
+const BANK := 5200.0                       ## one bank of clouds, at most, for each square of this size
+const LONG := 3000.0                       ## half the length of the biggest
 const WIND := 6.0                          ## m/s, west to east
 const MAX := 640
 const HIGH_START := 4500.0                 ## camera altitude where sprites hand over to the layer
@@ -21,6 +22,7 @@ var inside := 0.0                          ## 0..1, how deep the camera is in a 
 var shadow_tex: ImageTexture
 var shadow_at := Vector3.ZERO              ## render-space centre of the shadow map
 var density := 1.0
+var sky := 1216                            ## which of all possible skies: in this one, on the first morning, nothing hangs over the hangar
 
 var _cov: PackedByteArray
 var _buf := PackedFloat32Array()
@@ -92,40 +94,57 @@ const _N: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOW
 const _U: Array[Vector3] = [Vector3.BACK, Vector3.BACK, Vector3.RIGHT, Vector3.RIGHT, Vector3.RIGHT, Vector3.RIGHT]
 const _V: Array[Vector3] = [Vector3.UP, Vector3.UP, Vector3.BACK, Vector3.BACK, Vector3.UP, Vector3.UP]
 
-## Collects the clouds within reach of the (air-fixed) direction d.
+## Collects the clouds within reach of the (air-fixed) direction d. They stand in banks: a tall one in the middle, lower
+## ones around it and shreds at the rim, all on one base, and between the banks the sky is open but for a few strays.
 func _gather(d: Vector3, radius: float, drift: Basis) -> void:
 	_clouds.clear()
-	var n := int(radius * PI * 0.5 / CELL)
+	var n := int(radius * PI * 0.5 / BANK)
 	var lim := cos(REACH / radius)
-	var span := int(REACH / CELL) + 1
+	var far := cos((REACH + LONG) / radius)
+	var span := ceili((REACH + LONG) / BANK) + 1
 	for f in 6:
 		var c := d.dot(_N[f])
 		if c < 0.45:
 			continue
-		var s0 := atan(d.dot(_U[f]) / c) * 4.0 / PI
-		var t0 := atan(d.dot(_V[f]) / c) * 4.0 / PI
-		var ci := int(floor((s0 * 0.5 + 0.5) * n))
-		var cj := int(floor((t0 * 0.5 + 0.5) * n))
+		var ci := floori((atan(d.dot(_U[f]) / c) * 2.0 / PI + 0.5) * n)
+		var cj := floori((atan(d.dot(_V[f]) / c) * 2.0 / PI + 0.5) * n)
 		for j in range(maxi(cj - span, 0), mini(cj + span + 1, n)):
 			for i in range(maxi(ci - span, 0), mini(ci + span + 1, n)):
-				var s := (float(i) + 0.15 + 0.7 * _hash(f, i, j, 1)) / n * 2.0 - 1.0
-				var t := (float(j) + 0.15 + 0.7 * _hash(f, i, j, 2)) / n * 2.0 - 1.0
-				var p := (_N[f] + _U[f] * tan(s * PI / 4.0) + _V[f] * tan(t * PI / 4.0)).normalized()
-				if p.dot(d) < lim:
+				var s := (float(i) + 0.1 + 0.8 * _hash(f, i, j, sky + 1)) / n - 0.5
+				var t := (float(j) + 0.1 + 0.8 * _hash(f, i, j, sky + 2)) / n - 0.5
+				var p := (_N[f] + _U[f] * tan(s * PI * 0.5) + _V[f] * tan(t * PI * 0.5)).normalized()
+				if p.dot(d) < far:
 					continue
 				var cov := clampf(_coverage(drift * p) * 1.15, 0.0, 1.0)
-				# clouds gather in groups with open sky between
-				var patch := 0.5 + 0.25 * (sin(p.x * 41.0 + p.y * 23.0) + sin(p.z * 37.0 - p.y * 31.0 + 1.7)) + 0.3 * (_hash(f, i / 4, j / 4, 7) - 0.5)
-				var chance := clampf(0.16 + 0.50 * cov + 0.42 * (patch - 0.45), 0.05, 0.92) * density
-				var h := _hash(f, i, j, 3)
-				if h > chance:
-					continue
-				var big := clampf((chance - h) * 1.5, 0.0, 1.0)
-				var w := lerpf(420.0, 1600.0, big * big * 0.55 + 0.45 * _hash(f, i, j, 4) * big + 0.05)
-				_clouds.append({"p": p, "w": w, "var": _hash(f, i, j, 5) * 0.999, "flip": _hash(f, i, j, 6), "a": clampf(big * 5.0, 0.35, 1.0)})
+				var luck := _hash(f, i, j, sky + 3) - (0.27 + 0.62 * cov)
+				_bank(p, radius, d, lim, luck, f, i, j)
 	if _clouds.size() > MAX:
 		_clouds.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a["p"] as Vector3).dot(d) > (b["p"] as Vector3).dot(d))
 		_clouds.resize(MAX)
+
+## luck: below 0 there is a bank here, the lower the bigger. Else only one small cloud, or none.
+func _bank(mid: Vector3, radius: float, d: Vector3, lim: float, luck: float, f: int, i: int, j: int) -> void:
+	var east := Vector3.UP.cross(mid)
+	east = east.normalized() if east.length_squared() > 1e-6 else Vector3.RIGHT
+	var north := mid.cross(east)
+	var big := clampf(-luck * 2.2, 0.0, 1.0)
+	var count := roundi(lerpf(6.0, 17.0, big) * density) if luck < 0.0 else int(luck < 0.16)
+	var along := lerpf(1100.0, LONG * 0.92, big)
+	var wide := along * lerpf(0.28, 0.5, _hash(f, i, j, sky + 4))
+	var turn := (_hash(f, i, j, sky + 5) - 0.5) * 1.5                    # the wind draws them out from west to east
+	for k in count:
+		var a := _hash(i + 53 * k, j, f, sky + 6) * TAU
+		var r := pow(_hash(i, j + 71 * k, f, sky + 7), 0.8) if k > 0 else 0.0
+		var x := cos(a) * r * along
+		var y := sin(a) * r * wide
+		var p := (mid * radius + east * (x * cos(turn) - y * sin(turn)) + north * (x * sin(turn) + y * cos(turn))).normalized()
+		if p.dot(d) < lim:
+			continue
+		var h := _hash(i + 17 * k, j + 29 * k, f, sky + 8)
+		var w := lerpf(420.0, 900.0, h)
+		if luck < 0.0:
+			w = lerpf(400.0, lerpf(1100.0, 1900.0, big), pow(1.0 - r, 0.7) * lerpf(0.55, 1.0, h)) if k > 0 else lerpf(1400.0, 2700.0, big)
+		_clouds.append({"p": p, "w": w, "var": _hash(i + k, j, f, sky + 9) * 0.999, "flip": _hash(i, j + k, f, sky + 10), "a": lerpf(1.0, 0.5, r * r) if luck < 0.0 else 0.7})
 
 func update(world: World, cam: Vector3, dt: float) -> void:
 	weight = 1.0 - smoothstep(HIGH_START, HIGH_END, world.camera_alt)
@@ -141,7 +160,7 @@ func update(world: World, cam: Vector3, dt: float) -> void:
 	var d := drift.inverse() * (anchor * up)          # the camera, carried along by the wind
 	global_transform = Transform3D(anchor.inverse() * drift, world.center())
 	mat.set_shader_parameter("fade", weight)
-	var key := Vector3i((d * 127420.0 / (CELL * 0.5)).round())
+	var key := Vector3i((d * 127420.0 / 500.0).round())
 	_clock -= dt
 	if key != _key:
 		_key = key

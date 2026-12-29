@@ -8,6 +8,8 @@ const CLOSE := 1.25                    ## with less room than this behind the pl
 const SHOULDER := 0.62                 ## the eye is so far to the side of the astronaut, in metres
 const WIDE := 1.0                      ## and so far if what the player is after is close by
 const TURN := 2.6                      ## radians a second: from one view to the next it never turns faster than this
+const ASIDE := 0.62                    ## radians: a parked ship is looked at from beside its tail, not from straight behind
+const CLEAR := 11.0                    ## no way from one view to the other leads closer past the middle of the ship, in metres
 const FINE_ON_FOOT := 18.7             ## so far from the camera reaches the finer half of the shadow map, in metres
 
 var world: World
@@ -32,6 +34,7 @@ var _sway := Vector3.ZERO
 var _from := Transform3D.IDENTITY
 var _anchor := Vector3.ZERO            # what the camera follows was here; the old view travels along with it
 var _turn := Quaternion.IDENTITY       # from the new view back to the old one, when the blend began
+var _arc := 0.0                        # so far around the parked ship the camera goes in the meantime, in radians
 var _blend := 1.0
 var _blend_len := 1.0
 var _turning := false
@@ -47,6 +50,7 @@ var _back := 17.5                      # behind the ship, above it, and how far 
 var _high := 4.4
 var _down := 0.0
 var _side := 0.0                       # so far round to the side the ship is looked at, in radians
+var _boarded := 0.0                    # -1, 1: the player climbed in from the left or right and goes on looking from there
 var _calm := 0.0                       # the view stays level, whatever the ship does
 var _glance := Vector3.ZERO
 var _lift := 0.0
@@ -77,6 +81,10 @@ func switch(m: Mode, seconds := 1.1) -> void:
 	_from = transform
 	_blend = 0.0 if seconds > 0.0 else 1.0
 	_blend_len = maxf(seconds, 0.01)
+	_boarded = 0.0
+	if m == Mode.SHIP and mode == Mode.FOOT and seconds > 0.0:
+		_boarded = 1.0 if (hero.position - ship.position).dot(ship.basis.x) > 0.0 else -1.0
+		_side = ASIDE * _boarded
 	mode = m
 	_anchor = _followed()
 	_turning = true
@@ -137,9 +145,11 @@ func update(dt: float, look: Vector2) -> void:
 		var q := goal.basis.get_rotation_quaternion()
 		if _turning:                       # one way round, chosen once: the shortest can change sides on the way
 			_turning = false
+			_arc = _around_ship(_from.origin, goal.origin)
 			_turn = q.inverse() * _from.basis.get_rotation_quaternion()
 			_blend_len = maxf(_blend_len, 2.0 * acos(minf(absf(_turn.w), 1.0)) * 1.5 / TURN)      # half way it turns 1.5 times as fast
-		goal = Transform3D(Basis(q * _turn.slerp(Quaternion.IDENTITY, k2)), _from.origin.lerp(goal.origin, k2))
+			_blend_len = maxf(_blend_len, absf(_arc) * 0.7)
+		goal = Transform3D(Basis(q * _turn.slerp(Quaternion.IDENTITY, k2)), _between(_from.origin, goal.origin, k2))
 		goal.origin = _above_ground(goal.origin, 0.4)
 	_fov = lerpf(_fov, want_fov, 1.0 - exp(-dt * 3.0))
 	# phones are wide: keep the vertical angle modest so the sides do not stretch
@@ -153,6 +163,31 @@ func update(dt: float, look: Vector2) -> void:
 	near = clampf(world.camera_alt * 0.0002, 0.12, 4.0) if mode == Mode.SHIP else 0.12
 	far = clampf(near * 8.0e6, 9.0e5, 4.0e6)       # any further apart and 32-bit projection breaks
 	_focus_shadows(dt)
+
+## From one view to the other the camera goes around a parked ship, never over it. The answer is how far, in radians, and
+## 0 if the ship is not in between.
+func _around_ship(a: Vector3, b: Vector3) -> float:
+	if ship.phase != Ship.Phase.LANDED:
+		return 0.0
+	var up := world.up_at(ship.position)
+	a -= ship.position
+	b -= ship.position
+	a -= up * a.dot(up)
+	b -= up * b.dot(up)
+	if minf(a.length(), b.length()) < 3.0 or Geometry3D.get_closest_point_to_segment(Vector3.ZERO, a, b).length() > CLEAR:
+		return 0.0
+	return a.signed_angle_to(b, up)
+
+## Where the camera is on that way: straight on, or on a bow that opens or closes.
+func _between(a: Vector3, b: Vector3, k: float) -> Vector3:
+	if _arc == 0.0:
+		return a.lerp(b, k)
+	var up := world.up_at(ship.position)
+	a -= ship.position
+	b -= ship.position
+	var out := b - up * b.dot(up)
+	var wide := lerpf((a - up * a.dot(up)).length(), out.length(), k)
+	return ship.position + out.normalized().rotated(up, -_arc * (1.0 - k)) * wide + up * lerpf(a.dot(up), b.dot(up), k)
 
 ## The finer half of the shadow map is for what the eye is on: the ground around the player's feet, or the ship and the
 ## shadow it throws. From some height on, or with a low sun, that falls too far away, and the ship has the half for itself.
@@ -278,9 +313,9 @@ func over() -> float:
 static func beside(l: Vector3, right: float, back: float) -> float:
 	return absf(atan2(l.x - right, back - l.z) - atan2(-right, back)) - atan2(0.41, back)
 
-## Nothing solid stands that way for so many metres.
+## Nothing solid stands that way for so many metres. A post does not count: one looks past it.
 func free_way(from: Vector3, way: Vector3, far_enough: float) -> bool:
-	return _room(from, way, far_enough) >= far_enough - 0.01
+	return _room(from, way, far_enough, true) >= far_enough - 0.01
 
 ## Way to the first solid thing, or as far as asked.
 func _room(from: Vector3, way: Vector3, far_enough: float, core := false) -> float:
@@ -311,7 +346,11 @@ func _chase(dt: float, l: Vector2) -> Transform3D:
 	var b := Basis(_q)
 	# once it stands the view drifts round to the side with the door
 	var door := signf((ship.stand.door - ship.position).dot(ship.basis.x)) if landed and ship.stand and ship.stand.door != Vector3.INF else -1.0
-	_side = lerpf(_side, 0.62 * door if landed else 0.0, 1.0 if _fresh else 1.0 - exp(-dt * (1.0 if landed else 2.0)))
+	if not landed:
+		_boarded = 0.0
+	elif _boarded != 0.0:
+		door = _boarded
+	_side = lerpf(_side, ASIDE * door if landed else 0.0, 1.0 if _fresh else 1.0 - exp(-dt * (1.0 if landed else 2.0)))
 	var look := b * Basis.from_euler(Vector3(_free.y, _free.x + _side, 0.0), EULER_ORDER_YXZ)
 	var k := clampf(ship.speed / 500.0, 0.0, 1.0)
 	var ease := 1.0 if _fresh else 1.0 - exp(-dt * 3.0)

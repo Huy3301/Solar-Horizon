@@ -18,6 +18,7 @@ enum Phase { LANDED, TAKEOFF, FLY, LANDING, DRIVE }
 
 const GEAR_HEIGHT := 2.05
 const LOCAL_SPEED := 230.0
+const BY_HAND := 2.0e6 * SolarSystem.KM  ## further than this from every world the ship gets no faster: by hand one flies around a planet and its moons, the rest is for the drive
 const BOOST_AGAIN := 0.3               ## an empty boost tank must fill up this far before it can be used again
 const ARRIVE_HEIGHT := 460.0               ## the drive ends this high above the ground ...
 const ARRIVE_SHORT := 1250.0               ## ... and this far before the landing site
@@ -485,7 +486,7 @@ func _sim_fly(dt: float, c: Controls) -> void:
 	boost = c.boost and throttle > 0.05 and not boost_dry
 	boost_energy = clampf(boost_energy + (-boost_drain if boost else 0.10) * dt, 0.0, 1.0)
 	var others := world.nearest_other(position)
-	var h := minf(_near, others)
+	var h := minf(minf(_near, others), BY_HAND)
 	var limit := _local_limit()
 	vmax = maxf(limit, 0.26 * engine_mult * h)
 	var want := minf(throttle * vmax * (1.75 if boost else 1.0), _wait_for_ground(0.05))

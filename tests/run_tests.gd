@@ -493,6 +493,14 @@ func test_controls() -> void:
 	fly.call(0.1)
 	near(g.ship.throttle, 1.0, 0.001, "finger: all the way up")
 	t.release(3)
+	# ---- a hand that stays on the lever: far from every world the ship gets no faster, or it would be among the stars in no time
+	var away := g.world.up_at(g.ship.position)
+	up_there.call(1.0, Basis.looking_at((away + g.world.north_at(g.ship.position) * 0.3).normalized(), g.world.north_at(g.ship.position)))
+	fly.call(90.0)
+	var from_earth := D3.length(g.world.body_offset(g.world.sol.get_body("earth"), g.ship.position)) / SolarSystem.KM / SolarSystem.AU_KM
+	check(g.ship.speed < 0.27 * Ship.BY_HAND * g.ship.engine_mult and from_earth > 0.02 and from_earth < 1.0, "after a minute and a half with the lever up the ship is %.2f AU from Earth" % from_earth)
+	g._on_reference("earth")
+	g._enter("earth", Db.site("earth")["lon"], Db.site("earth")["lat"])
 	fly.call(0.3)
 	near(g.ship.throttle, 1.0, 0.001, "finger: it stays there")
 	# ---- the stick
@@ -1816,6 +1824,38 @@ func test_camera() -> void:
 				g.step(1.0 / 30.0)
 				low = minf(low, g.world.altitude(g.cam.position) - g.world.surface_height(g.cam.position))
 		check(low > 1.0, "%s: the view of the parked ship stays %.1f m above the ground or the deck" % [id, low])
+	# whoever climbs in, from whichever side, sees the ship from there: the camera goes around it, not over its back
+	for id: String in ["earth", "neptune"]:
+		var d := Db.site(id)
+		g._on_reference(id)
+		g._enter(id, d["lon"], d["lat"])
+		var over := 0
+		var quickest := 0.0
+		var wrong := 0
+		for turn in 16:
+			g._park_on_pad()
+			g._set_foot(true)
+			var up := g.world.up_at(g.ship.position)
+			var way := g.ship.basis.z.rotated(up, TAU * turn / 16.0)
+			way = (way - up * way.dot(up)).normalized()
+			g.hero.place(g.world.surface_point(g.ship.position + way * 11.5), -way)
+			g.cam.aim = -way
+			g.cam.switch(CameraRig.Mode.FOOT, 0.0)
+			g.cam.snap()
+			_fly(g, 0.5, func() -> bool: return false)
+			g.board()
+			for i in 90:
+				var was := g.cam.basis.get_rotation_quaternion()
+				g.controls.clear()
+				g.step(1.0 / 30.0)
+				var c := (g.cam.position - g.ship.position) * g.ship.basis
+				over += int(absf(c.x) < 7.5 and c.z > -9.5 and c.z < 8.5 and c.y < 5.0)
+				quickest = maxf(quickest, was.angle_to(g.cam.basis.get_rotation_quaternion()) * 30.0)
+			if absf(way.dot(g.ship.basis.x)) > 0.2:
+				wrong += int(((g.cam.position - g.ship.position).dot(g.ship.basis.x) > 0.0) != (way.dot(g.ship.basis.x) > 0.0))
+		check(over == 0, "%s: climbing in from 16 sides, the camera is over or in the ship for %d frames" % [id, over])
+		check(wrong == 0, "%s: and in the end it stands on the side the player came from (%d wrong)" % [id, wrong])
+		check(quickest < CameraRig.TURN * 1.15, "%s: it never turns faster than %.1f radians a second" % [id, quickest])
 	# what the player is after never disappears behind the astronaut's back
 	for at: Array in [["moon", "eagle"], ["mars", "rover"], ["titan", "huygens"]]:
 		var d := Db.site(at[0])

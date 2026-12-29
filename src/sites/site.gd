@@ -107,6 +107,11 @@ func build(w: World, state: GameState) -> void:
 	for p: Array in data.get("plumes", []):
 		_make_plume(p)
 
+func refresh() -> void:
+	super()
+	if not data.is_empty():
+		world.paint_site(self)
+
 func _face(x: float, z: float, deg: float) -> Basis:
 	return Basis(Quaternion(Vector3.UP, up_of(x, z))) * Basis(Vector3.UP, -deg_to_rad(deg))
 

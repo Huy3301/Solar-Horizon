@@ -113,6 +113,7 @@ var exposure_bias := 1.0
 
 var clip: Clipmap
 var terrain_mat: ShaderMaterial
+var _site: Site
 var sky: Celestial
 var dome: MeshInstance3D
 var clouds: CloudLayer
@@ -511,6 +512,7 @@ static func paints(id: String) -> PackedStringArray:
 		all.append("tiles/%s.png" % t)
 	for g: String in s.get("ground", []):
 		all.append_array(["ground/%s_c.webp" % g, "ground/%s_n.webp" % g])
+	all.append("sites/%s.png" % id)
 	var out := PackedStringArray()
 	for f: String in all:
 		if ResourceLoader.exists("res://assets/" + f):
@@ -555,6 +557,7 @@ func _bind_field() -> void:
 	mat.set_shader_parameter("haze_steps", int(quality.get("haze_steps", 6)))
 	mat.set_shader_parameter("shadow_steps", int(quality.get("terrain_shadow_steps", 6)))
 	terrain_mat = mat
+	_lay_paint()
 	if clip == null:
 		clip = Clipmap.new()
 		clip.name = "Terrain"
@@ -590,10 +593,35 @@ func _paint_ground(mat: ShaderMaterial, s: Dictionary) -> void:
 	mat.set_shader_parameter("ground_sat", s.get("sat", 0.8))
 	mat.set_shader_parameter("rough_scale", s.get("rough", 1.0))
 	mat.set_shader_parameter("gloss", s.get("gloss", 0.0))
+	var mi: Dictionary = s.get("mineral", {})
+	if not mi.is_empty():
+		mat.set_shader_parameter("mineral_hi", Vector3(mi["hi"][0], mi["hi"][1], mi["hi"][2]))
+		mat.set_shader_parameter("mineral_lo", Vector3(mi["lo"][0], mi["lo"][1], mi["lo"][2]))
+		mat.set_shader_parameter("mineral_k", Vector4(mi["k"][0], mi["k"][1], mi["k"][2], mi["k"][3]))
 	Celestial.apply_grade(mat, ref.id)
 	if ref.id == "earth":
 		mat.set_shader_parameter("tex_clouds", load("res://assets/planets/earth/clouds.jpg"))
 		mat.set_shader_parameter("tex_night", load("res://assets/planets/earth/night.jpg"))
+
+## What lies on the ground around a landing site: a picture (tools/pipeline/sitemaps.py) that stays where the site is.
+func paint_site(s: Site) -> void:
+	_site = s
+	_lay_paint()
+
+func _lay_paint() -> void:
+	if terrain_mat == null or field == null or field.gas:
+		return
+	var here := is_instance_valid(_site) and _site.body_id == ref.id and _site.data.has("paint")
+	terrain_mat.set_shader_parameter("site_k", Vector4.ZERO)
+	if not here:
+		return
+	var p: Dictionary = _site.data["paint"]
+	for k: String in ["a", "b"]:
+		terrain_mat.set_shader_parameter("site_" + k, Vector4(p[k][0], p[k][1], p[k][2], p[k][3]))
+	terrain_mat.set_shader_parameter("site_sheen", Vector2(p["a"][4], p["b"][4]))
+	terrain_mat.set_shader_parameter("site_map", load("res://assets/sites/%s.png" % ref.id))
+	terrain_mat.set_shader_parameter("site_xf", _site.transform.affine_inverse())
+	terrain_mat.set_shader_parameter("site_k", Vector4(1.0 / float(p["size"]), D3.length(_site.bp), p["at"][0], p["at"][1]))
 
 func rebuild_terrain() -> void:
 	if clip:

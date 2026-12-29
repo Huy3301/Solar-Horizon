@@ -77,8 +77,9 @@ void fragment() {
 		float lum = dot(macro, vec3(0.3, 0.6, 0.1));
 		float green = clamp((macro.g - max(macro.r, macro.b)) / max(lum, 0.01) * 3.0, 0.0, 1.0);
 		vec4 pat;
+		vec2 fine;
 		// open woodland: dark crowns gather where the satellite saw green
-		shade_ground(d, macro, 1.0, near, al, nw, ro, ao, pat);
+		shade_ground(d, macro, 1.0, near, al, nw, ro, ao, pat, fine);
 		float trees = smoothstep(0.50, 0.72, pat.w * 0.6 + pat.y * 0.4 + green * 0.30 - 0.06) * smoothstep(0.05, 0.4, green)
 			* smoothstep(60.0, 260.0, dist) * (1.0 - v_misc.w);
 		al *= mix(vec3(1.0), vec3(0.42, 0.52, 0.40), trees * 0.8);
@@ -98,6 +99,7 @@ void fragment() {
 		float snow = smoothstep(200.0, 300.0, h + (flatness - 0.8) * 90.0 - (1.0 - abs(d.y)) * 60.0 + abs(d.y) * 160.0) * smoothstep(0.55, 0.8, flatness);
 		al = mix(al, vec3(0.80, 0.83, 0.88), snow);
 		ro = mix(ro, 0.55, snow);
+		paint_site(near, fine, 0.0, al, nw, ro);
 	}
 	float spec = 0.0;
 	if (land < 0.998) {

@@ -47,6 +47,13 @@ global uniform vec3 sh_shine_dir;
 uniform int haze_steps = 6;
 uniform int shadow_steps = 6;
 uniform float sun_share = 1.0;                      // less when another world stands before the sun
+// What lies on the ground around the landing site: trodden ways, basalt, bare ice. See tools/pipeline/sitemaps.py.
+uniform sampler2D site_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform mat4 site_xf;                               // render space -> metres east, up and south of the site
+uniform vec4 site_k = vec4(0.0);                    // 1 / size, 0 without a site ; from the centre of the world to it ; middle of the picture
+uniform vec4 site_a;                                // its two materials: colour, roughness
+uniform vec4 site_b;
+uniform vec2 site_sheen;                            // and how much they shine
 
 varying vec3 v_dir;
 varying vec3 v_inscatter;
@@ -55,7 +62,8 @@ varying vec3 v_sun;
 varying vec3 v_sky;
 varying vec4 v_misc;     // height, ruggedness, camera distance, flat-site weight
 varying vec2 v_plane;
-varying vec2 v_over;     // metres above the shade of the hills: x: above its whole edge, y: above where that begins
+varying vec4 v_over;     // metres above the shade of the hills: x: above its whole edge, y: above where that begins
+                         // zw = place on the picture of the landing site, -0.5 to 0.5
 varying float v_gloss;   // set in fragment(): light() cannot see SPECULAR
 
 const float SLOPE_MAX = 1.6;
@@ -132,7 +140,12 @@ void vertex() {
 		v_sky = vec3(0.0);
 	}
 	v_sun *= sun_share;
-	v_over = hv - shade_height(d, hv, s, pl);
+	v_over.xy = hv - shade_height(d, hv, s, pl);
+	v_over.zw = vec2(9.0);
+	if (site_k.x > 0.0) {
+		vec3 sp = (site_xf * vec4(wp, 1.0)).xyz;
+		v_over.zw = (sp.xz * (site_k.y / max(site_k.y + sp.y, site_k.y * 0.2)) - site_k.zw) * site_k.x;
+	}
 	v_sky += sh_sun_e * (bounce * smoothstep(-0.05, 0.25, mus));
 	vec3 ins, trn;
 	atm_aerial(CAMERA_POSITION_WORLD, wp, haze_steps, ins, trn);
@@ -150,6 +163,7 @@ struct Around {
 	vec2 dx;         // the same for the tangent plane
 	vec2 dy;
 	vec2 dh;         // and for the height
+	vec4 dsite;      // and for the picture of the landing site
 	vec3 relief;     // normal of the elevation model
 };
 
@@ -162,6 +176,7 @@ Around look_around(vec3 d) {
 	a.dx = dFdx(v_plane);
 	a.dy = dFdy(v_plane);
 	a.dh = vec2(dFdx(v_misc.x), dFdy(v_misc.x));
+	a.dsite = vec4(dFdx(v_over.zw), dFdy(v_over.zw));
 	a.relief = texture(tex_normal, d).xyz * 2.0 - 1.0;
 	return a;
 }
@@ -268,8 +283,9 @@ Ground fetch_ground(sampler2D tc, sampler2D tn, Chart close, Chart wide, float s
 }
 
 // Shades solid ground. All lighting inputs come from the vertex stage.
+// grain: how high the material is at this pixel, 0 to 1, and how bright compared to its mean.
 void shade_ground(vec3 d, vec3 macro, float land_detail, Around near,
-		out vec3 albedo, out vec3 nw, out float rough, out float ao, out vec4 patchy) {
+		out vec3 albedo, out vec3 nw, out float rough, out float ao, out vec4 patchy, out vec2 grain) {
 	float dist = v_misc.z;
 	float keep = 1.0 - v_misc.w;
 	vec3 gain = tile_gain(v_misc.xy) * keep;
@@ -286,6 +302,7 @@ void shade_ground(vec3 d, vec3 macro, float land_detail, Around near,
 	float lev = clamp(log(max(dist, 1.0) / 15.0) / log(OCTAVE), 0.0, 5.0);
 	float k = land_detail * mix(1.0, 0.45, smoothstep(0.3, 3.0, lev)) * (1.0 - smoothstep(3.2, 4.6, lev));
 	rough = 0.92;
+	grain = vec2(0.5, 1.0);
 	if (k > 0.004) {
 		float cliff = 1.0 - smoothstep(blend_k.x, blend_k.y, flatness);
 		vec2 pl = v_plane + ground_xf.zw;
@@ -302,6 +319,7 @@ void shade_ground(vec3 d, vec3 macro, float land_detail, Around near,
 			a.slope = mix(a.slope, b.slope, wb);
 			a.rough = mix(a.rough, b.rough, wb);
 			a.ao = mix(a.ao, b.ao, wb);
+			a.height = mix(a.height, b.height, wb);
 		}
 		vec3 bump = vec3(a.slope.x, 0.0, a.slope.y);
 		if (cliff > 0.01) {
@@ -318,11 +336,33 @@ void shade_ground(vec3 d, vec3 macro, float land_detail, Around near,
 			a.ao = mix(a.ao, c.ao, wc);
 		}
 		albedo *= mix(vec3(1.0), a.albedo, k);
+		grain = mix(grain, vec2(a.height, dot(a.albedo, vec3(0.33333))), k);
 		n = normalize(n - bump * detail_strength * k * mix(1.0, 0.5, smoothstep(0.8, 2.0, lev)));
 		rough = mix(rough, a.rough, k);
 		ao *= mix(1.0, a.ao, k * 0.85);
 	}
 	nw = n;
+}
+
+// Lays the picture of the landing site over the ground. The border of a material follows the grain below it: soil
+// fills the hollows first. Returns how much the place shines.
+float paint_site(Around near, vec2 grain, float sheen, inout vec3 al, inout vec3 nw, inout float ro) {
+	vec2 uv = v_over.zw;
+	if (max(abs(uv.x), abs(uv.y)) < 0.499) {
+		vec4 t = textureGrad(site_map, uv + 0.5, near.dsite.xy, near.dsite.zw);
+		float far = smoothstep(1500.0, 6000.0, v_misc.z);
+		vec2 sl = tile_slope(t) * (SLOPE_MAX * (1.0 - far));
+		mat3 m = mat3(site_xf);
+		nw = normalize(nw - (vec3(sl.x, 0.0, sl.y) * m));
+		vec2 k = clamp((t.ba * 2.0 - 1.0 + (0.5 - grain.x) * vec2(1.1, 0.8)) * vec2(1.7, 1.2) + 0.5, 0.0, 1.0);
+		k = mix(t.ba, k, vec2(0.85, 0.5)) * (1.0 - far);
+		float tone = mix(1.0, grain.y, 0.75);
+		al = mix(al, site_b.rgb * tone, k.y);
+		al = mix(al, site_a.rgb * tone, k.x);
+		ro = mix(mix(ro, site_b.w * mix(1.0, ro, 0.5), k.y), site_a.w * mix(1.0, ro, 0.5), k.x);
+		sheen = mix(mix(sheen, site_sheen.y, k.y), site_sheen.x, k.x);
+	}
+	return sheen;
 }
 
 // Light that comes from no sun of its own: another world in the sky, and the stars. n in the space of the picture.

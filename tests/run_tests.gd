@@ -742,6 +742,8 @@ func test_sites() -> void:
 		_walk(g, body)
 		await process_frame                    # what the last world left behind is gone now
 		_painted(g, body)
+		if d.has("run"):
+			_survey_clearance(g, body)
 		if g.site.lava_radius > 0.0:
 			_lava(g, body)
 		if body == "earth":
@@ -752,6 +754,31 @@ func test_sites() -> void:
 				_scan(g, tree + g.ship.basis.x * 4.0, "gumtree")
 	g.queue_free()
 	await process_frame
+
+## The ship should be able to follow the line through the centres, with room to
+## line up before the start and pull away after the finish.
+func _survey_clearance(g: Game, body: String) -> void:
+	var finished := g.state.finished
+	g.state.finished = true
+	g._make_run()
+	g.state.finished = finished
+	if not check(g.run != null and g.run.timed, "%s: has its survey course" % body):
+		return
+	var points: Array[Vector3] = []
+	for p in g.run.points:
+		points.append(g.site.transform * p)
+	points.push_front(points[0] + points[1].direction_to(points[0]) * 150.0)
+	points.append(points[-1] + points[-2].direction_to(points[-1]) * 150.0)
+	var low := INF
+	var leg := 0
+	for i in range(1, points.size()):
+		for j in 41:
+			var at := points[i - 1].lerp(points[i], j / 40.0)
+			var clear := g.world.altitude(at) - g.world.barrier(at)
+			if clear < low:
+				low = clear
+				leg = i
+	check(low > SurveyRun.RADIUS + 3.0, "%s: room to fly leg %d of the survey course (%.1f m)" % [body, leg, low])
 
 ## What lies and stands on the ground: solid where it looks solid, not where people walk, and there on a slow phone, too.
 func test_stones() -> void:

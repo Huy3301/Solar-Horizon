@@ -34,7 +34,7 @@
     ],
     "relay": [-190, -150], "nodes": 3,
     "deposits": [["titanium", 34, -26], ["titanium", 58, -60], ["titanium", -52, -30], ["titanium", 118, 30], ["helium", 22, 52], ["helium", -36, 34], ["helium", 96, -18], ["helium", -110, -70], ["titanium", -140, -118]],
-    "run": {"start": [120, -420], "dir": 25, "n": 10, "alt": 45, "gap": 280, "turn": 22}
+    "run": {"start": [120, -420], "dir": 23, "n": 10, "alt": 60, "gap": 280, "turn": 22}
   },
   "mars": {
     "name": "Jezero Crater", "lon": 77.45, "lat": 18.44, "hour": -30, "codex": "jezero",
@@ -49,7 +49,7 @@
     ],
     "relay": [-220, 130], "nodes": 4,
     "deposits": [["iron", 24, 30], ["iron", -34, 52], ["iron", 90, 100], ["carbon", 40, -30], ["carbon", -60, 10], ["carbon", -90, 88], ["carbon", 120, 40], ["iron", -150, 96]],
-    "run": {"start": [260, -260], "dir": 40, "n": 11, "alt": 50, "gap": 280, "turn": 26}
+    "run": {"start": [110, -380], "dir": 8, "n": 11, "alt": 80, "gap": 280, "turn": 26}
   },
   "io": {
     "name": "Loki Patera", "lon": 51.0, "lat": 13.0, "codex": "loki",
@@ -63,7 +63,7 @@
     "lava": [-30, 30, 26], "plumes": [["volcano", -3080, -8460, 4000]],
     "relay": [-170, -140], "nodes": 4,
     "deposits": [["sulfur", 20, 10], ["sulfur", 84, 24], ["sulfur", -10, 82], ["sulfur", -70, -40], ["iron", 60, -30], ["sulfur", 110, 84], ["sulfur", -120, -90]],
-    "run": {"start": [-300, 260], "dir": 100, "n": 11, "alt": 50, "gap": 270, "turn": 26}
+    "run": {"start": [-300, 260], "dir": 114, "n": 11, "alt": 70, "gap": 270, "turn": 26}
   },
   "europa": {
     "name": "Conamara Chaos", "lon": 87.3, "lat": 9.7, "codex": "conamara",
@@ -76,7 +76,7 @@
     ],
     "relay": [180, -170], "nodes": 5,
     "deposits": [["ice", 10, 10], ["ice", 74, 20], ["ice", -10, 60], ["ice", 100, -60], ["ice", 60, 96], ["ice", 140, -110], ["carbon", -50, 20]],
-    "run": {"start": [-260, -300], "dir": 200, "n": 11, "alt": 45, "gap": 270, "turn": 28}
+    "run": {"start": [-260, -300], "dir": 188, "n": 11, "alt": 60, "gap": 270, "turn": 28}
   },
   "titan": {
     "name": "Shangri-La shore", "lon": 167.7, "lat": -10.3, "codex": "shangrila",
@@ -89,7 +89,7 @@
     ],
     "relay": [-160, 190], "nodes": 5,
     "deposits": [["tholin", 16, 34], ["tholin", -30, 20], ["tholin", 80, 0], ["ice", 30, -30], ["tholin", -60, 80], ["ice", 90, 70], ["tholin", -110, 140], ["tholin", 100, 40]],
-    "run": {"start": [300, 200], "dir": 150, "n": 12, "alt": 60, "gap": 260, "turn": 28}
+    "run": {"start": [300, 200], "dir": 130, "n": 12, "alt": 60, "gap": 260, "turn": 28}
   },
   "pluto": {
     "name": "Sputnik Planitia", "lon": 172.0, "lat": 20.0, "codex": "sputnik",
@@ -102,7 +102,7 @@
       {"m": "beacon", "x": -16, "z": 150, "r": 0}, {"m": "beacon", "x": 16, "z": 150, "r": 0}
     ],
     "deposits": [["nitrogen", 30, 130], ["nitrogen", -44, 120], ["nitrogen", 70, 170], ["ice", -70, 160], ["nitrogen", -60, 60], ["ice", 90, 60]],
-    "run": {"start": [320, 260], "dir": 60, "n": 12, "alt": 50, "gap": 260, "turn": 28}
+    "run": {"start": [320, 260], "dir": 26, "n": 12, "alt": 70, "gap": 260, "turn": 28}
   },
   "mercury": {
     "name": "Rachmaninoff Basin", "lon": 58.4, "lat": 27.0, "hour": -62, "codex": "rachmaninoff",
@@ -114,7 +114,7 @@
     ],
     "relay": [-190, 120], "nodes": 4, "echo": "Whoever left this wanted to know how close to a star we would dare to go. I have answered: quite close.",
     "deposits": [["iron", 14, 2], ["iron", 72, 6], ["titanium", -14, 40], ["iron", 90, 62], ["helium", 46, -44], ["titanium", 6, 84]],
-    "run": {"start": [260, -240], "dir": 30, "n": 10, "alt": 50, "gap": 280, "turn": 24}
+    "run": {"start": [260, -150], "dir": -24, "n": 10, "alt": 60, "gap": 280, "turn": 24}
   },
   "venus": {
     "name": "Venera Plain", "lon": 303.5, "lat": -7.5, "hour": -50, "codex": "venera",
@@ -126,7 +126,7 @@
     ],
     "relay": [-170, -150], "nodes": 3, "echo": "There is one picture on it, over and over. Waves. I believe there was a sea here once.",
     "deposits": [["sulfur", 18, 26], ["iron", 82, 20], ["sulfur", -26, 34], ["iron", 60, 92], ["sulfur", 24, -36]],
-    "run": {"start": [-260, 240], "dir": 80, "n": 10, "alt": 55, "gap": 260, "turn": 24}
+    "run": {"start": [-260, 240], "dir": 84, "n": 10, "alt": 60, "gap": 260, "turn": 24}
   },
   "ganymede": {
     "name": "Nun Sulci", "lon": 43.6, "lat": 49.5, "codex": "nun",
@@ -138,7 +138,7 @@
     ],
     "relay": [-190, -130], "nodes": 5, "echo": "It counts years. The count begins long before there were fish.",
     "deposits": [["ice", 10, 14], ["ice", 78, 22], ["iron", -14, 58], ["ice", 64, 92], ["iron", 30, -36]],
-    "run": {"start": [240, 260], "dir": 330, "n": 11, "alt": 50, "gap": 270, "turn": 26}
+    "run": {"start": [240, 260], "dir": 328, "n": 11, "alt": 60, "gap": 270, "turn": 26}
   },
   "callisto": {
     "name": "Valhalla", "lon": 310.0, "lat": 50.0, "codex": "valhalla",
@@ -150,7 +150,7 @@
     ],
     "relay": [200, -150], "nodes": 5, "echo": "The quietest one so far. I think it does nothing but listen.",
     "deposits": [["ice", 8, 12], ["carbon", 80, 26], ["carbon", -18, 52], ["ice", 58, 94], ["carbon", 34, -40]],
-    "run": {"start": [-280, 200], "dir": 60, "n": 11, "alt": 60, "gap": 270, "turn": 28}
+    "run": {"start": [-280, 200], "dir": 264, "n": 11, "alt": 60, "gap": 270, "turn": 28}
   },
   "enceladus": {
     "name": "Baghdad Sulcus", "lon": 328.0, "lat": -82.5, "codex": "baghdad",
@@ -176,7 +176,7 @@
     "plumes": [["geyser", -760, -640, 190, -1, 0.35]],
     "relay": [-190, 150], "nodes": 5, "echo": "Triton goes around Neptune the wrong way, because it was caught and not born here. The stone says they watched it happen.",
     "deposits": [["nitrogen", 8, 16], ["nitrogen", 80, 26], ["tholin", -14, 56], ["nitrogen", 62, 90], ["tholin", 32, -36]],
-    "run": {"start": [260, -200], "dir": 280, "n": 11, "alt": 50, "gap": 260, "turn": 28}
+    "run": {"start": [260, -200], "dir": 272, "n": 11, "alt": 60, "gap": 260, "turn": 28}
   },
   "charon": {
     "name": "Mordor Macula", "lon": 310.0, "lat": 66.0, "codex": "mordor",
@@ -188,7 +188,7 @@
     ],
     "relay": [-170, 160], "nodes": 6, "echo": "Two worlds that never look away from each other. This stone faces Pluto. It has a good view of the gate.",
     "deposits": [["ice", 2, 18], ["ice", 70, 24], ["nitrogen", -20, 54], ["ice", 50, 92], ["nitrogen", 24, -30]],
-    "run": {"start": [200, 200], "dir": 290, "n": 11, "alt": 60, "gap": 260, "turn": 26}
+    "run": {"start": [110, 290], "dir": 284, "n": 11, "alt": 80, "gap": 260, "turn": 26}
   },
   "jupiter": {
     "name": "Galileo Station", "lon": -36.377, "lat": -20.143, "hour": -48, "codex": "galileo", "float": 95,

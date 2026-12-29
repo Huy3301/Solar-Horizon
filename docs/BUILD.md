@@ -140,7 +140,8 @@ Gradle build and is not set up here.
 `main`, and by hand (*Actions → CI → Run workflow*). It runs everything under *Check*, builds the APK with the test key and
 keeps it as the artifact `SolarHorizon-test-apk`. It uses no secrets: it builds whatever anybody proposes.
 
-`.github/workflows/publish.yml` builds the APK for players: only by hand (*Actions → Publish → Run workflow*), only from
+`.github/workflows/publish.yml` builds the APK for players and makes a GitHub release `v<version>` of it, with the APK and
+its checksum. Raise `version/name` and `version/code` in `export_presets.cfg` before each one. It runs only by hand (*Actions → Publish → Run workflow*), only from
 `main`, and only after somebody has approved the run. Until then GitHub does not give it the key. To set that up, once:
 
 1. *Settings → Environments → New environment*, with the name `production`.

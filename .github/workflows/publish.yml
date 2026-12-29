@@ -1,6 +1,6 @@
 name: Publish
 
-# Builds the APK for players, signed with the real key. Only by hand, only from main, and only after somebody has said yes:
+# Builds the APK for players, signed with the real key, and makes a GitHub release of it. Only by hand, only from main, and only after somebody has said yes:
 # the key is a secret of the environment "production", and GitHub gives it to this job alone, once a reviewer of that
 # environment has approved the run. How to set it up: docs/BUILD.md, Signing.
 
@@ -30,6 +30,16 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      # Said now, not after an hour of building.
+      - name: This version is not released yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -n 's/^version\/name="\(.*\)"$/\1/p' export_presets.cfg)
+          [ -n "$v" ] || { echo "::error::No version/name in export_presets.cfg"; exit 1; }
+          if gh release view "v$v" > /dev/null 2>&1; then
+            echo "::error::v$v is released already. Raise version/name and version/code in export_presets.cfg."; exit 1
+          fi
       - name: Get Godot
         run: tools/ci/get_godot.sh
       - name: Everything there is to check
@@ -79,3 +89,27 @@ jobs:
           name: SolarHorizon-apk
           path: build/SolarHorizon.apk
           compression-level: 0
+
+  release:
+    name: GitHub release
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write                    # this job alone may write, and it never sees the key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: SolarHorizon-apk
+          path: build
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -n 's/^version\/name="\(.*\)"$/\1/p' export_presets.cfg)
+          cd build
+          mv SolarHorizon.apk "SolarHorizon-$v.apk"
+          sha256sum "SolarHorizon-$v.apk" > "SolarHorizon-$v.apk.sha256"
+          gh release create "v$v" "SolarHorizon-$v.apk" "SolarHorizon-$v.apk.sha256" \
+            --target "$GITHUB_SHA" --title "Solar Horizon $v" --generate-notes

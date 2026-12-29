@@ -3,7 +3,7 @@ extends Node
 ## what happened. Runs on the desktop (touchtest.tscn), there also without a screen, or as an autoload inside a test APK.
 ## Args after "--": out=<folder for screenshots>, noshots, part=1 (on foot, menus), part=2 (ship, saving)
 ## part=3 (to the Moon and out onto it) or part=5 (a look at every landing site). Without a part it plays all of these.
-## With part=5, world=titan looks at that one only.
+## With part=5, world=titan looks at that one only, world=jupiter,saturn at those two.
 ## part=4 only listens: it reports real fingers and Back swipes, for example from "adb shell input swipe".
 ## part=6 steps through the graphics levels in the settings and takes a picture of each.
 ## level=low, medium, high or ultra sets the graphics.
@@ -435,7 +435,7 @@ func _moon(s: Vector2) -> void:
 func _tour() -> void:
 	game.story.jump_to("free")
 	for id: String in Db.table("sites"):
-		if only not in ["", id]:
+		if only and id not in only.split(","):
 			continue
 		var d := Db.site(id)
 		var t0 := Time.get_ticks_msec()
@@ -461,7 +461,8 @@ func _tour() -> void:
 		await shot("tour_" + id)
 
 ## The graphics chip works out how high the shade of the hills reaches, and the processor does the same for the astronaut.
-## How often one of them says sun and the other one shade, for places all over the two finest pictures.
+## How often one of them says sun and the other one shade, for places all over the two finest pictures in use. A station
+## floats so high over the clouds that the very finest one is left out there.
 func _shade_off() -> float:
 	var w := game.world
 	var m := w.sunmap
@@ -471,8 +472,10 @@ func _shade_off() -> float:
 	var im := m.get_texture().get_image()
 	var side := m.size.y
 	var wrong := 0
+	if m.first > SunMap.LEVELS - 2:
+		return 1.0
 	for i in 400:
-		var level := i % 2
+		var level := m.first + i % 2
 		var px := Vector2i(i * 7 % side, i * 29 % side)
 		var q := m.middles[level] + (Vector2(px) + Vector2.ONE * 0.5 * (1.0 - side)) * 2.0 * SunMap.reach(level) / side
 		var here := w.surface_point(Vector3(q.x, w.ref.radius, q.y).normalized() * w.ref.radius - Vector3(0, w.ref.radius + w.origin_alt, 0))

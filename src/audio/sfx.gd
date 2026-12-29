@@ -32,6 +32,8 @@ var _streams: Dictionary = {}
 var _m := 0
 var _since := 0.0
 var _next := 0
+var _last_step := {}                  ## last recording used on each surface
+var _boot_rng := RandomNumberGenerator.new()
 
 func _init() -> void:
 	me = self
@@ -171,9 +173,25 @@ static func music(n: String) -> void:
 		p.volume_db = -50.0
 		p.play()
 
-static func step(body: String, k: float, metal := false) -> void:
-	var n: String = "step_metal" if metal else STEPS.get(body, "step_dust")
-	play(n + str(randi() % 3), linear_to_db(clampf(0.25 + k * 0.6, 0.1, 1.0)), randf_range(0.88, 1.12))
+static func ground_sound(body: String, metal: bool, water: float) -> String:
+	if metal:
+		return "step_metal"
+	if water > 0.0:
+		return "step_wet"
+	return STEPS.get(body, "step_dust")
+
+func _boot_take(surface: String) -> int:
+	var last: int = _last_step.get(surface, -1)
+	var take := _boot_rng.randi_range(0, 2) if last < 0 else (last + _boot_rng.randi_range(1, 2)) % 3
+	_last_step[surface] = take
+	return take
+
+static func step(surface: String, force: float, db := 0.0) -> void:
+	if not me:
+		return
+	var weight := clampf(force, 0.0, 1.0)
+	var pitch := lerpf(1.04, 0.94, weight) + me._boot_rng.randf_range(-0.035, 0.035)
+	play(surface + str(me._boot_take(surface)), linear_to_db(0.25 + weight * 0.6) + db, pitch)
 
 ## Hushes the world while a menu is open.
 static func quiet(on: bool) -> void:
@@ -205,7 +223,9 @@ static func ambience(g: Game, _dt: float) -> void:
 	loop("cabin", 0.30 if inside and g.playing else 0.0)
 	var rush := clampf(g.ship.speed / 420.0, 0.0, 1.3) * air if inside else clampf(g.hero.vel.length() / 26.0, 0.0, 0.6) * air
 	loop("rush", rush * 0.6, 0.8 + rush * 0.4)
-	loop("jet", 0.75 if g.on_foot and g.hero.jetting else 0.0, 1.0)
+	var lift := g.on_foot and g.hero.jetting
+	var climb := clampf(g.hero.vel.dot(g.hero.basis.y) / 7.0, -1.0, 1.0) if lift else 0.0
+	loop("jet", 0.75 if lift else 0.0, 1.0 + climb * 0.12)
 	loop("breath", 0.32 if g.on_foot and g.playing and w.ref.id != "earth" else 0.0, 1.15 if g.hero.oxygen < 0.2 else 1.0)
 	var low := clampf(1.0 - w.camera_alt / 1500.0, 0.0, 1.0)
 	var here: Dictionary = WEATHER.get(w.ref.id, {})

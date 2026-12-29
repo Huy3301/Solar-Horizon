@@ -147,10 +147,12 @@ func _ready() -> void:
 	ship.message.connect(func(t: String, hint: String) -> void: toast.emit("info", t, hint))
 	hero.touched.connect(func(v: float) -> void:
 		Sfx.play("land_foot", linear_to_db(clampf(v / 9.0, 0.15, 1.0)))
+		if v > 2.0:
+			Sfx.step(_underfoot(), v / 9.0, -7.0)
 		if v > 5.0:
 			cam.shake(clampf(v / 40.0, 0.05, 0.5))
 			Settings.buzz(25, 0.5))
-	hero.footstep.connect(func(k: float) -> void: Sfx.step(world.ref.id, k, hero.on_metal()))
+	hero.footstep.connect(func(k: float) -> void: Sfx.step(_underfoot(), k))
 	hero.printed.connect(_on_printed)
 	hero.hurt.connect(func(a: float) -> void:
 		if a > 0.03:
@@ -853,6 +855,9 @@ func _on_rebased(xf: Transform3D) -> void:
 	if site:
 		site.refresh()
 	scatter.refresh()
+
+func _underfoot() -> String:
+	return Sfx.ground_sound(world.ref.id, hero.on_metal(), hero.in_water)
 
 func _on_printed(at: Vector3, side: float) -> void:
 	if site and at.distance_to(site.point("pad")) < site.pad_radius:

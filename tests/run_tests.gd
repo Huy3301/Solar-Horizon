@@ -2572,6 +2572,22 @@ func test_sound() -> void:
 		check(tick < maxf(bends[int(bends.size() * 0.999)] * 1.5, 0.0015), "%s does not tick where it starts again (%.4f, usually up to %.4f)" % [n, tick, bends[int(bends.size() * 0.999)]])
 	var fx := Sfx.new()
 	root.add_child(fx)
+	check(Sfx.ground_sound("earth", false, 0.0) == "step_grass", "dry ground at Adelaide")
+	check(Sfx.ground_sound("earth", false, 0.1) == "step_wet", "wading uses wet steps")
+	check(Sfx.ground_sound("earth", true, 0.1) == "step_metal", "the deck takes priority over water below it")
+	check(Sfx.ground_sound("moon", false, 0.0) == "step_dust" and Sfx.ground_sound("europa", false, 0.0) == "step_ice", "dust and ice have different boot contacts")
+	for surface: String in ["metal", "dust", "grass", "ice", "wet"]:
+		var prefix := "step_" + surface
+		var previous := -1
+		var varied := true
+		for step_index in 96:
+			var take := fx._boot_take(prefix)
+			varied = varied and take >= 0 and take < 3 and take != previous
+			previous = take
+		check(varied, "successive " + surface + " steps use different recordings")
+		for version in 3:
+			var clip := fx._stream(prefix + str(version))
+			check(clip != null and clip.get_length() > 0.25 and clip.get_length() < 0.65, "a short boot contact on " + surface)
 	check(AudioServer.get_bus_effect_count(0) > 0 and AudioServer.get_bus_effect(0, 0) is AudioEffectHardLimiter, "many loud sounds at once are held back before they crackle")
 	# Exercise a live playback too. Wind and engine levels change throughout flight.
 	fx.set_process(false)

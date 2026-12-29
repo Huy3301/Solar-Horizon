@@ -167,9 +167,9 @@ Or open `project.godot` in Godot 4.7.2 and press F5. Signing, CI and the asset s
 
 ## What has been tested, and what has not
 
-* The test suite passes, about 3,100 checks. Among them are 18 flights from pad to pad, each with a landing, a walk and a
-  look at how long it took. A bot plays the story from the first step to the last. So does a restless one that flies off to
-  other worlds, quits and continues, faints, and spends its materials on the wrong things.
+* The test suite passes, more than 3,100 checks. Among them are 18 flights from pad to pad, each with a landing, a walk and
+  a look at how long it took. A bot plays the story from the first step to the last. So does a restless one that flies off
+  to other worlds, quits and continues, faints, and spends its materials on the wrong things.
 * A touch test plays the game with fake fingers inside an Android 13 emulator: title, walking, jumping, scanning, menus,
   boarding, take-off, flight, saving, the trip to the Moon, landing, stepping out, and a look at all 18 worlds.
   Everything the graphics driver has to prepare is ready before play starts.

@@ -209,7 +209,8 @@ func approach(c: Dictionary) -> void:
 	game.cut()
 
 ## With "film" every step is drawn and kept as film_0001.jpg and so on. Start Godot with --fixed-fps 30 for that; with
-## "each": 5 only every fifth is, and it wants --fixed-fps 6.
+## "each": 5 only every fifth is, and it wants --fixed-fps 6. Without "film" time flies, and what is read in the background
+## would come too late. So the flight waits for it, as one does whose every step takes seconds to draw.
 func simulate(c: Dictionary) -> void:
 	var film: String = c.get("film", "")
 	var each := int(c.get("each", 1))
@@ -229,18 +230,24 @@ func simulate(c: Dictionary) -> void:
 		k.use = c.get("use", false)
 		var l: Array = c.get("look", [0, 0])
 		k.look = Vector2(l[0], l[1]) * DT
+		var was := game.ship.phase
 		if i == 0 and c.has("tap"):               # in the picture, too: a "tap" of its own takes a step nobody sees
 			k.tap(c["tap"])
 		game.step(DT)
+		if i == 0 and c.get("tap", "") in ["land", "drive"] and game.ship.phase == was:
+			push_error("Nothing came of the tap on %s" % c["tap"])      # what follows would be another flight
+			get_tree().quit(1)
 		if ui and ui.has_method("tick"):
 			ui.call("tick", DT)
-		OS.delay_msec(int(c.get("rest", 0)))      # what a frame leaves the other threads, in milliseconds
 		if film != "" and i % each == each - 1:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [out, film, i], 0.93)
 			await get_tree().process_frame
-		elif film == "" and i % 60 == 59:
-			await get_tree().process_frame
+		elif film == "":
+			while game.world._loading != "":
+				await get_tree().process_frame
+			if i % 60 == 59 or c.has("sound"):    # with every step the sound of a film goes on, too
+				await get_tree().process_frame
 	get_viewport().disable_3d = false
 
 ## Flies to a world with the drive and reports how long it took.

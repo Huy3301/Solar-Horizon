@@ -22,7 +22,7 @@ GODOT=/path/to/godot tools/check.sh
 This runs without a screen. It imports the project and stops at any script or import error. Then it runs these side by
 side:
 
-* **Test suite** (`tests/run_tests.gd`): about 3100 checks. Data files fit together. Planets stand where they stood on
+* **Test suite** (`tests/run_tests.gd`): more than 3100 checks. Data files fit together. Planets stand where they stood on
   known dates, such as the eclipse of 2017. The ground you see is the one you stand on.
   * *Flights:* from the pad of one world to the pad of the next, through all 18, in the time the map said, with a walk on
     each. The ship comes in from twelve directions, sinks onto its legs softly, and nothing on the way is a jolt. At random

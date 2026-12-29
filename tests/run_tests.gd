@@ -1505,7 +1505,11 @@ func test_flights() -> void:
 		t += _fly(g, 3.0, func() -> bool: return g.can_drive())
 		check(g.can_drive(), "%s: DRIVE is offered after take-off" % id)
 		g.drive()
-		t += _fly(g, 130.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+		var early := [0.0]
+		t += _fly(g, 130.0, func() -> bool:
+			early[0] += 1.0 / 30.0 if g.world.ref.id == id and g.world.field else 0.0
+			return g.ship.phase != Ship.Phase.DRIVE)
+		check(early[0] > 5.0, "%s: a slow phone has time enough to read the ground (%.1f s)" % [id, early[0]])
 		g.world.ensure_loaded_blocking()
 		_fly(g, 0.3, func() -> bool: return false)
 		if not check(g.world.ref.id == id and g.site != null and g.can_land(), "%s: arrives and can land (%s, %.0f m up)" % [id, g.world.ref.id, g.ship.ground]):

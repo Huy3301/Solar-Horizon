@@ -1,0 +1,21 @@
+{
+  "sun": {"kind": "Star", "g": "28 g", "temp": "5,500 °C", "day": "25 days"},
+  "mercury": {"kind": "Planet", "g": "0.38 g", "temp": "-180 to 430 °C", "day": "59 days"},
+  "venus": {"kind": "Planet", "g": "0.91 g", "temp": "465 °C", "day": "243 days"},
+  "earth": {"kind": "Planet", "g": "1 g", "temp": "15 °C", "day": "24 hours"},
+  "moon": {"kind": "Moon of Earth", "g": "0.17 g", "temp": "-170 to 120 °C", "day": "27 days"},
+  "mars": {"kind": "Planet", "g": "0.38 g", "temp": "-63 °C", "day": "24.6 hours"},
+  "jupiter": {"kind": "Gas giant", "g": "2.5 g", "temp": "-110 °C", "day": "9.9 hours"},
+  "io": {"kind": "Moon of Jupiter", "g": "0.18 g", "temp": "-130 °C", "day": "1.8 days"},
+  "europa": {"kind": "Moon of Jupiter", "g": "0.13 g", "temp": "-160 °C", "day": "3.6 days"},
+  "ganymede": {"kind": "Moon of Jupiter", "g": "0.15 g", "temp": "-160 °C", "day": "7.2 days"},
+  "callisto": {"kind": "Moon of Jupiter", "g": "0.13 g", "temp": "-140 °C", "day": "16.7 days"},
+  "saturn": {"kind": "Gas giant", "g": "1.1 g", "temp": "-140 °C", "day": "10.7 hours"},
+  "enceladus": {"kind": "Moon of Saturn", "g": "0.01 g", "temp": "-200 °C", "day": "1.4 days"},
+  "titan": {"kind": "Moon of Saturn", "g": "0.14 g", "temp": "-179 °C", "day": "15.9 days"},
+  "uranus": {"kind": "Ice giant", "g": "0.89 g", "temp": "-195 °C", "day": "17.2 hours"},
+  "neptune": {"kind": "Ice giant", "g": "1.1 g", "temp": "-200 °C", "day": "16.1 hours"},
+  "triton": {"kind": "Moon of Neptune", "g": "0.08 g", "temp": "-235 °C", "day": "5.9 days"},
+  "pluto": {"kind": "Dwarf planet", "g": "0.06 g", "temp": "-230 °C", "day": "6.4 days"},
+  "charon": {"kind": "Moon of Pluto", "g": "0.03 g", "temp": "-220 °C", "day": "6.4 days"}
+}

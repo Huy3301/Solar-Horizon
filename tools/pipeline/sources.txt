@@ -1,0 +1,33 @@
+# Every public map the asset pipeline starts from: file name, address. Fetched by get_maps.sh, about 3 GB.
+# Credits and licences: assets/LICENSES.md
+earth_color_21k.jpg https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/august/world.200408.3x21600x10800.jpg
+earth_topo.nc https://www.ngdc.noaa.gov/thredds/fileServer/global/ETOPO2022/60s/60s_surface_elev_netcdf/ETOPO_2022_v1_60s_N90W180_surface.nc
+earth_clouds.jpg https://www.solarsystemscope.com/textures/download/8k_earth_clouds.jpg
+earth_night.jpg https://www.solarsystemscope.com/textures/download/8k_earth_nightmap.jpg
+moon_color.tif https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a004700/a004720/lroc_color_poles_8k.tif
+moon_dem.tif https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a004700/a004720/ldem_16_uint.tif
+mars_color.tif https://planetarymaps.usgs.gov/mosaic/Mars_Viking_ClrMosaic_global_925m.tif
+mars_dem.img https://pds-geosciences.wustl.edu/mgs/mgs-m-mola-5-megdr-l3-v1/mgsl_300x/meg016/megt90n000eb.img
+io_color.tif https://planetarymaps.usgs.gov/mosaic/Io_GalileoSSI-Voyager_Global_Mosaic_ClrMerge_1km.tif
+europa_gray.tif https://planetarymaps.usgs.gov/mosaic/Europa_Voyager_GalileoSSI_global_mosaic_500m.tif
+ganymede_color.tif https://planetarymaps.usgs.gov/mosaic/Ganymede_Voyager_GalileoSSI_Global_ClrMosaic_1435m.tif
+callisto_gray.tif https://planetarymaps.usgs.gov/mosaic/Callisto_Voyager_GalileoSSI_global_mosaic_1km.tif
+titan_gray.tif https://planetarymaps.usgs.gov/mosaic/Titan_ISS_P19658_Mosaic_Global_4km.tif
+enceladus_gray.tif https://planetarymaps.usgs.gov/mosaic/Enceladus_Cassini_ISS_Global_Mosaic_100m_HPF.tif
+triton_color.tif https://planetarymaps.usgs.gov/mosaic/Triton_Voyager2_ClrMosaic_GlobalFill_600m.tif
+pluto_gray.tif https://planetarymaps.usgs.gov/mosaic/Pluto_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif
+pluto_dem.tif https://planetarymaps.usgs.gov/mosaic/Pluto_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif
+charon_gray.tif https://planetarymaps.usgs.gov/mosaic/Charon_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif
+new/mercury_dem.tif https://planetarymaps.usgs.gov/mosaic/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif
+new/venus_dem.tif https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_Topography_Global_4641m_v02.tif
+new/venus_radar.tif https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_C3-MDIR_Global_Mosaic_2025m.tif
+new/charon_dem.tif https://planetarymaps.usgs.gov/mosaic/Charon_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif
+mercury.jpg https://www.solarsystemscope.com/textures/download/8k_mercury.jpg
+venus_atmo.jpg https://www.solarsystemscope.com/textures/download/4k_venus_atmosphere.jpg
+jupiter.jpg https://www.solarsystemscope.com/textures/download/8k_jupiter.jpg
+saturn.jpg https://www.solarsystemscope.com/textures/download/8k_saturn.jpg
+saturn_ring.png https://www.solarsystemscope.com/textures/download/8k_saturn_ring_alpha.png
+uranus.jpg https://www.solarsystemscope.com/textures/download/2k_uranus.jpg
+neptune.jpg https://www.solarsystemscope.com/textures/download/2k_neptune.jpg
+milkyway.exr https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/milkyway_2020_4k.exr
+bsc5.dat.gz http://tdc-www.harvard.edu/catalogs/bsc5.dat.gz

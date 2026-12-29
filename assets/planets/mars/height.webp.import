@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://bwgo4568iiudx"
+path="res://.godot/imported/height.webp-4a7b4ef82e85460ead3e8a0f3f42c1b0.image"
+
+[deps]
+
+source_file="res://assets/planets/mars/height.webp"
+dest_files=["res://.godot/imported/height.webp-4a7b4ef82e85460ead3e8a0f3f42c1b0.image"]
+
+[params]
+

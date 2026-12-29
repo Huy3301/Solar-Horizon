@@ -1,0 +1,10 @@
+{
+  "iron":     {"name": "Iron",         "symbol": "Fe",  "color": "#c98a63", "model": "ore_iron",         "codex": "iron",     "hp": 1.0},
+  "titanium": {"name": "Titanium",     "symbol": "Ti",  "color": "#9fc3dd", "model": "ore_titanium",     "codex": "titanium", "hp": 1.1},
+  "helium":   {"name": "Helium-3",     "symbol": "He",  "color": "#ffd268", "model": "crystal_helium",   "codex": "helium",   "hp": 0.9},
+  "carbon":   {"name": "Carbon",       "symbol": "C",   "color": "#8d99a6", "model": "ore_carbon",       "codex": "carbon",   "hp": 1.1},
+  "sulfur":   {"name": "Sulfur",       "symbol": "S",   "color": "#f2e04a", "model": "crystal_sulfur",   "codex": "sulfur",   "hp": 0.9},
+  "ice":      {"name": "Water ice",    "symbol": "H\u2082O", "color": "#9fe3ff", "model": "crystal_ice", "codex": "ice",      "hp": 0.9},
+  "tholin":   {"name": "Tholin",       "symbol": "Th",  "color": "#ff7a4d", "model": "crystal_tholin",   "codex": "tholin",   "hp": 1.0},
+  "nitrogen": {"name": "Nitrogen ice", "symbol": "N\u2082",  "color": "#d9ccff", "model": "crystal_nitrogen", "codex": "nitrogen", "hp": 0.8}
+}

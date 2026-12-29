@@ -1,0 +1,328 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/core/warmup.gd" id="s"]
+[ext_resource type="Shader" path="res://shaders/bark.gdshader" id="bark"]
+[ext_resource type="Shader" path="res://shaders/beam.gdshader" id="beam"]
+[ext_resource type="Shader" path="res://shaders/clouds.gdshader" id="clouds"]
+[ext_resource type="Shader" path="res://shaders/cumulus.gdshader" id="cumulus"]
+[ext_resource type="Shader" path="res://shaders/exhaust.gdshader" id="exhaust"]
+[ext_resource type="Shader" path="res://shaders/foliage.gdshader" id="foliage"]
+[ext_resource type="Shader" path="res://shaders/footprint.gdshader" id="footprint"]
+[ext_resource type="Shader" path="res://shaders/globe.gdshader" id="globe"]
+[ext_resource type="Shader" path="res://shaders/glowdisc.gdshader" id="glowdisc"]
+[ext_resource type="Shader" path="res://shaders/hero.gdshader" id="hero"]
+[ext_resource type="Shader" path="res://shaders/hero_fade.gdshader" id="hero_fade"]
+[ext_resource type="Shader" path="res://shaders/landing_ring.gdshader" id="landing_ring"]
+[ext_resource type="Shader" path="res://shaders/lava.gdshader" id="lava"]
+[ext_resource type="Shader" path="res://shaders/milkyway.gdshader" id="milkyway"]
+[ext_resource type="Shader" path="res://shaders/orb.gdshader" id="orb"]
+[ext_resource type="Shader" path="res://shaders/outcrop.gdshader" id="outcrop"]
+[ext_resource type="Shader" path="res://shaders/plume.gdshader" id="plume"]
+[ext_resource type="Shader" path="res://shaders/portal.gdshader" id="portal"]
+[ext_resource type="Shader" path="res://shaders/prop.gdshader" id="prop"]
+[ext_resource type="Shader" path="res://shaders/puff.gdshader" id="puff"]
+[ext_resource type="Shader" path="res://shaders/puff_add.gdshader" id="puff_add"]
+[ext_resource type="Shader" path="res://shaders/ring.gdshader" id="ring"]
+[ext_resource type="Shader" path="res://shaders/ring_marker.gdshader" id="ring_marker"]
+[ext_resource type="Shader" path="res://shaders/rock.gdshader" id="rock"]
+[ext_resource type="Shader" path="res://shaders/sky_dome.gdshader" id="sky_dome"]
+[ext_resource type="Shader" path="res://shaders/stars.gdshader" id="stars"]
+[ext_resource type="Shader" path="res://shaders/sun.gdshader" id="sun"]
+[ext_resource type="Shader" path="res://shaders/sun_map.gdshader" id="sun_map"]
+[ext_resource type="Shader" path="res://shaders/terrain_earth.gdshader" id="terrain_earth"]
+[ext_resource type="Shader" path="res://shaders/terrain_gas.gdshader" id="terrain_gas"]
+[ext_resource type="Shader" path="res://shaders/terrain_rock.gdshader" id="terrain_rock"]
+[ext_resource type="Shader" path="res://shaders/warp.gdshader" id="warp"]
+[ext_resource type="Shader" path="res://shaders/wisp.gdshader" id="wisp"]
+[ext_resource type="Shader" path="res://shaders/ending.gdshader" id="ending"]
+[ext_resource type="Shader" path="res://shaders/menu_bg.gdshader" id="menu_bg"]
+[ext_resource type="Shader" path="res://shaders/blur.gdshader" id="blur"]
+[ext_resource type="Shader" path="res://shaders/planet_icon.gdshader" id="planet_icon"]
+[ext_resource type="Shader" path="res://shaders/vignette.gdshader" id="vignette"]
+
+[sub_resource type="PlaneMesh" id="plane"]
+
+[sub_resource type="ShaderMaterial" id="m_bark"]
+shader = ExtResource("bark")
+
+[sub_resource type="ShaderMaterial" id="m_beam"]
+shader = ExtResource("beam")
+
+[sub_resource type="ShaderMaterial" id="m_clouds"]
+shader = ExtResource("clouds")
+
+[sub_resource type="ShaderMaterial" id="m_cumulus"]
+shader = ExtResource("cumulus")
+
+[sub_resource type="ShaderMaterial" id="m_exhaust"]
+shader = ExtResource("exhaust")
+
+[sub_resource type="ShaderMaterial" id="m_foliage"]
+shader = ExtResource("foliage")
+
+[sub_resource type="ShaderMaterial" id="m_footprint"]
+shader = ExtResource("footprint")
+
+[sub_resource type="ShaderMaterial" id="m_globe"]
+shader = ExtResource("globe")
+
+[sub_resource type="ShaderMaterial" id="m_glowdisc"]
+shader = ExtResource("glowdisc")
+
+[sub_resource type="ShaderMaterial" id="m_hero"]
+shader = ExtResource("hero")
+
+[sub_resource type="ShaderMaterial" id="m_hero_fade"]
+shader = ExtResource("hero_fade")
+
+[sub_resource type="ShaderMaterial" id="m_landing_ring"]
+shader = ExtResource("landing_ring")
+
+[sub_resource type="ShaderMaterial" id="m_lava"]
+shader = ExtResource("lava")
+
+[sub_resource type="ShaderMaterial" id="m_milkyway"]
+shader = ExtResource("milkyway")
+
+[sub_resource type="ShaderMaterial" id="m_orb"]
+shader = ExtResource("orb")
+
+[sub_resource type="ShaderMaterial" id="m_outcrop"]
+shader = ExtResource("outcrop")
+
+[sub_resource type="ShaderMaterial" id="m_plume"]
+shader = ExtResource("plume")
+
+[sub_resource type="ShaderMaterial" id="m_portal"]
+shader = ExtResource("portal")
+
+[sub_resource type="ShaderMaterial" id="m_prop"]
+shader = ExtResource("prop")
+
+[sub_resource type="ShaderMaterial" id="m_puff"]
+shader = ExtResource("puff")
+
+[sub_resource type="ShaderMaterial" id="m_puff_add"]
+shader = ExtResource("puff_add")
+
+[sub_resource type="ShaderMaterial" id="m_ring"]
+shader = ExtResource("ring")
+
+[sub_resource type="ShaderMaterial" id="m_ring_marker"]
+shader = ExtResource("ring_marker")
+
+[sub_resource type="ShaderMaterial" id="m_rock"]
+shader = ExtResource("rock")
+
+[sub_resource type="ShaderMaterial" id="m_sky_dome"]
+shader = ExtResource("sky_dome")
+
+[sub_resource type="ShaderMaterial" id="m_stars"]
+shader = ExtResource("stars")
+
+[sub_resource type="ShaderMaterial" id="m_sun"]
+shader = ExtResource("sun")
+
+[sub_resource type="ShaderMaterial" id="m_terrain_earth"]
+shader = ExtResource("terrain_earth")
+
+[sub_resource type="ShaderMaterial" id="m_terrain_gas"]
+shader = ExtResource("terrain_gas")
+
+[sub_resource type="ShaderMaterial" id="m_terrain_rock"]
+shader = ExtResource("terrain_rock")
+
+[sub_resource type="ShaderMaterial" id="m_warp"]
+shader = ExtResource("warp")
+
+[sub_resource type="ShaderMaterial" id="m_wisp"]
+shader = ExtResource("wisp")
+
+[sub_resource type="ShaderMaterial" id="m_ending"]
+shader = ExtResource("ending")
+
+[sub_resource type="ShaderMaterial" id="m_menu_bg"]
+shader = ExtResource("menu_bg")
+
+[sub_resource type="ShaderMaterial" id="m_blur"]
+shader = ExtResource("blur")
+
+[sub_resource type="ShaderMaterial" id="m_planet_icon"]
+shader = ExtResource("planet_icon")
+
+[sub_resource type="ShaderMaterial" id="m_sun_map"]
+shader = ExtResource("sun_map")
+
+[sub_resource type="ShaderMaterial" id="m_vignette"]
+shader = ExtResource("vignette")
+
+[node name="Warmup" type="Node3D"]
+script = ExtResource("s")
+
+[node name="World" type="Node3D" parent="."]
+
+[node name="bark" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_bark")
+mesh = SubResource("plane")
+
+[node name="beam" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_beam")
+mesh = SubResource("plane")
+
+[node name="clouds" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_clouds")
+mesh = SubResource("plane")
+
+[node name="cumulus" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_cumulus")
+mesh = SubResource("plane")
+
+[node name="exhaust" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_exhaust")
+mesh = SubResource("plane")
+
+[node name="foliage" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_foliage")
+mesh = SubResource("plane")
+
+[node name="footprint" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_footprint")
+mesh = SubResource("plane")
+
+[node name="globe" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_globe")
+mesh = SubResource("plane")
+
+[node name="glowdisc" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_glowdisc")
+mesh = SubResource("plane")
+
+[node name="hero" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_hero")
+mesh = SubResource("plane")
+
+[node name="hero_fade" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_hero_fade")
+mesh = SubResource("plane")
+
+[node name="landing_ring" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_landing_ring")
+mesh = SubResource("plane")
+
+[node name="lava" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_lava")
+mesh = SubResource("plane")
+
+[node name="milkyway" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_milkyway")
+mesh = SubResource("plane")
+
+[node name="orb" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_orb")
+mesh = SubResource("plane")
+
+[node name="outcrop" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_outcrop")
+mesh = SubResource("plane")
+
+[node name="plume" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_plume")
+mesh = SubResource("plane")
+
+[node name="portal" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_portal")
+mesh = SubResource("plane")
+
+[node name="prop" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_prop")
+mesh = SubResource("plane")
+
+[node name="puff" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_puff")
+mesh = SubResource("plane")
+
+[node name="puff_add" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_puff_add")
+mesh = SubResource("plane")
+
+[node name="ring" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_ring")
+mesh = SubResource("plane")
+
+[node name="ring_marker" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_ring_marker")
+mesh = SubResource("plane")
+
+[node name="rock" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_rock")
+mesh = SubResource("plane")
+
+[node name="sky_dome" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_sky_dome")
+mesh = SubResource("plane")
+
+[node name="stars" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_stars")
+mesh = SubResource("plane")
+
+[node name="sun" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_sun")
+mesh = SubResource("plane")
+
+[node name="terrain_earth" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_terrain_earth")
+mesh = SubResource("plane")
+
+[node name="terrain_gas" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_terrain_gas")
+mesh = SubResource("plane")
+
+[node name="terrain_rock" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_terrain_rock")
+mesh = SubResource("plane")
+
+[node name="warp" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_warp")
+mesh = SubResource("plane")
+
+[node name="wisp" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_wisp")
+mesh = SubResource("plane")
+
+[node name="Screen" type="CanvasLayer" parent="."]
+
+[node name="ending" type="ColorRect" parent="Screen"]
+material = SubResource("m_ending")
+offset_left = 0.0
+offset_right = 16.0
+offset_bottom = 16.0
+
+[node name="menu_bg" type="ColorRect" parent="Screen"]
+material = SubResource("m_menu_bg")
+offset_left = 16.0
+offset_right = 32.0
+offset_bottom = 16.0
+
+[node name="planet_icon" type="ColorRect" parent="Screen"]
+material = SubResource("m_planet_icon")
+offset_left = 32.0
+offset_right = 48.0
+offset_bottom = 16.0
+
+[node name="vignette" type="ColorRect" parent="Screen"]
+material = SubResource("m_vignette")
+offset_left = 48.0
+offset_right = 64.0
+offset_bottom = 16.0
+
+[node name="sun_map" type="ColorRect" parent="Screen"]
+material = SubResource("m_sun_map")
+offset_left = 64.0
+offset_right = 80.0
+offset_bottom = 16.0
+
+[node name="blur" type="ColorRect" parent="Screen"]
+material = SubResource("m_blur")
+offset_left = 80.0
+offset_right = 96.0
+offset_bottom = 16.0

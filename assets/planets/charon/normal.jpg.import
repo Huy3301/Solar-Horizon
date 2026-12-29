@@ -1,0 +1,29 @@
+[remap]
+
+importer="cubemap_texture"
+type="CompressedCubemap"
+uid="uid://wqrxxht1wldn"
+path.bptc="res://.godot/imported/normal.jpg-8062f17be67bea60ec09a98659b4e3f3.bptc.ccube"
+path.astc="res://.godot/imported/normal.jpg-8062f17be67bea60ec09a98659b4e3f3.astc.ccube"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://assets/planets/charon/normal.jpg"
+dest_files=["res://.godot/imported/normal.jpg-8062f17be67bea60ec09a98659b4e3f3.bptc.ccube", "res://.godot/imported/normal.jpg-8062f17be67bea60ec09a98659b4e3f3.astc.ccube"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/arrangement=2

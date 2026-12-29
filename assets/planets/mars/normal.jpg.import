@@ -1,0 +1,29 @@
+[remap]
+
+importer="cubemap_texture"
+type="CompressedCubemap"
+uid="uid://ddoxuvikb5bi5"
+path.bptc="res://.godot/imported/normal.jpg-fff9c8bc49ca1ab7f3dd87c2f241c943.bptc.ccube"
+path.astc="res://.godot/imported/normal.jpg-fff9c8bc49ca1ab7f3dd87c2f241c943.astc.ccube"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://assets/planets/mars/normal.jpg"
+dest_files=["res://.godot/imported/normal.jpg-fff9c8bc49ca1ab7f3dd87c2f241c943.bptc.ccube", "res://.godot/imported/normal.jpg-fff9c8bc49ca1ab7f3dd87c2f241c943.astc.ccube"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/arrangement=2

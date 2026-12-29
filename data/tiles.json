@@ -1,0 +1,22 @@
+{
+ "alpine": 4096.0,
+ "billows": 8192.0,
+ "cells": 4096.0,
+ "chaos": 4096.0,
+ "crater_high": 4096.0,
+ "crater_mare": 4096.0,
+ "dunes": 2048.0,
+ "grooves": 4096.0,
+ "hills": 4096.0,
+ "icecrack": 256.0,
+ "knobs": 4096.0,
+ "lava": 4096.0,
+ "mesa": 4096.0,
+ "peaks": 4096.0,
+ "puffs": 2048.0,
+ "regolith": 256.0,
+ "ridges": 4096.0,
+ "ripples": 256.0,
+ "rubble": 256.0,
+ "towers": 32768.0
+}

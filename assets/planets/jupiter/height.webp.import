@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://bjatt3eexxqdk"
+path="res://.godot/imported/height.webp-3b47c0be8a6fc8b10ab735b2379d19a0.image"
+
+[deps]
+
+source_file="res://assets/planets/jupiter/height.webp"
+dest_files=["res://.godot/imported/height.webp-3b47c0be8a6fc8b10ab735b2379d19a0.image"]
+
+[params]
+

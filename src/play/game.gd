@@ -515,20 +515,24 @@ func _fly(dt: float) -> void:
 	if Settings.invert_fly:
 		c.steer.y = -c.steer.y
 	ship.simulate(dt, c)
-	if site and ship.altitude < 3000.0 and ship.phase == Ship.Phase.FLY:
-		_ship_vs_buildings()
+	if ship.altitude < 9000.0 and ship.phase == Ship.Phase.FLY:
+		if site:
+			_ship_against(site.transform, site.solids)
+		if ship.ground < 24.0:
+			for s: Array in scatter.solids:
+				_ship_against(s[0], s[1])
 	if ship.hull <= 0.0 and not dead:
 		_lose_ship()
 	if site and site.gate and site.gate.crossed(_last_ship, ship.position):
 		if story.kind() == "gate_fly":
 			_finale()
 
-func _ship_vs_buildings() -> void:
-	var inv := site.transform.affine_inverse()
-	var q := inv * ship.position
-	var r := site.solids.resolve(q - Vector3(0, 1.6, 0), 3.4, 3.2, 0.0)
+## Buildings and rocks throw the ship back.
+func _ship_against(at: Transform3D, solids: Colliders) -> void:
+	var q := at.affine_inverse() * ship.position
+	var r := solids.resolve(q - Vector3(0, 1.6, 0), 3.4, 3.2, 0.0)
 	if r["hit"]:
-		var p: Vector3 = site.transform * ((r["pos"] as Vector3) + Vector3(0, 1.6, 0))
+		var p: Vector3 = at * ((r["pos"] as Vector3) + Vector3(0, 1.6, 0))
 		var push := p - ship.position
 		if push.length() > 0.02:
 			ship.position = p

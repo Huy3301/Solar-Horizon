@@ -5,7 +5,7 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "relay", "vista", "sky", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
 
 var passed := 0
 var failed := 0
@@ -1412,6 +1412,91 @@ func test_flights() -> void:
 		_fly(g, 1.5, func() -> bool: return not g.on_foot and g.locked <= 0.0)
 		print("  %-10s %3.0f s from the pad to the sky of the next world, the map says %3.0f s" % [id, t, said])
 	check(g.state.landed.size() == Db.landings().size(), "all worlds landed on: %d of %d" % [g.state.landed.size(), Db.landings().size()])
+	g.queue_free()
+	await process_frame
+
+## Low over the ground, straight at the tallest rocks, hands off: the ship passes over them. Slowly against a wall of
+## rock, it is stopped by it.
+func test_low() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	g.story.jump_to("free")
+	Settings.quality = "high"
+	Quality.apply_all(g.world, root)
+	for body: String in ["mars", "europa"]:
+		var home := Db.site(body)
+		g._on_reference(body)
+		g._enter(body, home["lon"], home["lat"])
+		g._park_on_pad()
+		g._set_foot(false)
+		g.step(1.0 / 60.0)
+		g.scatter.fill_now(g.ship.position)
+		var rocks: Array = []                  # how high, where in body space, the cell's solids, and which of them
+		for c: Scatter.Cell in g.scatter._cells.values():
+			for t: Array in c.tall:
+				var mid := c.node.transform * Vector3(t[0], 0, t[1])
+				rocks.append([g.scatter.roof(mid, 0.5) - g.world.surface_height(mid), g.world.to_body(mid), c, t])
+		rocks.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+		if not check(rocks.size() > 30 and rocks[0][0] > 6.0, "%s: there are tall rocks (%d, up to %.1f m)" % [body, rocks.size(), rocks[0][0] if rocks else 0.0]):
+			continue
+		var off := 0.0
+		for k: Array in rocks.slice(0, 40):
+			var p := g.world.surface_point(g.world.from_body(k[1]))
+			var top := -INF
+			for s: Array in g.scatter.around(p, 60.0):
+				for sh: Colliders.Shape in (s[1] as Colliders).shapes:
+					var o := (s[0] as Transform3D) * sh.xf.origin
+					if (o - p).slide(g.world.up_at(p)).length() < sh.half.x + 7.0:
+						top = maxf(top, g.world.altitude(o) + sh.half.y)
+			off = maxf(off, absf(g.scatter.roof(p, 7.0) - top))
+		check(off < 0.1, "%s: the ship knows how high they are (%.2f m off at most)" % [body, off])
+		var inside := 0
+		var low := INF
+		for n in 5:
+			var k: Array = rocks[n]
+			var mid := g.world.from_body(k[1])
+			var way := g.world.north_at(mid).rotated(g.world.up_at(mid), n * 0.9)
+			var from := g.world.surface_point(mid - way * 420.0)
+			from += g.world.up_at(from) * maxf(k[0] * 0.7, 5.0)
+			g.ship.hull = 1.0
+			g.ship.place_flying(from, Basis.looking_at(way, g.world.up_at(from)), 110.0, 0.35)
+			g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+			g.scatter.fill_now(g.cam.position)
+			for i in 360:
+				g.world._loaded(g.world._loading)
+				g.controls.clear()
+				g.step(1.0 / 60.0)
+				var p := g.ship.position
+				low = minf(low, g.world.altitude(p) - g.world.surface_height(p))
+				for s: Array in g.scatter.around(p, 8.0):
+					inside += int((s[1] as Colliders).resolve((s[0] as Transform3D).affine_inverse() * p - Vector3(0, 1.5, 0), 3.0, 3.0, 0.0)["hit"])
+			check(g.ship.hull == 1.0, "%s: over a rock of %.0f m without a scratch (%.2f)" % [body, k[0], g.ship.hull])
+		check(inside == 0 and low > 3.0, "%s: never through one (%d steps), nor through the ground (%.1f m)" % [body, inside, low])
+		# creeping up to the tallest one, nose down
+		var k: Array = rocks[0]
+		var mid := g.world.from_body(k[1])
+		var up := g.world.up_at(mid)
+		var way := g.world.north_at(mid)
+		var from := g.world.surface_point(mid - way * 45.0)
+		g.ship.place_flying(from + g.world.up_at(from) * 3.5, Basis.looking_at(way, up), 16.0, 0.12)
+		g.scatter.fill_now(g.ship.position)
+		var deep := 0.0
+		for i in 360:
+			g.world._loaded(g.world._loading)
+			g.controls.clear()
+			g.controls.steer = Vector2(0.0, -0.4)
+			g.step(1.0 / 60.0)
+			var p := g.ship.position
+			for s: Array in g.scatter.around(p, 8.0):
+				var q := (s[0] as Transform3D).affine_inverse() * p - Vector3(0, 1.6, 0)
+				var r := (s[1] as Colliders).resolve(q, 3.4, 3.2, 0.0)
+				if r["hit"]:
+					deep = maxf(deep, (r["pos"] as Vector3).distance_to(q))
+		check(deep < 0.6, "%s: against the wall of a rock it stops (%.2f m into it)" % [body, deep])
+	Settings.quality = "auto"
 	g.queue_free()
 	await process_frame
 

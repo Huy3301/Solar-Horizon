@@ -174,10 +174,11 @@ func _blocked(things: Array, p: Vector3, r: float, h: float) -> bool:
 			return true
 	return false
 
-## The highest roof around p, over the datum: whoever flies past must be above it.
+## The highest roof or rock around p, over the datum: whoever flies past must be above it.
 func roof(p: Vector3, margin: float) -> float:
+	var rock := scatter.roof(p, margin) if scatter else -INF
 	if site == null:
-		return -INF
+		return rock
 	var q := site.transform.affine_inverse() * p
 	var top := -INF
 	for s in site.solids.shapes:
@@ -185,7 +186,7 @@ func roof(p: Vector3, margin: float) -> float:
 		var r := margin + Vector2(s.half.x, s.half.z).length()
 		if d.x * d.x + d.z * d.z < r * r and s.half.y > 0.6:
 			top = maxf(top, s.xf.origin.y + s.half.y)
-	return top + world.altitude(site.position) if top > -INF else top
+	return maxf(top + world.altitude(site.position), rock) if top > -INF else rock
 
 # ---------------------------------------------------------------- the best place around
 

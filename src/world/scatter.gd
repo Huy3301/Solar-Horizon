@@ -16,6 +16,7 @@ class Layer:
 	var reach := 50.0
 	var count := 10
 	var small := false                 ## gravel: only the fine shadow map close by can show its shadow
+	var lean := 0.0                    ## metres: something as tall as TALL may stand out of its cell this far, 0 if there is nothing
 	var want: Dictionary = {}          ## cells in reach -> square of the distance
 	var at := PackedFloat64Array()     ## where the camera was when they were found
 
@@ -24,6 +25,7 @@ class Cell:
 	var bp: PackedFloat64Array
 	var axes: PackedFloat64Array
 	var solids: Colliders
+	var tall: Array = []               ## what a ship has to fly over: x, z, radius, and which of the solids it is made of
 	var layer := 0
 	var near := true
 	var mesh: Array
@@ -36,10 +38,11 @@ const BATCH := 5                       ## cells one worker fills before it is as
 const UPLOADS := 12                    ## new cells that appear in one frame, at most
 const PLACES := 200                    ## how many places around the camera are looked at in one frame
 const SHADE := 22.0                    ## so far around the camera even gravel has a shadow
+const TALL := 2.5                      ## metres: what stands out higher than that is in the way of a ship
 const LANE := 2.2                      ## metres to either side of the way from the pad to whatever there is, free of boulders
 
 var world: World
-var solids: Array = []                 ## [Transform3D, Colliders] of cells close to the player
+var solids: Array = []                 ## [Transform3D, Colliders, Cell] of cells close to the player
 var active := true
 var amount := 1.0
 var body := ""
@@ -164,6 +167,10 @@ func set_body(id: String, site: Site) -> void:
 			y.meshes.append([mesh, lib.get(name_ + "_lo", mesh)])
 			y.shapes.append(known.get(name_))
 			if known.has(name_):
+				y.lean = maxf(y.lean, Vector2(known[name_]["size"][0], known[name_]["size"][2]).length() * 0.5 * float(l["s"][1]))
+			elif float(l.get("solid", 0.0)) > 0.0 and not l.get("tree", false) and float(l["s"][1]) * 0.48 > TALL:
+				y.lean = maxf(y.lean, float(l["solid"]) * float(l["s"][1]))
+			if known.has(name_):
 				y.mats.append(world.stone_mat)
 			elif m is String:
 				for s in mesh.get_surface_count():
@@ -252,6 +259,8 @@ func _plant_material(bark: bool, reach: float, kind: String) -> ShaderMaterial:
 func refresh() -> void:
 	for k: Vector4i in _cells:
 		_pose(_cells[k])
+	for s: Array in solids:
+		s[0] = (s[2] as Cell).node.transform
 
 func _pose(c: Cell) -> void:
 	c.node.transform = Transform3D(World._relative(world.frame, c.axes), world.from_body(c.bp))
@@ -359,7 +368,7 @@ func _tend(cam: Vector3) -> void:
 		if y.small:
 			_shade(c, dist < SHADE and _fine_shadows)
 		if c.solids and dist < y.cell * 1.2 + 12.0 and over < 40.0:
-			solids.append([c.node.transform, c.solids])
+			solids.append([c.node.transform, c.solids, c])
 	var here := world.to_body(cam)
 	var pace := D3.length(D3.sub(here, _was)) / _since if _since > 0.0 and not _was.is_empty() else 0.0
 	_was = here
@@ -467,6 +476,35 @@ func around(p: Vector3, r: float) -> Array:
 			out.append([Transform3D(World._relative(world.frame, k[1]), at), k[2]])
 	return out
 
+## How high the tallest rock around p reaches, over the datum, or -INF. Whoever flies past must be above it.
+func roof(p: Vector3, margin: float) -> float:
+	var top := -INF
+	if body == "" or body != world.ref.id:
+		return top
+	var a := _address(world.dir_at(p), world.ref.radius)
+	for li in _layers.size():
+		var y := _layers[li]
+		if y.lean == 0.0:
+			continue
+		var m := (margin + y.lean) * 1.4                # metres along the face are not quite metres on the ground
+		for u in range(floori((a[1] - m) / y.cell), floori((a[1] + m) / y.cell) + 1):
+			for v in range(floori((a[2] - m) / y.cell), floori((a[2] + m) / y.cell) + 1):
+				var c: Cell = _cells.get(Vector4i(li * 8 + int(a[0]), u, v, 0))
+				if c == null or c.tall.is_empty():
+					continue
+				var q := c.node.transform.affine_inverse() * p
+				for t: Array in c.tall:
+					var r: float = t[2] + margin
+					if (t[0] - q.x) * (t[0] - q.x) + (t[1] - q.z) * (t[1] - q.z) > r * r:
+						continue
+					for i in range(t[3], t[4]):
+						var s := c.solids.shapes[i]
+						var o := s.xf.origin
+						var w := s.half.x + margin
+						if (o.x - q.x) * (o.x - q.x) + (o.z - q.z) * (o.z - q.z) < w * w:
+							top = maxf(top, o.y + s.half.y - q.y)
+	return top + world.altitude(p) if top > -INF else top
+
 ## Middle of the closest trunk, or INF.
 func nearest_tree(p: Vector3, limit: float) -> Vector3:
 	var best := Vector3.INF
@@ -573,6 +611,7 @@ func _collect(most := UPLOADS) -> void:
 			c.node.custom_aabb = res["aabb"]
 			c.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if y.d.get("shadow", false) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			c.solids = res["solids"]
+			c.tall = res["tall"]
 			if c.solids:
 				_hard[key] = true
 		add_child(c.node)
@@ -624,7 +663,7 @@ static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Arra
 	var h0 := f.height(d0[0], d0[1], d0[2])
 	var bp := D3.mul(d0, r + h0)
 	var axes := D3.tangent_frame(d0)
-	var res := {"bp": bp, "axes": axes, "n": 0, "mesh": rng.randi() % maxi(y.meshes.size(), 1), "solids": null}
+	var res := {"bp": bp, "axes": axes, "n": 0, "mesh": rng.randi() % maxi(y.meshes.size(), 1), "solids": null, "tall": []}
 	if y.meshes.is_empty():
 		return res
 	var smin := float(y.d["s"][0])
@@ -717,13 +756,18 @@ static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Arra
 		if solid > 0.0 and (s > 0.65 or tree):
 			if col == null:
 				col = Colliders.new()
+			var first := col.shapes.size()
 			if shape != null:
 				for k: Array in shape["solid"]:
 					col.box(Transform3D(b, loc + b * Vector3(k[0], k[1], k[2]) * s), Vector3(k[3], k[4], k[5]) * s)
+				if shape["size"][1] * s > TALL:
+					(res["tall"] as Array).append([loc.x, loc.z, Vector2(shape["size"][0], shape["size"][2]).length() * 0.5 * s, first, col.shapes.size()])
 			elif tree:
 				col.drum(Transform3D(Basis.IDENTITY, loc), solid * s, 5.0)
 			else:
 				col.drum(Transform3D(Basis(Quaternion(Vector3.UP, up)), loc - up * 0.3 * s), solid * s, 0.78 * s)
+				if 0.48 * s > TALL:
+					(res["tall"] as Array).append([loc.x, loc.z, solid * s, first, first + 1])
 		var sb := b * Basis.from_scale(Vector3(s, s * (1.0 if shape != null else lerpf(0.8, 1.15, tone)), s))
 		buf.append_array([sb.x.x, sb.y.x, sb.z.x, loc.x, sb.x.y, sb.y.y, sb.z.y, loc.y, sb.x.z, sb.y.z, sb.z.z, loc.z, rs, tone, y.reach, s])
 		n += 1

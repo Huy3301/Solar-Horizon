@@ -595,6 +595,8 @@ func _avoid_ground(dt: float) -> void:
 		for t: float in [0.45, 1.0, 1.9]:
 			var p := position + vel * t
 			var c := world.altitude(p) - world.surface_height(p)
+			if c < 45.0 and footing.scatter:                                  # rocks are passed closer than the ground
+				c = minf(c, world.altitude(p) - footing.scatter.roof(p, 7.0) + 6.0)
 			danger = maxf(danger, clampf((14.0 - c) / (30.0 + speed * 0.25), 0.0, 1.0) * (1.25 - t * 0.35))
 	_pull = lerpf(_pull, danger, 1.0 - exp(-7.0 * dt))
 	if _pull > 0.01:

@@ -163,7 +163,7 @@ func _outcrop(p: Dictionary) -> void:
 	mi.transform = Transform3D(b.scaled_local(Vector3.ONE * s), at)
 	add_child(mi)
 	for k: Array in it["solid"]:
-		solids.box(Transform3D(b, at + b * Vector3(k[0], k[1], k[2]) * s), Vector3(k[3], k[4], k[5]) * s)
+		solids.box(Transform3D(b, at + b * Vector3(k[0], k[1], k[2]) * s), Vector3(k[3], k[4], k[5]) * s).natural = true
 
 ## The rail around the deck.
 func _fence(xf: Transform3D) -> void:
@@ -201,6 +201,7 @@ func _deposit(q: Array, key: String, state: GameState, dust: Vector3) -> void:
 
 func _harden(d: Deposit) -> void:
 	d.shape = solids.drum(Transform3D(Basis.IDENTITY, d.position - Vector3(0, 0.5, 0)), 0.75 * d.size, 1.1 * d.size)
+	d.shape.natural = d.natural
 
 ## Emptied deposits fill up again, though never under the player's feet. What the story needs is there
 ## again soon: whoever spends it on something else must not be left waiting.

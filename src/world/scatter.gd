@@ -759,13 +759,13 @@ static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Arra
 			var first := col.shapes.size()
 			if shape != null:
 				for k: Array in shape["solid"]:
-					col.box(Transform3D(b, loc + b * Vector3(k[0], k[1], k[2]) * s), Vector3(k[3], k[4], k[5]) * s)
+					col.box(Transform3D(b, loc + b * Vector3(k[0], k[1], k[2]) * s), Vector3(k[3], k[4], k[5]) * s).natural = true
 				if shape["size"][1] * s > TALL:
 					(res["tall"] as Array).append([loc.x, loc.z, Vector2(shape["size"][0], shape["size"][2]).length() * 0.5 * s, first, col.shapes.size()])
 			elif tree:
-				col.drum(Transform3D(Basis.IDENTITY, loc), solid * s, 5.0)
+				col.drum(Transform3D(Basis.IDENTITY, loc), solid * s, 5.0).natural = true
 			else:
-				col.drum(Transform3D(Basis(Quaternion(Vector3.UP, up)), loc - up * 0.3 * s), solid * s, 0.78 * s)
+				col.drum(Transform3D(Basis(Quaternion(Vector3.UP, up)), loc - up * 0.3 * s), solid * s, 0.78 * s).natural = true
 				if 0.48 * s > TALL:
 					(res["tall"] as Array).append([loc.x, loc.z, solid * s, first, first + 1])
 		var sb := b * Basis.from_scale(Vector3(s, s * (1.0 if shape != null else lerpf(0.8, 1.15, tone)), s))

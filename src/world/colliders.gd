@@ -7,6 +7,7 @@ const BULKY := 1.3                     ## metres to either side: what is smaller
 const RIM := 0.3                       ## metres around the core
 
 class Shape:
+	var natural := false               ## rock, ice or ore underfoot
 	var kind := 0                      ## 0 box, 1 drum (upright cylinder)
 	var inv: Transform3D
 	var xf: Transform3D
@@ -38,9 +39,10 @@ func remove(s: Shape) -> void:
 	shapes.erase(s)
 
 ## Pushes an upright capsule (feet at p, radius r, height h) out of everything solid.
-## step: ledges this high are climbed. Returns {pos, floor (NAN if none), normal, hit}.
+## step: ledges this high are climbed. Returns {pos, floor (NAN if none), natural, hit}.
 func resolve(p: Vector3, r: float, h: float, step: float) -> Dictionary:
 	var ground := NAN
+	var natural := false
 	var hit := false
 	for s in shapes:
 		var d := s.xf.origin - p
@@ -63,7 +65,9 @@ func resolve(p: Vector3, r: float, h: float, step: float) -> Dictionary:
 				continue
 			if foot >= top - step and l < s.half.x + r * 0.35:
 				var y := (s.xf * Vector3(q.x, top, q.z)).y
-				ground = y if is_nan(ground) else maxf(ground, y)
+				if is_nan(ground) or y > ground:
+					ground = y
+					natural = s.natural
 				continue
 			outside = rad / l if l > 1e-4 else Vector2.RIGHT
 			push = outside * (s.half.x + r - l)
@@ -76,7 +80,9 @@ func resolve(p: Vector3, r: float, h: float, step: float) -> Dictionary:
 				continue
 			if foot >= top - step and l2 < r * 0.35:
 				var y2 := (s.xf * Vector3(q.x, top, q.z)).y
-				ground = y2 if is_nan(ground) else maxf(ground, y2)
+				if is_nan(ground) or y2 > ground:
+					ground = y2
+					natural = s.natural
 				continue
 			if l2 > 1e-4:
 				push = off / l2 * (r - l2)
@@ -88,7 +94,7 @@ func resolve(p: Vector3, r: float, h: float, step: float) -> Dictionary:
 			continue
 		p += s.xf.basis * Vector3(push.x, 0, push.y)
 		hit = true
-	return {"pos": p, "floor": ground, "hit": hit}
+	return {"pos": p, "floor": ground, "natural": natural, "hit": hit}
 
 ## Distance along a ray to the first solid, or INF. core: small things do not count, nor does touching the rim of big ones.
 func ray(o: Vector3, d: Vector3, max_d: float, core := false) -> float:

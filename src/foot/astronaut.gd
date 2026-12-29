@@ -11,6 +11,8 @@ signal hurt(amount: float)
 signal fainted
 signal jet_changed(on: bool)
 
+enum Surface { GROUND, WATER, METAL, ROCK }
+
 const HEIGHT := 1.9
 const RADIUS := 0.36
 const WALK := 2.4
@@ -87,7 +89,7 @@ var _aim_w := 0.0
 var _scan_w := 0.0
 var scanning := false
 var _lean := Vector2.ZERO
-var _on_solid := false                  ## on a floor or a rock, not on the ground
+var surface := Surface.GROUND
 
 func _ready() -> void:
 	_model = (load("res://assets/models/astronaut.glb") as PackedScene).instantiate()
@@ -324,6 +326,9 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 	else:
 		in_water = 0.0
 	# buildings and rocks
+	surface = Surface.WATER if in_water > 0.0 else Surface.GROUND
+	if world.field and world.field.gas:
+		surface = Surface.METAL
 	var on_solid := false
 	for s: Array in solids:
 		var inv: Transform3D = (s[0] as Transform3D).affine_inverse()
@@ -340,9 +345,9 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 			if a > floor_alt:
 				floor_alt = a
 				on_solid = true
+				surface = Surface.ROCK if res["natural"] else Surface.METAL
 	var gap := alt - floor_alt
 	_gap = gap
-	_on_solid = on_solid
 	var snap := 0.45 if grounded else 0.0
 	if gap <= snap and vs <= 0.5:
 		if not grounded:
@@ -391,10 +396,10 @@ func _touchdown(v: float) -> void:
 
 ## Metal under the boots, and not the ground.
 func on_metal() -> bool:
-	return _on_solid or (world.field != null and world.field.gas)
+	return surface == Surface.METAL
 
 func _print(side: float, at: Vector3) -> void:
-	if not on_metal() and in_water <= 0.0:
+	if surface == Surface.GROUND:
 		printed.emit(at, side)
 
 func damage(a: float) -> void:

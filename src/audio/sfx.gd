@@ -173,11 +173,14 @@ static func music(n: String) -> void:
 		p.volume_db = -50.0
 		p.play()
 
-static func ground_sound(body: String, metal: bool, water: float) -> String:
-	if metal:
-		return "step_metal"
-	if water > 0.0:
-		return "step_wet"
+static func ground_sound(body: String, surface: Astronaut.Surface) -> String:
+	match surface:
+		Astronaut.Surface.METAL:
+			return "step_metal"
+		Astronaut.Surface.WATER:
+			return "step_wet"
+		Astronaut.Surface.ROCK:
+			return "step_ice" if STEPS.get(body) == "step_ice" else "step_dust"
 	return STEPS.get(body, "step_dust")
 
 func _boot_take(surface: String) -> int:

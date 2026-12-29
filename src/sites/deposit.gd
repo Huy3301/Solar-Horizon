@@ -12,6 +12,7 @@ var left := 1.0
 var shape: Colliders.Shape
 var solids: Colliders
 var size := 1.0
+var natural := true
 var _paid := 0
 var _mat: ShaderMaterial
 var _visual: Node3D
@@ -22,7 +23,8 @@ func setup(item_id: String, k: String, s: float, dust: Vector3, model := "") -> 
 	item = item_id
 	key = k
 	size = s
-	if model == "":
+	natural = model == ""
+	if natural:
 		model = Db.item(item_id)["model"]
 	var clean := not model.begins_with("ore")
 	_mat = Props.own(Props.material(0.0 if clean else 0.35, dust, {"grime": 0.2 if clean else 0.8}))

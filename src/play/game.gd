@@ -860,7 +860,7 @@ func _on_rebased(xf: Transform3D) -> void:
 	scatter.refresh()
 
 func _underfoot() -> String:
-	return Sfx.ground_sound(world.ref.id, hero.on_metal(), hero.in_water)
+	return Sfx.ground_sound(world.ref.id, hero.surface)
 
 func _on_printed(at: Vector3, side: float) -> void:
 	if site and at.distance_to(site.point("pad")) < site.pad_radius:

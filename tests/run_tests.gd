@@ -2450,6 +2450,24 @@ func test_gait() -> void:
 				check(a.jetting and a.fuel < 1.0, "the jet takes over after the grace period at %d Hz" % hz)
 			a.simulate(dt, c, Vector3.FORWARD)
 			check(not a.jetting, "a short press cannot latch the jet on")
+	# Climb onto a rock over a metal deck. Only the highest support supplies the contact.
+	var slabs := Colliders.new()
+	slabs.drum(Transform3D.IDENTITY, 12.0, 0.12)
+	var outcrop := slabs.box(Transform3D(Basis.IDENTITY, Vector3.UP * 0.2), Vector3(10, 0.2, 10))
+	outcrop.natural = true
+	a.solids = [[Transform3D(Basis.IDENTITY, pad), slabs]]
+	a.place(pad, Vector3.FORWARD)
+	steps.clear()
+	c.steer = Vector2(0.0, 0.6)
+	for i in 45:
+		a.simulate(1.0 / 30.0, c, Vector3.FORWARD)
+	check(a.grounded and g._underfoot() == "step_dust" and steps.is_empty(), "a rock sounds dry and takes no prints")
+	check(Sfx.ground_sound("europa", a.surface) == "step_ice", "frozen outcrops crunch underfoot")
+	slabs.remove(outcrop)
+	for i in 30:
+		a.simulate(1.0 / 30.0, c, Vector3.FORWARD)
+	check(a.grounded and g._underfoot() == "step_metal" and steps.is_empty(), "the deck below is metal again")
+	a.solids.clear()
 	# The floating station is firm underfoot, even though no soil is there to take a print.
 	var station := Db.site("jupiter")
 	g._on_reference("jupiter")
@@ -2682,10 +2700,10 @@ func test_sound() -> void:
 		check(tick < maxf(bends[int(bends.size() * 0.999)] * 1.5, 0.0015), "%s does not tick where it starts again (%.4f, usually up to %.4f)" % [n, tick, bends[int(bends.size() * 0.999)]])
 	var fx := Sfx.new()
 	root.add_child(fx)
-	check(Sfx.ground_sound("earth", false, 0.0) == "step_grass", "dry ground at Adelaide")
-	check(Sfx.ground_sound("earth", false, 0.1) == "step_wet", "wading uses wet steps")
-	check(Sfx.ground_sound("earth", true, 0.1) == "step_metal", "the deck takes priority over water below it")
-	check(Sfx.ground_sound("moon", false, 0.0) == "step_dust" and Sfx.ground_sound("europa", false, 0.0) == "step_ice", "dust and ice have different boot contacts")
+	check(Sfx.ground_sound("earth", Astronaut.Surface.GROUND) == "step_grass", "dry ground at Adelaide")
+	check(Sfx.ground_sound("earth", Astronaut.Surface.WATER) == "step_wet", "wading uses wet steps")
+	check(Sfx.ground_sound("earth", Astronaut.Surface.METAL) == "step_metal", "deck plates have a metallic step")
+	check(Sfx.ground_sound("moon", Astronaut.Surface.GROUND) == "step_dust" and Sfx.ground_sound("europa", Astronaut.Surface.GROUND) == "step_ice", "dust and ice have different boot contacts")
 	for surface: String in ["metal", "dust", "grass", "ice", "wet"]:
 		var prefix := "step_" + surface
 		var previous := -1

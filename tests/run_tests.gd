@@ -495,7 +495,15 @@ func test_controls() -> void:
 	g.ship.simulate(1.0 / 30.0, burn)
 	check(g.ship.boost, "boost resumes immediately")
 	g.set_course("moon")
+	var guide := MarkerLayer.new()
+	guide.game = g
+	guide._marks = g.markers()
+	guide._track_course(0.25)
+	check(guide._route != null and guide._route.space and guide._estimate.begins_with("Drive "), "in manual flight the course takes priority over a local objective")
 	g.drive()
+	guide._track_course(0.25)
+	check(guide._route == null, "Drive takes over from the manual flight guide")
+	guide.free()
 	g.step(1.0 / 30.0)
 	var eta := g.ship.drive_eta
 	g.step(1.0 / 30.0)
@@ -507,6 +515,24 @@ func test_controls() -> void:
 	check(g.ship.phase == Ship.Phase.DRIVE and g.ship.drive_elapsed == 0.0, "drive can re-engage immediately with a fresh ETA")
 	g.drive()
 	g.course = ""
+	up_there.call(0.25)
+	var local := g.course_mark("earth")
+	check(not local.space and absf(local.dist - g.ship.position.distance_to(g.site.point("pad"))) < 0.01, "the last leg uses local metres measured from the ship")
+	check(Db.eta_text(59.5) == "1:00" and Db.eta_text(0.05) == "0:01", "ETAs round up through a minute boundary")
+	# A common warp clock keeps the trails moving through changes in speed, even at the wrap.
+	var trails: Array[float] = []
+	for hz in [30, 120]:
+		var warp := Warp.new()
+		for target: float in [0.2, 1.0, 0.7, 0.1]:
+			for tick in 6 * hz:
+				var last := warp._travel
+				warp.set_level(target, 0.0, 1.0 / hz)
+				if fposmod(warp._travel - last, 16.0) > 1.4 / hz:
+					check(false, "warp never skips ahead on a change of speed")
+					break
+		trails.append(warp._travel)
+		warp.free()
+	near(trails[0], trails[1], 0.0001, "warp travel at 30 and 120 Hz")
 	# ---- the throttle: how far it goes must not depend on the frame rate, nor on who asks
 	for hz: float in [30.0, 60.0, 120.0]:
 		up_there.call(0.25)

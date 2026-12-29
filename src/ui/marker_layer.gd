@@ -37,6 +37,10 @@ var _was := {}                        # the marks of the last picture
 var _shift := {}                      # how far those that have leapt still are from their new place
 var _seen := {}                       # how far they have come up, by key
 var _gone: Array[Spot] = []           # those that are fading away, at their last place
+var _route: Game.Mark
+var _route_a := 0.0
+var _estimate := ""
+var _next_estimate := 0.0
 var _compass_a := 0.0
 var _sight_a := 0.0
 var _name_a := 1.0                    # under way the read-out below says where to, and how far it is
@@ -68,6 +72,7 @@ func tick(dt: float) -> void:
 		n.t += dt
 	_notes = _notes.filter(func(n: Note) -> bool: return n.t < 1.6)
 	_marks = game.markers() if game.playing else ([] as Array[Game.Mark])
+	_track_course(dt)
 	_spots = spots() if opacity > 0.01 else ([] as Array[Spot])
 	_come_and_go(dt)
 	_glide(dt)
@@ -95,6 +100,8 @@ func _draw() -> void:
 		return
 	if _compass_a > 0.0:
 		_compass(opacity * _compass_a)
+	if _route_a > 0.0 and _route:
+		_guidance(opacity * _route_a)
 	if _sight_a > 0.0:
 		_sight(opacity * _sight_a)
 	drawn.clear()
@@ -111,6 +118,75 @@ func _draw() -> void:
 		if not game.cam.is_position_behind(n.pos):
 			var p := game.cam.unproject_position(n.pos) - Vector2(0, 30.0 + 46.0 * (1.0 - pow(1.0 - minf(n.t / 1.6, 1.0), 2.0)))
 			_text(p, n.text, 22, _fade(n.color.lerp(Look.INK, 0.35), clampf(1.6 - n.t, 0.0, 1.0) * opacity))
+
+## Follow the course the pilot picked. On arrival, hand off to the next ring,
+## mission objective or landing pad. Turning the camera never changes the steering cue.
+func _destination() -> Game.Mark:
+	if not game.playing or game.on_foot or game.ship.phase != Ship.Phase.FLY:
+		return null
+	var next: Game.Mark
+	for m in _marks:
+		if m.kind == "body":
+			return m
+		if m.kind in ["ring", "goal"] and m.dist > 10.0:
+			next = m
+	if next:
+		return next
+	if game.near_site(Game.NEAR):
+		var pad := game.course_mark(game.world.ref.id)
+		if pad.dist > 30.0:
+			return pad
+	return null
+
+func _track_course(dt: float) -> void:
+	var next := _destination()
+	if next == null:
+		_route_a = move_toward(_route_a, 0.0, dt * 8.0)
+		if _route_a <= 0.0:
+			_route = null
+		return
+	if next.space and (_t >= _next_estimate or not _route or _route.key != next.key):
+		# Use the Drive speed profile for distant worlds. Refresh at most once a second.
+		_estimate = "Drive " + Db.eta_text(game.ship.drive_time(game.course))
+		_next_estimate = _t + 1.0
+	_route = next
+	_route_a = move_toward(_route_a, 1.0, dt * 5.0)
+
+func _guidance(a: float) -> void:
+	var s := game.ship
+	var target := _route.pos - (game.cam.position if _route.space else s.position)
+	var local := s.basis.transposed() * target.normalized()
+	var yaw := rad_to_deg(atan2(local.x, -local.z))
+	var pitch := rad_to_deg(asin(clampf(local.y, -1.0, 1.0)))
+	var turn := "On course"
+	var arrow := Vector2.ZERO
+	if absf(yaw) > maxf(5.0, absf(pitch)):
+		turn = "%d° %s" % [roundi(absf(yaw)), "right" if yaw > 0.0 else "left"]
+		arrow = Vector2.RIGHT if yaw > 0.0 else Vector2.LEFT
+	elif absf(pitch) > 5.0:
+		turn = "%d° %s" % [roundi(absf(pitch)), "up" if pitch > 0.0 else "down"]
+		arrow = Vector2.UP if pitch > 0.0 else Vector2.DOWN
+	var title := _route.text if _route.space else "Landing pad"
+	if _route.kind != "body":
+		title = "Survey ring" if _route.kind == "ring" else "Objective"
+	var readout := _estimate if _route.space else Db.distance_text(_route.dist)
+	var closing := -local.z * s.speed
+	if not _route.space and closing > 5.0 and local.z < -0.94:
+		readout += "   ETA " + Db.eta_text(_route.dist / closing)
+	var w := Look.width(title, 16) + 154.0 + Look.width(readout, 15, "num_s")
+	var c := Vector2(size.x * 0.5, margins.y + 21.0 + 35.0 * _compass_a)
+	var start := c - Vector2(w * 0.5, 0)
+	draw_style_box(Look.box(_fade(PLATE, a), 16), Rect2(start - Vector2(0, 16), Vector2(w, 32)))
+	var x := start + Vector2(15, 5)
+	x.x += Look.write(self, x, title, 16, Color(Look.INK, a), "semi", 0.0, false) + 21.0
+	if arrow == Vector2.ZERO:
+		_diamond(x - Vector2(0, 5), 5.0, Color(Look.CYAN, a), true)
+	else:
+		var side := arrow.orthogonal()
+		var tip := x - Vector2(0, 5) + arrow * 5.0
+		draw_polyline(PackedVector2Array([tip - arrow * 7.0 + side * 5.0, tip, tip - arrow * 7.0 - side * 5.0]), Color(Look.ORANGE, a), 2.5, true)
+	Look.write(self, x + Vector2(13, 0), turn, 15, Color(Look.INK, a), "medium", 0.0, false)
+	Look.write(self, start + Vector2(w - 15.0, 5), readout, 15, Color(Look.CYAN, a), "num_s", 1.0, false)
 
 # ---------------------------------------------------------------- compass
 
@@ -402,17 +478,17 @@ func _mark(s: Spot, a: float) -> void:
 			if _name_a > 0.0:
 				var ty := -r - 24.0 if over else r + 21.0
 				_text(p + Vector2(0, ty), m.text, 17, Color(Look.INK, a * _name_a))
-				_text(p + Vector2(0, ty + 17.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a * _name_a), "num")
+				_text(p + Vector2(0, ty + 17.0), Db.distance_text(m.dist, m.space), 14, _fade(Look.DIM, a * _name_a), "num")
 
 func _pill_half(m: Game.Mark) -> Vector2:
-	return Vector2((Look.width(m.text, 17) + Look.width(Db.distance_text(m.dist, m.kind == "body"), 15, "num") + 9.0) * 0.5 + 17.0, 17.0)
+	return Vector2((Look.width(m.text, 17) + Look.width(Db.distance_text(m.dist, m.space), 15, "num") + 9.0) * 0.5 + 17.0, 17.0)
 
 ## Something out of sight: name, distance and direction in one line, readable in front of the ship, too.
 func _pill(m: Game.Mark, p: Vector2, d: Vector2, a: float) -> void:
 	var half := _pill_half(m)
 	Look.pill(self, "glass", Rect2(p - half, half * 2.0), Color(1, 1, 1, a))
 	Look.write(self, p + Vector2(-half.x + 17.0, 6.0), m.text, 17, Color(Look.INK, a), "semi", 0.0, false)
-	Look.write(self, p + Vector2(half.x - 17.0, 5.5), Db.distance_text(m.dist, m.kind == "body"), 15, _fade(Look.DIM, a), "num", 1.0, false)
+	Look.write(self, p + Vector2(half.x - 17.0, 5.5), Db.distance_text(m.dist, m.space), 15, _fade(Look.DIM, a), "num", 1.0, false)
 	var rim := p + d * minf(half.x / maxf(absf(d.x), 1e-3), half.y / maxf(absf(d.y), 1e-3))
 	var s := d.orthogonal()
 	draw_polyline(PackedVector2Array([rim + d * 6.0 + s * 7.0, rim + d * 13.0, rim + d * 6.0 - s * 7.0]), _fade(m.color, a), 2.6, true)

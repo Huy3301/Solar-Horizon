@@ -336,8 +336,7 @@ func _touch() -> void:
 func engage_drive(target: String, site := PackedFloat64Array()) -> void:
 	auto_target = target
 	drive_elapsed = 0.0
-	# The map includes lift-off. A pilot engaging Drive is already in the air.
-	drive_eta = maxf(trip_time(target) - 6.0, 1.0)
+	drive_eta = drive_time(target)
 	_hover = 0.0
 	auto_site = site
 	_view = PackedFloat64Array() if site.size() == 3 else _viewpoint(world.sol.get_body(target))
@@ -375,6 +374,10 @@ func trip_time(id: String) -> float:
 		x += minf(v * DT, left * 0.9)
 		t += DT
 	return t * 2.0 + b.radius / 140000.0
+
+## The estimate from the pad includes lift-off. In the air that part is done.
+func drive_time(id: String) -> float:
+	return maxf(trip_time(id) - 6.0, 1.0)
 
 func disengage(quiet := false) -> void:
 	if phase == Phase.DRIVE:

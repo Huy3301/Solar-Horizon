@@ -74,17 +74,16 @@ func height() -> float:
 	return maxf(s.ground - Ship.GEAR_HEIGHT, 0.0)
 
 func _follow(id: String, dt: float) -> void:
-	var d := game.course_mark(id).dist
+	var mark := game.course_mark(id)
 	var s := game.ship
 	_way = s.drive_elapsed / maxf(s.drive_elapsed + s.drive_eta, 0.001)
-	var left := maxi(1, ceili(s.drive_eta))
 	var to := game.course_name(id)
 	if seen > 0.1 and words.size() == 4 and words[0] != to and name_seen > 0.0:
 		name_seen = move_toward(name_seen, 0.0, dt * 8.0)
 		to = words[0]
 	else:
 		name_seen = move_toward(name_seen, 1.0, dt * 5.0)
-	words = [to, Db.distance_text(d, true), _pace(s.speed), "ETA %d:%02d" % [left / 60, left % 60]]
+	words = [to, Db.distance_text(mark.dist, mark.space), _pace(s.speed), "ETA " + Db.eta_text(s.drive_eta)]
 
 func _draw() -> void:
 	if game == null or not game.playing or opacity <= 0.01:

@@ -4,6 +4,7 @@ extends MeshInstance3D
 
 var _mat: ShaderMaterial
 var level := 0.0
+var _travel := 0.0
 
 func _init() -> void:
 	name = "Warp"
@@ -40,8 +41,13 @@ func _init() -> void:
 	visible = false
 
 func set_level(k: float, warm: float, dt: float) -> void:
+	# Integrate the filtered speed, so changing throttle never shifts existing trails.
+	var before := level
 	level = lerpf(level, k, 1.0 - exp(-dt * 2.5))
+	var swept := k * dt + (before - level) / 2.5
+	_travel = fposmod(_travel + dt * 0.24 + swept * 1.15, 16.0)
 	visible = level > 0.01
 	if visible:
+		_mat.set_shader_parameter("travel", _travel)
 		_mat.set_shader_parameter("level", level)
 		_mat.set_shader_parameter("warm", warm)

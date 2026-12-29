@@ -75,6 +75,10 @@ static func distance_text(m: float, space := false) -> String:
 		return "%.1f km" % (m / 1000.0)
 	return "%d m" % roundi(m)
 
+static func eta_text(seconds: float) -> String:
+	var left := maxi(1, ceili(seconds))
+	return "%d:%02d" % [left / 60, left % 60]
+
 static func group_digits(n: int) -> String:
 	var s := str(absi(n))
 	var out := ""

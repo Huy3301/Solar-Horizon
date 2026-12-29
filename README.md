@@ -98,8 +98,9 @@ Three things worth knowing:
 * **Land does the landing.** Tap it and take your hands off. The ship finds the pad by itself, or level ground if there
   is no pad around. A ring shows where it will stand. If you like another spot better, push the stick and the ring moves;
   over rocks, water, lava or a slope the ship waits.
-* **Drive does the travelling.** Pick a world on the map, take off, tap once. The map says how long it takes: from half a
-  minute to a little over one.
+* **Plot a course** on the map. The cue below the compass shows how to steer and how long Drive would take.
+  Tap Drive to fly the route automatically. The ETA counts down to the approach. Stop here returns control and
+  keeps the course plotted. Near the pad, the cue shows local distance and an ETA when closing on the target.
 * **Hold Boost** with the throttle up for as long as you like. Release it to cruise and press it again at any time.
 
 ## Graphics settings

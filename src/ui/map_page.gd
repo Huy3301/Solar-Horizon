@@ -166,7 +166,13 @@ func _fill() -> void:
 	if id != here:
 		list.push_front(["Distance", Db.distance_text(maxf(D3.length(o) - game.world.sol.get_body(id).radius, 0.0), true)])
 		if id != "sun":
-			list.insert(1, ["Flight", "about %d s" % (roundi(game.ship.trip_time(id) / 5.0) * 5)])
+			var s := game.ship
+			if s.phase == Ship.Phase.DRIVE and s.auto_target == id:
+				list.insert(1, ["ETA", Db.eta_text(s.drive_eta)])
+			elif not game.on_foot and s.phase in [Ship.Phase.FLY, Ship.Phase.DRIVE]:
+				list.insert(1, ["Drive ETA", Db.eta_text(s.drive_time(id))])
+			else:
+				list.insert(1, ["From pad", Db.eta_text(s.trip_time(id))])
 	for r: Array in list:
 		v.add_child(Look.fact(r[0], r[1]))
 	v.add_child(Look.gap(8))

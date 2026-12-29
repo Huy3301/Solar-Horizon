@@ -1164,6 +1164,7 @@ class Mark:
 	var pos: Vector3
 	var text := ""
 	var dist := 0.0
+	var space := false             ## distances between worlds use the solar system scale
 	var kind := ""                     ## goal, ship, item, thing, node, body, ring, offer
 	var color := Color.WHITE
 	var key := ""                      ## the same in every picture; without one it never stands at the edge
@@ -1229,7 +1230,8 @@ func course_mark(id: String) -> Mark:
 	var m := body_mark(id)
 	if to_pad(id):
 		m.pos = site.point("pad")
-		m.dist = m.pos.distance_to(cam.position)
+		m.space = false
+		m.dist = m.pos.distance_to(player_position())
 		m.text = course_name(id)
 		_lift_over_horizon(m, cam.position)
 	return m
@@ -1250,6 +1252,7 @@ func body_mark(id: String) -> Mark:
 	var d := D3.length(o)
 	var m := Mark.new()
 	m.kind = "body"
+	m.space = true
 	m.key = "body " + id
 	m.text = Db.codex(id).get("name", b.name)
 	m.color = Color(1.0, 0.55, 0.16)

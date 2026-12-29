@@ -10,7 +10,7 @@ varying vec3 v_ins;
 varying vec3 v_tr;
 varying vec3 v_p;
 void vertex() {
-	float d = distance(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD);
+	float d = distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
 	v_p = VERTEX;
 	VERTEX *= smoothstep(reach, reach * mix(0.65, 0.9, INSTANCE_CUSTOM.x), d);
 	vec3 ins, tr;

@@ -9,6 +9,8 @@
 #include "res://shaders/lib/sunmap.gdshaderinc"
 #include "res://shaders/lib/atmo.gdshaderinc"
 #include "res://shaders/lib/scan.gdshaderinc"
+#include "res://shaders/lib/material.gdshaderinc"
+#include "res://shaders/lib/contact.gdshaderinc"
 
 uniform mat3 anchor;               // body directions of render-space X, Y, Z
 uniform float anchor_alt;          // height of the render origin above the datum
@@ -39,7 +41,6 @@ uniform vec4 blend_k = vec4(0.62, 0.80, 0.5, 1.0);  // cliff start/end (N.up), r
 uniform float detail_strength = 1.0;
 uniform float lunar = 0.0;                          // 0 Lambert .. 1 Lommel-Seeliger (dusty airless bodies)
 uniform float rough_scale = 1.0;
-uniform float ground_sat = 1.0;                     // colourfulness of the scanned materials
 uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float bounce = 0.02;                        // light scattered back by the landscape itself
 global uniform vec3 sh_shine;                       // light of the brightest world in the sky and of the stars
@@ -181,14 +182,6 @@ Around look_around(vec3 d) {
 	return a;
 }
 
-// Where a material is looked up: coordinates in metres, their derivatives, and which way they lie on the plane.
-struct Chart {
-	vec2 p;
-	vec2 dx;
-	vec2 dy;
-	mat2 lie;
-};
-
 // Combines the elevation-model normal with the slopes of the detail tiles (body space).
 // Returns the un-normalised normal, plus albedo variation and cavity, and two octaves of patchiness.
 vec3 macro_normal(vec3 d, Around near, vec3 gain, float mask, out float var, out float cav, out vec4 patchy, out Chart wide) {
@@ -224,62 +217,6 @@ vec3 macro_normal(vec3 d, Around near, vec3 gain, float mask, out float var, out
 	}
 	grad -= d * dot(grad, d);
 	return nb - grad;
-}
-
-struct Ground {
-	vec3 albedo;     // multiplier around 1
-	vec2 slope;      // tangent-plane slope along uv
-	float rough;
-	float ao;
-	float height;
-};
-
-const float OCTAVE = 6.7;
-
-// One look at a photo-scanned material. Comes back with the slope on the plane in n.xy.
-vec4 look_at_ground(sampler2D tc, sampler2D tn, Chart m, float s, bool turned, out vec4 n) {
-	vec2 q = m.p;
-	vec2 dx = m.dx;
-	vec2 dy = m.dy;
-	if (turned) {
-		q = vec2(q.y, -q.x);
-		dx = vec2(dx.y, -dx.x);
-		dy = vec2(dy.y, -dy.x);
-	}
-	n = textureGrad(tn, q * s, dx * s, dy * s);
-	vec2 xy = n.rg * 2.0 - 1.0;
-	xy = vec2(-xy.x, xy.y) / sqrt(max(1.0 - dot(xy, xy), 0.12));       // uphill, in the picture
-	n.rg = m.lie * (turned ? vec2(-xy.y, xy.x) : xy);
-	return textureGrad(tc, q * s, dx * s, dy * s);
-}
-
-// The same photo-scanned material at two neighbouring scales, chosen by distance, so there is
-// crisp detail at arm's length and still texture on a hillside ten kilometres away.
-// Every other scale lies a quarter turn round, whichever of the two is the finer one at the moment.
-Ground fetch_ground(sampler2D tc, sampler2D tn, Chart close, Chart wide, float size, float lev) {
-	float i0 = floor(lev);
-	float f = smoothstep(0.35, 1.0, lev - i0);
-	float s = pow(OCTAVE, -i0) / size;
-	bool odd = mod(i0, 2.0) > 0.5;
-	if (i0 > 0.5) {
-		close = wide;
-	}
-	vec4 n;
-	vec4 c = look_at_ground(tc, tn, close, s, odd, n);
-	if (f > 0.01) {
-		vec4 n1;
-		vec4 c1 = look_at_ground(tc, tn, wide, s / OCTAVE, !odd, n1);
-		c = mix(c, c1, f);
-		n = mix(n, n1, f);
-	}
-	Ground g;
-	vec3 al = c.rgb / 0.22;
-	g.albedo = max(mix(vec3(dot(al, vec3(0.33333))), al, ground_sat), 0.02);
-	g.slope = n.rg;
-	g.rough = n.b;
-	g.ao = n.a;
-	g.height = c.a;
-	return g;
 }
 
 // Shades solid ground. All lighting inputs come from the vertex stage.
@@ -376,11 +313,24 @@ float hill_light() {
 }
 
 #ifndef OWN_LIGHT
+// Where this pixel faces, in the space of the camera: set in fragment() for light(). NORMAL is something else there, the
+// way to the sun. The engine reads the shadow map a few texels to the side, along NORMAL but never towards the light, so
+// that nothing shades itself. In the wide map that is a metre or more, and boulders lost their shadows. The ground is not
+// in that map and needs no such step. With NORMAL turned to the sun there is none, and shadows begin where things stand.
+varying vec3 v_face;
+
+// The engine widens highlights on small bumps so that they do not sparkle, going by NORMAL. So here, too.
+float calm_ground(vec3 n, float rough) {
+	vec3 dx = dFdx(n);
+	vec3 dy = dFdy(n);
+	return sqrt(min(rough * rough + min(0.5 * (dot(dx, dx) + dot(dy, dy)), 0.18), 1.0));
+}
+
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
 		vec3 sun = v_sun * hill_light();
-		float ndl = clamp((dot(NORMAL, LIGHT) + 0.04) / 1.04, 0.0, 1.0);
-		float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+		float ndl = clamp((dot(v_face, LIGHT) + 0.04) / 1.04, 0.0, 1.0);
+		float ndv = clamp(dot(v_face, VIEW), 0.0, 1.0);
 		float ls = 2.0 * ndl / max(ndl + ndv, 0.05);
 		float opp = 1.0 + 0.45 * exp(-(1.0 - clamp(dot(LIGHT, VIEW), 0.0, 1.0)) * 14.0);
 		float dif = mix(ndl, ls * 0.62 * opp * smoothstep(0.0, 0.08, ndl), lunar);
@@ -388,7 +338,7 @@ void light() {
 #ifdef HAS_SPECULAR
 		if (v_gloss > 0.004) {
 		vec3 hv = normalize(LIGHT + VIEW);
-		float ndh = clamp(dot(NORMAL, hv), 0.0, 1.0);
+		float ndh = clamp(dot(v_face, hv), 0.0, 1.0);
 		float a2 = ROUGHNESS * ROUGHNESS;
 		a2 *= a2;
 		float dn = ndh * ndh * (a2 - 1.0) + 1.0;
@@ -399,7 +349,7 @@ void light() {
 		}
 #endif
 	} else {
-		DIFFUSE_LIGHT += clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / A_PI;
+		DIFFUSE_LIGHT += clamp(dot(v_face, LIGHT), 0.0, 1.0) * ATTENUATION * LIGHT_COLOR / A_PI;
 	}
 }
 #endif

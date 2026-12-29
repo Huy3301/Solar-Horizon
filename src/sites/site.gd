@@ -86,6 +86,8 @@ func build(w: World, state: GameState) -> void:
 	tags["pad"] = pad
 	for p: Dictionary in data["props"]:
 		_prop(p, dust)
+	for p: Dictionary in data.get("rocks", []):
+		_outcrop(p)
 	for i in (data["deposits"] as Array).size():
 		var q: Array = data["deposits"][i]
 		_deposit(q, "%s:%d" % [w.ref.id, i], state, dust)
@@ -127,7 +129,7 @@ func _prop(p: Dictionary, dust: Vector3) -> void:
 		gate.setup(dust)
 		gate.transform = xf
 	else:
-		var n := Props.spawn(m, Props.material(p.get("dust", 0.12), dust))
+		var n := Props.spawn(m, Props.material(p.get("dust", 0.12), dust, {"edge": p["edge"]} if p.has("edge") else {}))
 		if m == "base_pad":
 			xf.origin += xf.basis.y * 0.22
 			pad_height = 0.22
@@ -146,6 +148,22 @@ func _prop(p: Dictionary, dust: Vector3) -> void:
 	if p.has("codex"):
 		var h := {"base_dish": 8.0, "gate": 6.0}.get(m, 1.2) as float
 		_thing(p["codex"], p.get("tag", ""), xf.origin + xf.basis.y * h, {"base_dish": 16.0, "gate": 30.0, "apollo": 6.0}.get(m, 3.0), get_child(-1))
+
+## Rock or ice that stands here for good, from tools/models/outcrops.py. r: where its long side points, in degrees.
+func _outcrop(p: Dictionary) -> void:
+	var it: Dictionary = Db.table("outcrops")[p["m"]]
+	var s := float(p.get("s", 1.0))
+	var n := normal_of(p["x"], p["z"], maxf(it["size"][0], it["size"][2]) * 0.34 * s)
+	var b := Basis(Quaternion(Vector3.UP, n)) * Basis(Vector3.UP, deg_to_rad(90.0 - float(p.get("r", 0.0))))
+	var at := on_ground(p["x"], p["z"], -0.12 * s)
+	var mi := MeshInstance3D.new()
+	mi.name = "Outcrop"
+	mi.mesh = Scatter.library()[p["m"]]
+	mi.material_override = world.stone_mat
+	mi.transform = Transform3D(b.scaled_local(Vector3.ONE * s), at)
+	add_child(mi)
+	for k: Array in it["solid"]:
+		solids.box(Transform3D(b, at + b * Vector3(k[0], k[1], k[2]) * s), Vector3(k[3], k[4], k[5]) * s)
 
 ## The rail around the deck.
 func _fence(xf: Transform3D) -> void:

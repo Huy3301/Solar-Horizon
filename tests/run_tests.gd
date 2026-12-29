@@ -5,7 +5,7 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
 
 var passed := 0
 var failed := 0
@@ -64,6 +64,10 @@ func test_resources() -> void:
 	for f in DirAccess.get_files_at("res://shaders"):
 		if f.ends_with(".gdshader"):
 			check(warm.contains('path="res://shaders/%s"' % f) and warm.contains('shader = ExtResource("%s")' % f.get_basename()), f + " is in src/core/warmup.tscn, or it would stutter when first seen")
+	# In the shadow map the camera is the sun's. Whatever shrinks with the distance goes by the player's, or its shadow is gone.
+	for f: String in ["rock", "outcrop", "bark", "foliage"]:
+		var code := FileAccess.get_file_as_string("res://shaders/%s.gdshader" % f)
+		check(code.contains("smoothstep(reach") and code.contains("MAIN_CAM_INV_VIEW_MATRIX[3].xyz") and not code.contains("distance(o, CAMERA_POSITION_WORLD)"), f + ": the shadow stays when the thing does")
 	# A driver bug of the newest Adreno chips mixes up the samplers of a shader. With only one there is nothing to mix up.
 	var textures := RegEx.create_from_string("uniform\\s+sampler\\w+\\s+(\\w+)([^;]*);")
 	for d in ["res://shaders", "res://shaders/lib"]:
@@ -358,7 +362,6 @@ func _steps_down() -> void:
 	Quality.apply_all(g.world, root)
 	g.step(1.0 / 30.0)
 	g.scatter.fill_now(g.cam.position)
-	var places: float = g.scatter._layers[0].d["n"]
 	var cells := g.scatter._cells.size()
 	Quality.scale = 0.5
 	Quality.apply_view(root)
@@ -366,7 +369,8 @@ func _steps_down() -> void:
 	Quality.apply_all(g.world, root, true)
 	near(root.scaling_3d_scale, 0.5, 0.001, "a lower level never means more pixels")
 	check(g.world.clip.n == Quality.SET["medium"]["quads"], "it means coarser ground")
-	check(g.scatter._layers[0].count == roundi(places * float(Quality.SET["medium"]["scatter"])), "and fewer plants (%d of %d places)" % [g.scatter._layers[0].count, roundi(places)])
+	var tuft: Dictionary = g.scatter._layers[0].d
+	check(g.scatter._layers[0].count == g.scatter._how_many(tuft) and g.scatter._layers[0].count < int(tuft["n"]) * 0.7, "and fewer plants (%d of %d places)" % [g.scatter._layers[0].count, tuft["n"]])
 	var least := cells
 	var took := 0.0
 	var old := func() -> int: return g.scatter._cells.values().filter(func(c: Scatter.Cell) -> bool: return c.count != g.scatter._layers[c.layer].count).size()
@@ -593,6 +597,114 @@ func test_sites() -> void:
 				_scan(g, tree + g.ship.basis.x * 4.0, "gumtree")
 	g.queue_free()
 	await process_frame
+
+## What lies and stands on the ground: solid where it looks solid, not where people walk, and there on a slow phone, too.
+func test_stones() -> void:
+	var known := Db.table("outcrops")
+	var lib := Scatter.library()
+	for k: String in known:
+		var m: Mesh = lib.get(k)
+		if not check(m != null and lib.has(k + "_lo"), "%s: there is a model of it, and a plainer one" % k):
+			continue
+		var box := m.get_aabb()
+		var out := 0.0
+		var top := 0.0
+		var cover := 0.0
+		for b: Array in known[k]["solid"]:
+			var mid := Vector3(b[0], b[1], b[2])
+			var half := Vector3(b[3], b[4], b[5])
+			var over := (mid + half - box.end).max(box.position - mid + half)
+			out = maxf(out, maxf(over.x, over.z))
+			top = maxf(top, mid.y + half.y)
+			cover += half.x * half.z * 4.0
+		check(out < 0.35, "%s: what is solid does not stick out of it (%.2f m)" % [k, out])
+		check(absf(top - box.end.y) < 0.8 and cover > box.size.x * box.size.z * 0.3, "%s: but it fills it (%.1f of %.1f m high, %.0f of %.0f m2)" % [k, top, box.end.y, cover, box.size.x * box.size.z])
+		check(absf(float(known[k]["size"][0]) - box.size.x) < 0.3 and absf(float(known[k]["size"][2]) - box.size.z) < 0.3, "%s: data/outcrops.json belongs to this model" % k)
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	Settings.quality = "low"
+	Quality.apply_all(g.world, root)
+	for body: String in Db.table("scatter"):
+		for l: Dictionary in Db.table("scatter")[body]["layers"]:
+			g.scatter.amount = Quality.SET["low"]["scatter"]
+			var left := float(g.scatter._how_many(l)) / float(l["n"])
+			if known.has(l["m"][0]):
+				check(left == 1.0, "%s: a slow phone shows every one of the big shapes" % body)
+			elif float(l["range"]) > 600.0 and l["m"][0] is not String:
+				check(left > 0.55, "%s: and most of the boulders seen from afar (%.0f %%)" % [body, left * 100.0])
+			elif float(l["range"]) < 100.0:
+				check(left < 0.25, "%s: it does without gravel first (%.0f %%)" % [body, left * 100.0])
+	Settings.quality = "high"
+	Quality.apply_all(g.world, root)
+	for body: String in Db.table("scatter"):
+		if body == "earth":
+			continue                               # there are buildings between the pad and the trees
+		var d := Db.site(body)
+		g._enter(body, d["lon"], d["lat"])
+		g._park_on_pad()
+		var pad := g.site.transform * g.site.pad
+		var way_out: Array[Vector3] = []
+		for t in g.site.things:
+			way_out.append(g.site.transform * t.pos)
+		if g.site.relay:
+			way_out.append(g.site.transform * g.site.relay.position)
+		var rocks := Colliders.new()
+		for p: Dictionary in g.site.data.get("rocks", []):
+			var one := g.site.solids.shapes.size()
+			g.site._outcrop(p)                 # once more, only to know which of the solid shapes are rocks
+			rocks.shapes.append_array(g.site.solids.shapes.slice(one))
+			g.site.solids.shapes.resize(one)
+		var blocked: Array[String] = []
+		var steps := 0
+		for goal in way_out:
+			var n := int(pad.distance_to(goal) / 1.5)
+			for i in range(1, n - 2):
+				var p := g.world.surface_point(pad.lerp(goal, float(i) / n))
+				g.scatter.survey(p, 12.0, true)
+				steps += 1
+				for a: Array in [[g.site.transform, rocks]] + g.scatter.around(p, 12.0):
+					var xf: Transform3D = a[0]
+					var local := xf.affine_inverse() * p
+					if (a[1] as Colliders).resolve(local, 0.45, 1.7, 0.45)["hit"]:
+						blocked.append("%d m out" % roundi(p.distance_to(pad)))
+		check(steps > 40 and blocked.is_empty(), "%s: nothing solid between the ship and what there is to see, in %d steps %s" % [body, steps, blocked.slice(0, 4)])
+		if d.has("paint"):
+			_bare(g, body, d["paint"])
+		await process_frame
+	g.queue_free()
+	Settings.quality = "auto"
+	await process_frame
+
+## Tracks and swept places on the picture of a landing site stay free of stones.
+func _bare(g: Game, body: String, paint: Dictionary) -> void:
+	var f := "res://assets/sites/%s.png" % body
+	if not check(ResourceLoader.exists(f), "%s: the picture of the site is there" % body):
+		return
+	if not paint.has("bare"):
+		return
+	var pic: Image = load("res://assets/sites/%s_m.webp" % body)
+	var n := pic.get_width()
+	var white := 0
+	for i in n * n:
+		white += int(pic.get_pixel(i % n, i / n).r > 0.5)
+	check(n == pic.get_height() and white > 100 and white < n * n * 0.6, "%s: it says where the ground is bare (%.1f %%)" % [body, 100.0 * white / (n * n)])
+	g.scatter.fill_now(g.site.transform * g.site.on_ground(paint["at"][0], paint["at"][1], 2.0))
+	var wrong := 0
+	var near_ := 0
+	for c: Scatter.Cell in g.scatter._cells.values():
+		if c.node.multimesh == null:
+			continue
+		var b := c.node.multimesh.buffer
+		for i in c.node.multimesh.instance_count:
+			var at := g.site.transform.affine_inverse() * (c.node.transform * Vector3(b[i * 16 + 3], b[i * 16 + 7], b[i * 16 + 11]))
+			var uv := (Vector2(at.x, at.z) - Vector2(paint["at"][0], paint["at"][1])) / float(paint["size"]) + Vector2(0.5, 0.5)
+			if uv.x > 0.0 and uv.y > 0.0 and uv.x < 1.0 and uv.y < 1.0:
+				near_ += 1
+				wrong += int(pic.get_pixelv(Vector2i(uv * n)).r > 0.97)
+	check(near_ > 60 and wrong <= near_ / 100, "%s: and there no stones lie (%d of %d do)" % [body, wrong, near_])
 
 ## A marker never leads into the lava: wherever one comes from, it stands on the shore, and there one can scan.
 func _lava(g: Game, body: String) -> void:
@@ -1492,6 +1604,40 @@ func test_camera() -> void:
 		check(in_the_way == 0, "%s: the astronaut never fills the screen (%d of 24)" % [id, in_the_way])
 		check(inside == 0, "%s: the camera stays out of the stone (%d of 24)" % [id, inside])
 		check(lost == 0, "%s: and is back behind the player in the open (%d of 8)" % [id, lost])
+	# what the player is after never disappears behind the astronaut's back
+	for at: Array in [["moon", "eagle"], ["mars", "rover"], ["titan", "huygens"]]:
+		var d := Db.site(at[0])
+		g._on_reference(at[0])
+		g._enter(at[0], d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.story.jump_to(at[1])
+		g.story.waiting = 0.0
+		var goal := g.story.marker()
+		if not check(goal != Vector3.INF, "%s: there is something to go to" % at[0]):
+			continue
+		var up := g.world.up_at(goal)
+		var hidden: Array[String] = []
+		var swaps := 0
+		for far: float in [9.0, 20.0, 60.0]:
+			var from := g.world.surface_point(goal + g.world.north_at(goal).rotated(up, 0.9) * far)
+			var way := goal - from
+			way = (way - up * way.dot(up)).normalized()
+			for turn in range(-24, 25, 3):
+				g.hero.place(from, way)
+				g.cam.aim = way.rotated(up, deg_to_rad(turn))
+				g.cam.snap()
+				_fly(g, 1.8, func() -> bool: return false)
+				var side := signf(g.cam._over)
+				_fly(g, 1.0, func() -> bool: return false)
+				swaps += int(signf(g.cam._over) != side)
+				var eye := g.cam.position
+				var a := (g.hero.position - eye).slide(up)
+				var b := (g.story.marker() - eye).slide(up)
+				if absf(a.signed_angle_to(b, up)) < atan(0.27 / a.length()):
+					hidden.append("%d m, %d degrees" % [far, turn])
+		check(hidden.is_empty(), "%s: the goal is never behind the astronaut %s" % [at[0], hidden])
+		check(swaps == 0, "%s: and the camera then stays on that side (%d changes)" % [at[0], swaps])
 	g.queue_free()
 	await process_frame
 
@@ -1731,6 +1877,7 @@ func test_ahead() -> void:
 	for body: String in Db.table("sites"):
 		g._on_reference(body)
 		g._enter(body, Db.site(body)["lon"], Db.site(body)["lat"])
+		await process_frame                    # the rocks of the last world are gone now
 		var here := ready.duplicate()
 		for f in World.paints(body):
 			here[f] = true

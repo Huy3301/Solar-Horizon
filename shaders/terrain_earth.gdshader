@@ -126,9 +126,10 @@ void fragment() {
 		ao = mix(1.0, ao, land);
 		spec = mix(0.55, spec, land);
 	}
-	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	v_face = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	NORMAL = (VIEW_MATRIX * vec4(sh_sun_dir, 0.0)).xyz;
 	ALBEDO = al * v_trans * shade;
-	ROUGHNESS = clamp(ro, 0.08, 1.0);
+	ROUGHNESS = calm_ground(nw, clamp(ro, 0.08, 1.0));
 	SPECULAR = 0.0;
 	v_gloss = spec * shade;
 	float upk = dot(nw, up) * 0.5 + 0.5;

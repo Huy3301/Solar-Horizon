@@ -113,6 +113,9 @@ var exposure_bias := 1.0
 
 var clip: Clipmap
 var terrain_mat: ShaderMaterial
+var stone_mat: ShaderMaterial          ## what stands out of the ground, painted like it, or null: Scatter and Site use it
+var rock_mat: ShaderMaterial           ## loose stones
+var _stones_of := ""
 var _site: Site
 var sky: Celestial
 var dome: MeshInstance3D
@@ -558,6 +561,7 @@ func _bind_field() -> void:
 	mat.set_shader_parameter("shadow_steps", int(quality.get("terrain_shadow_steps", 6)))
 	terrain_mat = mat
 	_lay_paint()
+	_paint_stones(alb, s)
 	if clip == null:
 		clip = Clipmap.new()
 		clip.name = "Terrain"
@@ -602,6 +606,46 @@ func _paint_ground(mat: ShaderMaterial, s: Dictionary) -> void:
 	if ref.id == "earth":
 		mat.set_shader_parameter("tex_clouds", load("res://assets/planets/earth/clouds.jpg"))
 		mat.set_shader_parameter("tex_night", load("res://assets/planets/earth/night.jpg"))
+
+## Rocks have their colour from the land they lie on.
+func _paint_stones(land: Texture, s: Dictionary) -> void:
+	if _stones_of == ref.id:                        # another graphics level: whoever has them can keep them
+		return
+	_stones_of = ref.id
+	stone_mat = null
+	rock_mat = null
+	var all := Db.table("scatter")
+	if field.gas or not all.has(ref.id):
+		return
+	var d: Dictionary = all[ref.id]
+	var v3 := func(a: Array) -> Vector3: return Vector3(a[0], a[1], a[2])
+	rock_mat = ShaderMaterial.new()
+	rock_mat.shader = load("res://shaders/rock.gdshader")
+	rock_mat.set_shader_parameter("tex_c", load("res://assets/scatter/rocks_c.png"))
+	rock_mat.set_shader_parameter("tex_n", load("res://assets/scatter/rocks_n.png"))
+	rock_mat.set_shader_parameter("tint", v3.call(d["tint"]) / 0.22)
+	rock_mat.set_shader_parameter("dust", d["dust"])
+	rock_mat.set_shader_parameter("dust_color", dust_color() * 0.62)
+	rock_mat.set_shader_parameter("rough_scale", d.get("rough", 1.0))
+	rock_mat.set_shader_parameter("local", d.get("local", 0.0))
+	var both: Array[ShaderMaterial] = [rock_mat]
+	if d.has("stone"):
+		var k: Dictionary = d["stone"]
+		stone_mat = ShaderMaterial.new()
+		stone_mat.shader = load("res://shaders/outcrop.gdshader")
+		_paint_ground(stone_mat, s)
+		for q: String in ["a", "b", "k"]:
+			stone_mat.set_shader_parameter("stone_" + q, Vector4(k[q][0], k[q][1], k[q][2], k[q][3]))
+		stone_mat.set_shader_parameter("stone_grain", k.get("grain", 1.0))
+		both.append(stone_mat)
+	for m in both:
+		m.set_shader_parameter("tex_albedo", land)
+		m.set_shader_parameter("anchor", D3.frame_basis(frame))
+		Celestial.apply_grade(m, ref.id)
+		var mi: Dictionary = s.get("mineral", {})
+		if not mi.is_empty():
+			m.set_shader_parameter("mineral_hi", v3.call(mi["hi"]))
+			m.set_shader_parameter("mineral_lo", v3.call(mi["lo"]))
 
 ## What lies on the ground around a landing site: a picture (tools/pipeline/sitemaps.py) that stays where the site is.
 func paint_site(s: Site) -> void:
@@ -713,7 +757,7 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	# The ground takes its sunlight through this lamp, too. So it burns as long as any ground in view has some, not only
 	# while the camera has, which may be in the shade itself or behind the edge of the night.
 	sun_light.visible = sun_light.light_energy > 0.002 or asin(clampf(mu, -1.0, 1.0)) > -dip - 0.06
-	sun_light.shadow_blur = 1.25 if air else 1.0
+	sun_light.shadow_blur = 0.6 if air else 0.35            # wider edges come out as a pattern of dots
 	var ref_up := Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.RIGHT
 	sun_light.basis = Basis.looking_at(-sun_dir, ref_up)
 	# ---- terrain
@@ -721,7 +765,12 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 		if terrain_visible:
 			var k := ref.radius / (cam.y + ref.radius + origin_alt)
 			var eye := Vector2(cam.x, cam.z) * k
-			terrain_mat.set_shader_parameter("anchor", D3.frame_basis(frame))
+			var turned := D3.frame_basis(frame)
+			terrain_mat.set_shader_parameter("anchor", turned)
+			if rock_mat:
+				rock_mat.set_shader_parameter("anchor", turned)
+			if stone_mat:
+				stone_mat.set_shader_parameter("anchor", turned)
 			terrain_mat.set_shader_parameter("anchor_alt", origin_alt)
 			terrain_mat.set_shader_parameter("eye_plane", eye)
 			terrain_mat.set_shader_parameter("eye_height", over)

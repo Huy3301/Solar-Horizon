@@ -54,7 +54,7 @@ func _ready() -> void:
 		if i is MeshInstance3D:
 			_sample((i as MeshInstance3D).mesh, i.material_override)
 	for k: String in Scatter.library():
-		_sample(Scatter.library()[k], _material("rock") if k.begins_with("rock") else null)
+		_sample(Scatter.library()[k], _material("rock") if k.begins_with("rock") else _material("outcrop") if Db.table("outcrops").has(k) else null)
 	var dust := Vector3(0.3, 0.3, 0.3)
 	var relay := Relay.new()
 	$World.add_child(relay)

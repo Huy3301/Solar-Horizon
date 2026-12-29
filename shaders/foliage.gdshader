@@ -20,7 +20,7 @@ uniform float saturation = 1.0;
 
 void vertex() {
 	vec3 o = MODEL_MATRIX[3].xyz;
-	float d = distance(o, CAMERA_POSITION_WORLD);
+	float d = distance(o, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);                 // of the player, for the shadow as well
 	VERTEX *= smoothstep(reach, reach * mix(0.65, 0.9, INSTANCE_CUSTOM.x), d);
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float gust = sin(sh_time * 0.7 + wp.x * 0.05 + wp.z * 0.03) * 0.5 + 0.6;

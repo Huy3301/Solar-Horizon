@@ -10,10 +10,12 @@ extends Node3D
 class Layer:
 	var meshes: Array = []             ## [Mesh, low-detail Mesh]
 	var mats: Array = []
+	var shapes: Array = []             ## for each mesh what data/outcrops.json says of it, or null
 	var d: Dictionary
 	var cell := 10.0
 	var reach := 50.0
 	var count := 10
+	var small := false                 ## gravel: only the fine shadow map close by can show its shadow
 	var want: Dictionary = {}          ## cells in reach -> square of the distance
 	var at := PackedFloat64Array()     ## where the camera was when they were found
 
@@ -25,12 +27,16 @@ class Cell:
 	var layer := 0
 	var near := true
 	var mesh: Array
+	var buf := PackedFloat32Array()    ## of gravel, for its shadow
+	var shade: MultiMeshInstance3D     ## the same with the plainer mesh, and only the shadow map sees it
 	var count := 0                     ## how many places were tried when it was filled
 
 const MAX_JOBS := 3
 const BATCH := 5                       ## cells one worker fills before it is asked for more
 const UPLOADS := 12                    ## new cells that appear in one frame, at most
 const PLACES := 200                    ## how many places around the camera are looked at in one frame
+const SHADE := 22.0                    ## so far around the camera even gravel has a shadow
+const LANE := 2.2                      ## metres to either side of the way from the pad to whatever there is, free of boulders
 
 var world: World
 var solids: Array = []                 ## [Transform3D, Colliders] of cells close to the player
@@ -56,7 +62,41 @@ var _todo: Array = []                  # cells still to be filled, the most urge
 var _was := PackedFloat64Array()       # where the camera was when that list was made, and how long ago
 var _since := 0.0
 var _avoid: Array[PackedFloat64Array] = []   # x y z radius (body space)
+var _fine_shadows := true
+var _keep: Keep                        # what else has to stay clear at the landing site
 static var _lib: Dictionary = {}
+static var _clumps: Image              # where stones lie together (tools/pipeline/noise.py)
+
+## The landing site as seen from here: ways that people walk, and ground that lies bare. Read by the worker threads.
+class Keep:
+	var mid: PackedFloat64Array            ## its centre and axes, in body space
+	var axes: PackedFloat64Array
+	var bare: Image                        ## white: nothing lies here
+	var at := Vector2.ZERO                 ## what the picture shows: its middle, and its size, in metres
+	var size := 1.0
+	var reach := 0.0                       ## nothing further out matters
+	var ways: Array[Vector4] = []          ## from x, z to x, z
+
+	func put(p: PackedFloat64Array) -> Vector2:
+		var q := D3.xform_inv(axes, D3.sub(p, mid))
+		return Vector2(q[0], q[2])
+
+	## Whether something so wide may lie there. luck: 0 to 1, so that the edge of a bare patch is not a line.
+	func clear(q: Vector2, wide: float, big: bool, luck: float) -> bool:
+		if bare:
+			var uv := (q - at) / size + Vector2(0.5, 0.5)
+			var n := bare.get_width()
+			var x := int(uv.x * n)
+			var y := int(uv.y * n)
+			if x >= 0 and y >= 0 and x < n and y < n and bare.get_pixel(x, y).r > luck * 0.8 + 0.1:
+				return false
+		if big:
+			for w in ways:
+				var a := Vector2(w.x, w.y)
+				var b := Vector2(w.z, w.w)
+				if q.distance_to(Geometry2D.get_closest_point_to_segment(q, a, b)) < wide + LANE:
+					return false
+		return true
 
 func _exit_tree() -> void:
 	_finish_jobs()
@@ -86,7 +126,7 @@ func clear() -> void:
 
 static func library() -> Dictionary:
 	if _lib.is_empty():
-		for f: String in ["rocks", "plants"]:
+		for f: String in ["rocks", "plants", "outcrops"]:
 			var p := "res://assets/scatter/%s.glb" % f
 			if not ResourceLoader.exists(p):
 				continue
@@ -104,35 +144,34 @@ func set_body(id: String, site: Site) -> void:
 	body = id
 	var d: Dictionary = all[id]
 	amount = float(Quality.opt("scatter"))
+	_fine_shadows = int(Quality.opt("shadow")) >= 2048
 	var lib := library()
-	var rock := ShaderMaterial.new()
-	rock.shader = load("res://shaders/rock.gdshader")
-	rock.set_shader_parameter("tex_c", load("res://assets/scatter/rocks_c.png"))
-	rock.set_shader_parameter("tex_n", load("res://assets/scatter/rocks_n.png"))
-	rock.set_shader_parameter("tint", Vector3(d["tint"][0], d["tint"][1], d["tint"][2]) / 0.22)
-	rock.set_shader_parameter("dust", d["dust"])
-	rock.set_shader_parameter("dust_color", world.dust_color() * 0.62)
-	rock.set_shader_parameter("rough_scale", d.get("rough", 1.0))
+	var known := Db.table("outcrops")
+	if _clumps == null:
+		_clumps = load("res://assets/noise/patch.webp")
 	for l: Dictionary in d["layers"]:
 		var y := Layer.new()
 		y.d = l
 		y.cell = l["cell"]
 		y.reach = l["range"]
-		y.count = maxi(roundi(float(l["n"]) * amount), 1)
+		y.count = _how_many(l)
+		y.small = not l["m"][0] is String and not l.get("shadow", false)
 		for m: Variant in l["m"]:
-			var plant := m is String
-			var name_: String = str(m) if plant else "rock%d" % int(m)
+			var name_: String = str(m) if m is String else "rock%d" % int(m)
 			if not lib.has(name_):
 				continue
 			var mesh: Mesh = lib[name_]
 			y.meshes.append([mesh, lib.get(name_ + "_lo", mesh)])
-			if plant:
+			y.shapes.append(known.get(name_))
+			if known.has(name_):
+				y.mats.append(world.stone_mat)
+			elif m is String:
 				for s in mesh.get_surface_count():
 					var bark: bool = l.get("tree", false) and s == 0
 					mesh.surface_set_material(s, _plant_material(bark, y.reach, l.get("tree", false)))
 				y.mats.append(null)
 			else:
-				y.mats.append(rock)
+				y.mats.append(world.rock_mat)
 		_layers.append(y)
 	_avoid.clear()
 	if site:
@@ -149,16 +188,46 @@ func set_body(id: String, site: Site) -> void:
 			add.call(site.lava, site.lava_radius + 2.0)
 		if site.gate:
 			add.call(site.gate.position, 40.0)
+	_keep = _clear_ways(site) if site else null
+
+func _clear_ways(site: Site) -> Keep:
+	var k := Keep.new()
+	k.mid = site.bp
+	k.axes = site.axes
+	var pad := Vector2(site.pad.x, site.pad.z)
+	var to: Array[Vector3] = []
+	for t in site.things:
+		to.append(t.pos)
+	if site.relay:
+		to.append(site.relay.position)
+	for p in to:
+		k.ways.append(Vector4(pad.x, pad.y, p.x, p.z))
+		k.reach = maxf(k.reach, Vector2(p.x, p.z).length() + 20.0)
+	var f := "res://assets/sites/%s_m.webp" % body
+	if site.data.has("paint") and ResourceLoader.exists(f):
+		var p: Dictionary = site.data["paint"]
+		k.bare = load(f)
+		k.at = Vector2(p["at"][0], p["at"][1])
+		k.size = float(p["size"])
+		k.reach = maxf(k.reach, k.at.length() + k.size * 0.71)
+	return k
+
+## How many places are tried in a cell. A phone that cannot draw so much goes without the gravel first, and keeps the few
+## big shapes that make the place.
+func _how_many(l: Dictionary) -> int:
+	var thin := float(l.get("thin", 1.0 if float(l["range"]) > 100.0 else 1.5))
+	return maxi(roundi(float(l["n"]) * pow(amount, thin)), 1)
 
 ## The graphics level has changed: every cell is filled again, one after the other, the nearest first.
 func retune() -> void:
 	var a := float(Quality.opt("scatter"))
+	_fine_shadows = int(Quality.opt("shadow")) >= 2048
 	if body == "" or a == amount:
 		return
 	amount = a
 	_known.clear()
 	for y in _layers:
-		y.count = maxi(roundi(float(y.d["n"]) * amount), 1)
+		y.count = _how_many(y.d)
 
 func _plant_material(bark: bool, reach: float, tree: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -282,6 +351,8 @@ func _tend(cam: Vector3) -> void:
 		if near != c.near:
 			c.near = near
 			c.node.multimesh.mesh = c.mesh[0 if near else 1]
+		if y.small:
+			_shade(c, dist < SHADE and _fine_shadows)
 		if c.solids and dist < y.cell * 1.2 + 12.0 and over < 40.0:
 			solids.append([c.node.transform, c.solids])
 	var here := world.to_body(cam)
@@ -297,6 +368,29 @@ func _tend(cam: Vector3) -> void:
 			if _missing(key):
 				_todo.append([y.want[key] * first + (2.0 if _cells.has(key) else 0.0), key])
 	_todo.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+
+func _shade(c: Cell, on: bool) -> void:
+	if on == (c.shade != null):
+		return
+	if not on:
+		c.shade.queue_free()
+		c.shade = null
+		return
+	c.shade = MultiMeshInstance3D.new()
+	c.shade.multimesh = _many(c.mesh[1], c.buf)
+	c.shade.material_override = c.node.material_override
+	c.shade.custom_aabb = c.node.custom_aabb
+	c.shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	c.node.add_child(c.shade)
+
+static func _many(mesh: Mesh, buf: PackedFloat32Array) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = buf.size() / 16
+	mm.buffer = buf
+	return mm
 
 ## Not there yet, or filled for another graphics level.
 func _missing(key: Vector4i) -> bool:
@@ -387,12 +481,13 @@ func _start(keys: Array[Vector4i]) -> void:
 	var r := world.ref.radius
 	var g := _gen
 	var avoid := _avoid
+	var keep := _keep
 	var what: Array = []
 	for key in keys:
 		what.append([key, key.x / 8, _layers[key.x / 8], _layers[key.x / 8].count])
 	var id := WorkerThreadPool.add_task(func() -> void:
 		for w: Array in what:
-			var res := _fill(w[0], f, r, w[2], avoid, w[3])
+			var res := _fill(w[0], f, r, w[2], avoid, keep, w[3])
 			_lock.lock()
 			_done.append([g, w[0], w[1], res, w[3]])
 			_lock.unlock(), false, "scatter")
@@ -466,13 +561,9 @@ func _collect(most := UPLOADS) -> void:
 		if n > 0:
 			var y := _layers[c.layer]
 			c.mesh = y.meshes[res["mesh"]]
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_custom_data = true
-			mm.mesh = c.mesh[0]
-			mm.instance_count = n
-			mm.buffer = res["buf"]
-			c.node.multimesh = mm
+			c.node.multimesh = _many(c.mesh[0], res["buf"])
+			if y.small:
+				c.buf = res["buf"]
 			c.node.material_override = y.mats[res["mesh"]]
 			c.node.custom_aabb = res["aabb"]
 			c.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if y.d.get("shadow", false) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -497,7 +588,26 @@ static func _patch(u: float, v: float) -> float:
 	fy = fy * fy * (3.0 - 2.0 * fy)
 	return lerpf(lerpf(_hash2(x, y), _hash2(x + 1, y), fx), lerpf(_hash2(x, y + 1), _hash2(x + 1, y + 1), fx), fy)
 
-static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Array[PackedFloat64Array], count: int) -> Dictionary:
+## The same for stones, from 0 to 1 and every value equally common. The minerals on the ground are sorted by it too, so
+## stones lie where the other colour is. u and v as in _address().
+static func _clump(face: int, u: float, v: float) -> float:
+	var x := (u if face < 2 else -v if face > 3 else v * (1.0 if face == 2 else -1.0)) / 410.0        # upright on the picture
+	var y := (v * (-1.0 if face == 0 else 1.0) if face < 2 else u * (-1.0 if face == 5 else 1.0)) / 410.0
+	if face < 2:
+		x = -x
+	var n := _clumps.get_width()
+	var a := fposmod(x, 1.0) * n - 0.5
+	var b := fposmod(y, 1.0) * n - 0.5
+	var i := floori(a)
+	var j := floori(b)
+	var i0 := posmod(i, n)
+	var i1 := posmod(i + 1, n)
+	var j0 := posmod(j, n)
+	var j1 := posmod(j + 1, n)
+	return lerpf(lerpf(_clumps.get_pixel(i0, j0).r, _clumps.get_pixel(i1, j0).r, a - i),
+			lerpf(_clumps.get_pixel(i0, j1).r, _clumps.get_pixel(i1, j1).r, a - i), b - j)
+
+static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Array[PackedFloat64Array], keep: Keep, count: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(key) * 7919 + 17
 	var face := key.x % 8
@@ -521,6 +631,18 @@ static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Arra
 	var align := float(y.d.get("align", 0.5))
 	var solid := float(y.d.get("solid", 0.0))
 	var tree: bool = y.d.get("tree", false)
+	var plant: bool = y.d["m"][0] is String
+	var shape: Variant = y.shapes[res["mesh"]]             # stands out of the ground, in metres: how big, and what is solid
+	var wide := 1.2                                        # the slope is measured so far from the middle
+	var clumps: bool = shape != null or not plant
+	var wind := deg_to_rad(90.0 - float(y.d.get("wind", 0.0)))
+	var stray := deg_to_rad(float(y.d.get("stray", 180.0)))
+	if shape != null:
+		plant = false
+		wide = maxf(shape["size"][0], shape["size"][2]) * 0.34
+	var close: Keep = null
+	if keep and D3.length(D3.sub(bp, keep.mid)) < keep.reach + c:
+		close = keep
 	var buf := PackedFloat32Array()
 	var n := 0
 	var lo := Vector3(INF, INF, INF)
@@ -531,55 +653,76 @@ static func _fill(key: Vector4i, f: HeightField, r: float, y: Layer, avoid: Arra
 		var u := cu + (rng.randf() - 0.5) * c
 		var v := cv + (rng.randf() - 0.5) * c
 		var rs := rng.randf()
-		var yaw := rng.randf() * TAU
+		var yaw := wind + (rng.randf() * 2.0 - 1.0) * stray
 		var tilt := rng.randf()
 		var tone := rng.randf()
 		if absf(u) > lim or absf(v) > lim:
 			continue
-		if patch > 0.0 and _patch(u / 37.0 + 91.0 * face, v / 37.0) * 0.65 + _patch(u / 9.0, v / 9.0 + 13.0) * 0.35 < patch * (0.75 + 0.5 * tone):
-			continue
+		if patch > 0.0:
+			var here := _clump(face, u, v) if clumps else _patch(u / 37.0 + 91.0 * face, v / 37.0)
+			if here * 0.65 + _patch(u / 9.0, v / 9.0 + 13.0) * 0.35 < patch * (0.75 + 0.5 * tone):
+				continue
 		var d := _direction(face, u, v, r)
 		var h := f.height(d[0], d[1], d[2])
 		if h < sea_cut or h < float(hr[0]) or h > float(hr[1]):
 			continue
 		var p := D3.mul(d, r + h)
+		var s := smin * pow(smax / smin, pow(rs, pk))
+		var room := wide * 1.5 * s if shape != null else 0.0
 		var skip := false
 		for a in avoid:
 			var ex := p[0] - a[0]
 			var ey := p[1] - a[1]
 			var ez := p[2] - a[2]
-			if ex * ex + ey * ey + ez * ez < a[3] * a[3]:
+			var l := a[3] + room
+			if ex * ex + ey * ey + ez * ez < l * l:
 				skip = true
 				break
-		if skip:
+		if skip or (close and not close.clear(close.put(p), room if shape != null else s, solid > 0.0 and s > 0.65, tilt)):
 			continue
 		# slope from two neighbours
-		var e := 1.2 / r
+		var away := wide * (s if shape != null else 1.0)
+		var e := away / r
 		var fr := D3.tangent_frame(d)
 		var dx := D3.normalized(PackedFloat64Array([d[0] + fr[0] * e, d[1] + fr[1] * e, d[2] + fr[2] * e]))
 		var dz := D3.normalized(PackedFloat64Array([d[0] + fr[6] * e, d[1] + fr[7] * e, d[2] + fr[8] * e]))
-		var nl := Vector3(-(f.height(dx[0], dx[1], dx[2]) - h) / 1.2, 1.0, -(f.height(dz[0], dz[1], dz[2]) - h) / 1.2).normalized()
+		var east := f.height(dx[0], dx[1], dx[2]) - h
+		var south := f.height(dz[0], dz[1], dz[2]) - h
+		var sunk := 0.0
+		if shape != null:                           # so big that it matters how the ground bends below it
+			var wx := D3.normalized(PackedFloat64Array([d[0] - fr[0] * e, d[1] - fr[1] * e, d[2] - fr[2] * e]))
+			var wz := D3.normalized(PackedFloat64Array([d[0] - fr[6] * e, d[1] - fr[7] * e, d[2] - fr[8] * e]))
+			var west := f.height(wx[0], wx[1], wx[2]) - h
+			var north := f.height(wz[0], wz[1], wz[2]) - h
+			sunk = maxf(-minf(east + west, north + south) * 0.5, 0.0)
+			if sunk > 0.5 * s:
+				continue
+			east = (east - west) * 0.5
+			south = (south - north) * 0.5
+		var nl := Vector3(-east / away, 1.0, -south / away).normalized()
 		if nl.y < upmin:
 			continue
-		var s := smin * pow(smax / smin, pow(rs, pk))
 		var up := Vector3.UP.lerp(nl, align).normalized()
 		var b := Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, yaw)
-		if align > 0.0 and not (y.d["m"][0] is String):
+		if align > 0.0 and not plant and shape == null:
 			b = b * Basis(Vector3.RIGHT, (tilt - 0.5) * 0.5)
 		var loc := D3.to3(D3.xform_inv(axes, D3.sub(p, bp)))
-		var sink := 0.16 * s if not (y.d["m"][0] is String) else 0.02 * s
+		var sink := sunk if shape != null else 0.02 * s if plant else 0.16 * s
 		loc -= up * sink
 		if solid > 0.0 and (s > 0.65 or tree):
 			if col == null:
 				col = Colliders.new()
-			if tree:
+			if shape != null:
+				for k: Array in shape["solid"]:
+					col.box(Transform3D(b, loc + b * Vector3(k[0], k[1], k[2]) * s), Vector3(k[3], k[4], k[5]) * s)
+			elif tree:
 				col.drum(Transform3D(Basis.IDENTITY, loc), solid * s, 5.0)
 			else:
 				col.drum(Transform3D(Basis(Quaternion(Vector3.UP, up)), loc - up * 0.3 * s), solid * s, 0.78 * s)
-		var sb := b * Basis.from_scale(Vector3(s, s * lerpf(0.8, 1.15, tone), s))
+		var sb := b * Basis.from_scale(Vector3(s, s * (1.0 if shape != null else lerpf(0.8, 1.15, tone)), s))
 		buf.append_array([sb.x.x, sb.y.x, sb.z.x, loc.x, sb.x.y, sb.y.y, sb.z.y, loc.y, sb.x.z, sb.y.z, sb.z.z, loc.z, rs, tone, y.reach, s])
 		n += 1
-		var e2 := Vector3.ONE * s * (11.0 if tree else 1.2)
+		var e2 := Vector3.ONE * s * (11.0 if tree else wide * 2.0 if shape != null else 1.2)
 		lo = lo.min(loc - e2)
 		hi = hi.max(loc + e2)
 	res["n"] = n

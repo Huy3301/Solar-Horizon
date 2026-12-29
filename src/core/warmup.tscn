@@ -15,6 +15,7 @@
 [ext_resource type="Shader" path="res://shaders/lava.gdshader" id="lava"]
 [ext_resource type="Shader" path="res://shaders/milkyway.gdshader" id="milkyway"]
 [ext_resource type="Shader" path="res://shaders/orb.gdshader" id="orb"]
+[ext_resource type="Shader" path="res://shaders/outcrop.gdshader" id="outcrop"]
 [ext_resource type="Shader" path="res://shaders/plume.gdshader" id="plume"]
 [ext_resource type="Shader" path="res://shaders/portal.gdshader" id="portal"]
 [ext_resource type="Shader" path="res://shaders/prop.gdshader" id="prop"]
@@ -80,6 +81,9 @@ shader = ExtResource("milkyway")
 
 [sub_resource type="ShaderMaterial" id="m_orb"]
 shader = ExtResource("orb")
+
+[sub_resource type="ShaderMaterial" id="m_outcrop"]
+shader = ExtResource("outcrop")
 
 [sub_resource type="ShaderMaterial" id="m_plume"]
 shader = ExtResource("plume")
@@ -203,6 +207,10 @@ mesh = SubResource("plane")
 
 [node name="orb" type="MeshInstance3D" parent="World"]
 material_override = SubResource("m_orb")
+mesh = SubResource("plane")
+
+[node name="outcrop" type="MeshInstance3D" parent="World"]
+material_override = SubResource("m_outcrop")
 mesh = SubResource("plane")
 
 [node name="plume" type="MeshInstance3D" parent="World"]

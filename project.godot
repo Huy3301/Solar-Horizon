@@ -161,6 +161,14 @@ sh_up={
 "type": "vec3",
 "value": Vector3(0, 1, 0)
 }
+sh_feet={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+sh_hull={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0)
+}
 sh_scan={
 "type": "vec4",
 "value": Vector4(0, 0, 0, -1)

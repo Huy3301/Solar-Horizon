@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tileable noise textures for clouds and effects.  noise.py <out_dir>
-cloud.png : R billows (Perlin-Worley), G fine erosion (Worley), B streaks, A smooth low-frequency noise"""
+cloud.png  : R billows (Perlin-Worley), G fine erosion (Worley), B streaks, A smooth low-frequency noise
+patch.webp : where stones lie together. The same mixture of R and A that sorts the minerals on the ground
+             (shaders/terrain_rock.gdshader), stretched so that every value is equally common"""
 import sys, os
 import numpy as np
 from PIL import Image
@@ -66,6 +68,21 @@ def main(out):
     im = np.stack([billow, fine, st, s], -1)
     Image.fromarray((im * 255 + 0.5).astype(np.uint8), 'RGBA').save(os.path.join(out, 'cloud.png'))
     print('cloud.png', im.reshape(-1, 4).mean(0))
+    patches(out)
+
+
+def patches(out):
+    """Made from the picture itself, so that it always goes with it."""
+    a = np.asarray(Image.open(os.path.join(out, 'cloud.png'))).astype(float)
+    v = a[..., 3] * .6 + a[..., 0] * .4
+    v = v.reshape(256, 2, 256, 2).mean((1, 3))
+    rank = np.empty(v.size); rank[np.argsort(v.ravel(), kind='stable')] = np.arange(v.size) / (v.size - 1)
+    Image.fromarray((rank.reshape(v.shape) * 255 + .5).astype(np.uint8), 'L').convert('RGB').save(os.path.join(out, 'patch.webp'), lossless=True)
+
+
+if len(sys.argv) > 2 and sys.argv[2] == 'patches':
+    patches(sys.argv[1])
+    sys.exit()
 
 
 main(sys.argv[1])

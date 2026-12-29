@@ -46,7 +46,7 @@ for f in sorted(glob.glob('assets/tiles/*_h.webp')):
     write(f, 'image', {})
 for f in sorted(glob.glob('assets/tiles/*.png')):
     write(f, 'texture', TEX2D, compress__mode=0)          # tools/pipeline/tiles.py says why
-for f in sorted(glob.glob('assets/sites/*_m.webp')):
+for f in sorted(glob.glob('assets/sites/*_m.webp')) + ['assets/noise/patch.webp']:
     write(f, 'image', {})
 for f in sorted(glob.glob('assets/sites/*.png')):
     write(f, 'texture', TEX2D, compress__mode=0)          # slopes, like the tiles

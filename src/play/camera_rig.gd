@@ -5,6 +5,8 @@ extends Camera3D
 enum Mode { FOOT, SHIP, ORBIT }
 
 const CLOSE := 1.25                    ## with less room than this behind the player, the view is from inside the helmet
+const SHOULDER := 0.62                 ## the eye is so far to the side of the astronaut, in metres
+const WIDE := 1.0                      ## and so far if what the player is after is close by
 const FINE_ON_FOOT := 18.7             ## so far from the camera reaches the finer half of the shadow map, in metres
 
 var world: World
@@ -15,6 +17,7 @@ var aim := Vector3.FORWARD             ## where the player looks (render space)
 var dist := 4.1
 var trauma := 0.0
 var solids: Array = []
+var subject := Vector3.INF             ## what the player is on the way to, or works on: never behind the astronaut
 var orbit_speed := 0.12                ## for menus and endings
 var orbit_dist := 24.0
 var orbit_pitch := 0.16
@@ -45,7 +48,9 @@ var _calm := 0.0                       # the view stays level, whatever the ship
 var _glance := Vector3.ZERO
 var _lift := 0.0
 var _fresh := true                     # the next picture is a new one: nothing to ease from
-var _shoulder := 0.45
+var _shoulder := SHOULDER              # over which one the player looks: right or left (less than 0)
+var _over := 1.0
+var _hidden := 0.0                     # for how long the subject has been out of sight
 var _sharp := FINE_ON_FOOT
 
 func _ready() -> void:
@@ -210,7 +215,9 @@ func _foot(dt: float, l: Vector2) -> Transform3D:
 	var want := _reach * (1.0 + 0.25 * clampf(-aim.dot(up), 0.0, 1.0))
 	var back := -aim
 	# keep out of hills and walls
-	var origin := head + b.x * maxf(_room(head, b.x, _shoulder + 0.3) - 0.3, 0.0)
+	_step_over(dt, head, b)
+	var side := b.x * (1.0 if _shoulder > 0.0 else -1.0)
+	var origin := head + side * maxf(_room(head, side, absf(_shoulder) + 0.3) - 0.3, 0.0)
 	var free := want
 	if world.field:
 		var was := world.altitude(origin) - world.surface_height(origin)
@@ -227,6 +234,28 @@ func _foot(dt: float, l: Vector2) -> Transform3D:
 	# with a wall at the back, the astronaut would fill the whole screen
 	var eyes := head + up * 0.08 + (aim - up * aim.dot(up)).normalized() * 0.12
 	return Transform3D(b, _above_ground((origin + back * d2).lerp(eyes, smoothstep(CLOSE, 0.75, d2)), 0.25))
+
+## The astronaut stands to the left of the middle, or to the right of it, wherever the thing in question is not.
+func _step_over(dt: float, head: Vector3, b: Basis) -> void:
+	var gone := false
+	var wide := SHOULDER
+	if subject != Vector3.INF:
+		var l := (subject - head) * b                      # to the right, up, and back
+		var far_off := l.length()
+		if l.z < -0.5 and far_off < 600.0:
+			wide = lerpf(WIDE, SHOULDER, smoothstep(7.0, 26.0, far_off))         # the closer it is, the more is hidden
+			var here := beside(l, _over * wide, _reach)
+			gone = here < 0.03 and beside(l, -_over * wide, _reach) > here + 0.03
+	_hidden = _hidden + dt if gone else maxf(_hidden - dt * 2.0, 0.0)
+	if _hidden > 0.35:
+		_over = -_over
+		_hidden = 0.0
+	_shoulder = lerpf(_shoulder, _over * wide, 1.0 - exp(-dt * 3.2))
+
+## How far beside the astronaut something appears, in radians, less than 0 if behind. The eye is this far to the right of
+## the head and this far back; the thing is at l: right, up, back from the head.
+static func beside(l: Vector3, right: float, back: float) -> float:
+	return absf(atan2(l.x - right, back - l.z) - atan2(-right, back)) - atan2(0.41, back)
 
 ## Way to the first solid thing, or as far as asked.
 func _room(from: Vector3, way: Vector3, far_enough: float) -> float:

@@ -333,8 +333,10 @@ func step(dt: float) -> void:
 		site.tick(dt)
 	# ---- camera, sky, ground
 	cam.solids = _solids()
+	cam.subject = _subject()
 	cam.update(dt, controls.look)
 	world.update_view(cam.position, dt, -cam.basis.z)
+	_contact()
 	_sunshine(dt)
 	scatter.update(cam.position, dt)
 	_atmospherics(dt)
@@ -362,6 +364,25 @@ func _sunshine(dt: float) -> void:
 	else:
 		_hero_sun.join(_ship_sun)
 	hero.sunlit(_hero_sun.light * clouds)
+
+## What the eye should not lose behind the astronaut's back.
+func _subject() -> Vector3:
+	if not on_foot or not playing:
+		return Vector3.INF
+	if hero.aim != Vector3.INF:
+		return hero.aim
+	if scanner.busy and scanner.target and site:
+		return site.transform * scanner.target.pos
+	return story.marker()
+
+## Boots and wheels take light from the ground they stand on (shaders/lib/contact.gdshaderinc).
+func _contact() -> void:
+	var p := hero.position
+	var high := maxf(world.altitude(p) - world.surface_height(p), 0.0) if on_foot and world.field else 9.0
+	RenderingServer.global_shader_parameter_set("sh_feet", Vector4(p.x, p.y, p.z, 0.62 * clampf(1.0 - high * 1.6, 0.0, 1.0)))
+	var to := Projection((ship.transform * Transform3D(Basis.IDENTITY, Vector3(0, -Ship.GEAR_HEIGHT, 0))).affine_inverse())
+	to.w.w = clampf(remap(ship.ground, 12.0, 25.0, 1.0, 0.0), 0.0, 1.0) if ship.phase != Ship.Phase.DRIVE else 0.0
+	RenderingServer.global_shader_parameter_set("sh_hull", to)
 
 ## The next picture shows another place: neither camera nor light pass over into it.
 func cut() -> void:

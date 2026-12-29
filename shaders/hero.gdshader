@@ -16,6 +16,7 @@ uniform vec3 heat_dir = vec3(0.0, 0.0, -1.0);
 uniform float fill = 0.0;              // light from the camera, so the dark side still reads
 uniform float flash = 0.0;             // hit / shield flash
 uniform float lit = 1.0;               // what hills and clouds leave of the sun here
+uniform float edge = 1.0;              // light from behind on the edge: what is nearest stands out from what lies behind it
 
 varying vec3 v_wn;
 varying float v_clear;                 // what a cloud leaves of the picture
@@ -44,12 +45,14 @@ void fragment() {
 	SPECULAR = spec;
 	v_spec = spec;
 	vec3 e = env_light(al, orm.b, rough, spec, orm.r, nw, vw);
+	float ndv = clamp(dot(nw, vw), 0.0, 1.0);
+	e += (sh_amb_sky * 0.30 + sh_shine * 0.35 + sh_sun_e * lit * 0.028) * edge * pow(1.0 - ndv, 3.5) * (dot(nw, sh_up) * 0.4 + 0.6) * orm.r;
 	e += lamp_color * COLOR.g * lamp * 2.4;
 	if (heat > 0.001) {
 		float w = pow(clamp(dot(v_wn, heat_dir), 0.0, 1.0), 1.6);
 		e += mix(vec3(1.6, 0.35, 0.05), vec3(2.0, 1.3, 0.8), w * heat) * w * heat * heat * 1.8;
 	}
-	e += vec3(0.35, 0.8, 1.2) * flash * pow(1.0 - clamp(dot(nw, vw), 0.0, 1.0), 2.0) * 2.0;
-	e += al * sh_sun_e * fill * (0.35 + 0.65 * clamp(dot(nw, vw), 0.0, 1.0));
+	e += vec3(0.35, 0.8, 1.2) * flash * pow(1.0 - ndv, 2.0) * 2.0;
+	e += al * sh_sun_e * fill * (0.35 + 0.65 * ndv);
 	EMISSION = mix(sh_mist.rgb, e, v_clear);
 }

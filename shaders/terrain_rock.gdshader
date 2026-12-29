@@ -29,11 +29,14 @@ void fragment() {
 	al *= mix(vec3(1.0), mix(mineral_hi, mineral_lo, band), mineral_k.x * (1.0 - smoothstep(1500.0, 9000.0, v_misc.z)));
 	ro *= rough_scale;
 	v_gloss = paint_site(near, grain, gloss, al, nw, ro);
-	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	v_face = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	NORMAL = (VIEW_MATRIX * vec4(sh_sun_dir, 0.0)).xyz;
 	ALBEDO = al * v_trans;
-	ROUGHNESS = clamp(ro, 0.08, 1.0);
+	ROUGHNESS = calm_ground(nw, clamp(ro, 0.08, 1.0));
+	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	ao *= contact(wp);
 	float up = dot(nw, top) * 0.5 + 0.5;
 	EMISSION = al * (v_sky * mix(0.35, 1.0, up) + planet_shine(nw)) * (ao / A_PI) * v_trans + v_inscatter;
-	EMISSION += scan_ring((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	EMISSION += scan_ring(wp);
 	SPECULAR = 0.0;
 }

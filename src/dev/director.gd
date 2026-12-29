@@ -100,6 +100,13 @@ func perform(c: Dictionary) -> void:
 			game.hero.place(game.world.surface_point(p + off), -off)
 			game.cam.aim = (-off.normalized().rotated(up, deg_to_rad(float(c.get("turn", 0.0)))) - up * float(c.get("down", 0.12))).normalized()
 			game.cut()
+		"stand":                                    # on foot at a place of the site, in metres east and south, looking at another
+			var s := game.site
+			var me := s.transform * s.on_ground(c["at"][0], c["at"][1])
+			var to := s.transform * s.on_ground(c["see"][0], c["see"][1], float(c.get("over", 1.5)))
+			game.hero.place(me, to - me)
+			game.cam.aim = (to - (me + game.world.up_at(me) * 2.0)).normalized()
+			game.cut()
 		"ore":                                      # in front of a deposit
 			var o: Vector3 = game.site.deposits[int(c.get("i", 0))].global_position
 			var side := (game.hero.position - o).slide(game.world.up_at(o)).normalized()

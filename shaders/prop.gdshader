@@ -5,6 +5,7 @@ render_mode ambient_light_disabled, cull_back;
 #include "res://shaders/lib/sunmap.gdshaderinc"
 #include "res://shaders/lib/sunlit.gdshaderinc"
 #include "res://shaders/lib/scan.gdshaderinc"
+#include "res://shaders/lib/contact.gdshaderinc"
 
 global uniform float sh_time;
 uniform sampler2D tex_noise : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -15,6 +16,7 @@ uniform vec3 lamp_tint = vec3(1.0);
 uniform float lamp = 1.0;
 uniform float pulse = 0.0;             // alien script breathes
 uniform float selected = 0.0;
+uniform float edge = 0.0;              // its edge catches light from behind: for something small and pale before dark ground
 
 varying vec3 v_ins;
 varying vec3 v_tr;
@@ -50,9 +52,12 @@ void fragment() {
 	METALLIC = metal;
 	SPECULAR = 0.5;
 	v_spec = SPECULAR;
+	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	ao *= mix(1.0, contact(wp), smoothstep(0.3, 0.9, dot(nw, sh_up)));
 	vec3 e = env_light(al, metal, rough, 0.5, ao, nw, vw);
+	e += (sh_amb_sky * 0.5 + sh_sun_e * 0.03) * edge * pow(1.0 - clamp(dot(nw, vw), 0.0, 1.0), 2.5) * (dot(nw, sh_up) * 0.4 + 0.6);
 	float br = 1.0 + pulse * 0.45 * sin(sh_time * 1.7 + UV.y * 1.1 + UV.x * 0.7);
 	e = mix(e, COLOR.rgb * lamp_tint * glow * lamp * br, step(0.0001, glow));
 	e += vec3(0.2, 0.75, 1.0) * selected * (0.25 + pow(1.0 - clamp(dot(nw, vw), 0.0, 1.0), 2.5) * 1.6);
-	EMISSION = e * v_tr + v_ins + scan_ring((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz) * 0.7;
+	EMISSION = e * v_tr + v_ins + scan_ring(wp) * 0.7;
 }

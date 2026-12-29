@@ -88,11 +88,15 @@ func _draw() -> void:
 
 # ---------------------------------------------------------------- compass
 
+## Close to a world there is a compass. In space it would make no sense.
+func has_compass() -> bool:
+	return game.world.camera_alt <= game.world.ref.radius * 0.25
+
 func _compass() -> void:
+	if not has_compass():
+		return
 	var p := game.player_position()
 	var w := game.world
-	if w.camera_alt > w.ref.radius * 0.25:
-		return
 	var up := w.up_at(p)
 	var n := w.north_at(p)
 	var e := n.cross(up)
@@ -188,8 +192,8 @@ func _spot(m: Game.Mark) -> Spot:
 	s.p = cam.unproject_position(m.pos + game.world.up_at(m.pos) * 1.1 if small else m.pos)
 	s.off = cam.is_position_behind(m.pos) or not _inner().has_point(s.p)
 	if s.off:
-		if small or offer or (_named(m) and game.ship.phase != Ship.Phase.FLY):      # a far world only matters in the air
-			return null
+		if small or offer or (_named(m) and (has_compass() or game.ship.phase != Ship.Phase.FLY)):
+			return null                        # where a far world lies the compass says, and Drive finds it by itself
 		var l := cam.to_local(m.pos)
 		s.d = Vector2(l.x, maxf(l.z, 0.0) - l.y).normalized()        # what lies behind is found along the lower edge
 		if s.d == Vector2.ZERO:

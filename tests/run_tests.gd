@@ -2588,6 +2588,31 @@ func test_marks() -> void:
 		_fly(g, 2.0, func() -> bool: return g.prompt() == "TOUCH")
 		g.interact()
 		await _look_round(g, h, shape + " relay", 20)
+	# the way to another world: over the ground the compass shows it, and nothing floats over the ship; in space an arrow does
+	g.story.jump_to("to_mars")
+	g._on_reference("earth")
+	g._enter("earth", Db.site("earth")["lon"], Db.site("earth")["lat"])
+	g._set_foot(false)
+	g.set_course("mars")
+	for high: float in [400.0, 0.6 * g.world.ref.radius]:
+		var up := g.world.up_at(g.site.point("pad"))
+		g.ship.place_flying(g.site.point("pad") + up * high, Basis.looking_at(g.world.north_at(g.site.point("pad")), up), 60.0, 0.3)
+		g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+		g.cut()
+		_fly(g, 0.2, func() -> bool: return false)
+		var arrows := 0
+		var dots := 0
+		for turn in 24:
+			g.cam._free = Vector2(TAU * turn / 24.0, 0.0)
+			g.cam._free_idle = 0.0
+			g.cam.update(0.0, Vector2.ZERO)
+			h.marks.tick(0.0)
+			arrows += int(h.marks._spots.any(func(s: MarkerLayer.Spot) -> bool: return s.off and s.mark.kind == "body"))
+			dots += int(h.marks.has_compass() and h.marks._marks.any(func(m: Game.Mark) -> bool: return m.kind == "body"))
+		if high < 1000.0:
+			check(arrows == 0 and dots == 24, "over the ground the compass alone shows where Mars is (%d arrows, %d dots)" % [arrows, dots])
+		else:
+			check(arrows > 8 and dots == 0, "in space an arrow shows where it is (%d arrows, %d dots)" % [arrows, dots])
 	h.queue_free()
 	g.queue_free()
 	await process_frame

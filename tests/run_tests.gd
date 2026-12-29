@@ -496,11 +496,15 @@ func test_controls() -> void:
 	check(g.ship.boost, "boost resumes immediately")
 	g.set_course("moon")
 	g.drive()
+	g.step(1.0 / 30.0)
+	var eta := g.ship.drive_eta
+	g.step(1.0 / 30.0)
+	check(eta > 1.0 and g.ship.drive_eta < eta, "the flight countdown starts as soon as Drive engages")
 	g.controls.tap("land")
 	g.step(1.0 / 30.0)
-	check(g.ship.phase == Ship.Phase.FLY and g.course == "moon", "take the helm with the landing key and keep the plotted course")
+	check(g.ship.phase == Ship.Phase.FLY and g.course == "moon" and g.ship.drive_eta == 0.0, "take the helm with the landing key and keep the plotted course")
 	g.drive()
-	check(g.ship.phase == Ship.Phase.DRIVE, "drive can re-engage immediately")
+	check(g.ship.phase == Ship.Phase.DRIVE and g.ship.drive_elapsed == 0.0, "drive can re-engage immediately with a fresh ETA")
 	g.drive()
 	g.course = ""
 	# ---- the throttle: how far it goes must not depend on the frame rate, nor on who asks

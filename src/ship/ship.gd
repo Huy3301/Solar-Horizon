@@ -52,6 +52,8 @@ var shield_mult := 1.0
 var drive_k := 1.05
 
 # autopilot
+var drive_eta := 0.0                   ## estimated seconds to the approach, before landing
+var drive_elapsed := 0.0
 var auto_target := ""                  ## body id
 var _view := PackedFloat64Array()      ## where the drive stops when there is no site
 var auto_site := PackedFloat64Array()  ## optional direction on that body
@@ -333,6 +335,9 @@ func _touch() -> void:
 
 func engage_drive(target: String, site := PackedFloat64Array()) -> void:
 	auto_target = target
+	drive_elapsed = 0.0
+	# The map includes lift-off. A pilot engaging Drive is already in the air.
+	drive_eta = maxf(trip_time(target) - 6.0, 1.0)
 	_hover = 0.0
 	auto_site = site
 	_view = PackedFloat64Array() if site.size() == 3 else _viewpoint(world.sol.get_body(target))
@@ -379,6 +384,7 @@ func disengage(quiet := false) -> void:
 		if not quiet:
 			drive_changed.emit(false)
 	auto_target = ""
+	drive_eta = 0.0
 	auto_site = PackedFloat64Array()
 
 func damage(amount: float) -> void:
@@ -698,13 +704,25 @@ func _sim_drive(dt: float, c: Controls) -> void:
 		vel = go * 4000.0
 		world.shift_origin(position, go, step)
 	heat = lerpf(heat, clampf(in_atmosphere() * pow(speed / 2600.0, 2.0), 0.0, 1.0), 1.0 - exp(-dt * 1.5))
-	var done := dist < 260.0 if on_site else dist < b.radius * 0.02 and ang < 0.02
+	# Speed falls roughly in proportion to distance on approach. Use the actual
+	# steering goal here, including the path over the horizon and the final offset.
+	var stop := 260.0 if on_site else b.radius * 0.02
+	var approach := log(maxf(dist / stop, 1.0)) / (0.64 if on_site else 0.82)
+	if drive_elapsed == 0.0 and b == world.ref:
+		drive_eta = approach + log(1.0 + dist / maxf(near, 500.0)) / 0.7 + ang
+	drive_elapsed += dt
+	drive_eta = maxf(0.1, drive_eta - dt)
+	if b == world.ref and (near > dist * 0.25 or dist < 5000.0):
+		# Converge gradually as the drive slows or takes a longer path around a world.
+		drive_eta = move_toward(drive_eta, maxf(approach, 0.1), dt * 0.65)
+	var done := dist < stop and (on_site or ang < 0.02)
 	if done:
 		var t := auto_target
 		throttle = 0.12 if on_site else 0.0
 		speed = minf(speed, vmax) if on_site else 0.0
 		phase = Phase.FLY
 		auto_target = ""
+		drive_eta = 0.0
 		drive_changed.emit(false)
 		arrived.emit(t)
 

@@ -981,6 +981,40 @@ func test_astray() -> void:
 	var g := Game.new()
 	root.add_child(g)
 	await process_frame
+	# a hint says what can be done now, and goes when it is done
+	_new_flight(g)
+	g.state.tiers["drive"] = 4
+	var never := func() -> bool: return false
+	var said: Array[String] = []
+	var note := func(what: String, want: String) -> void:
+		check(g.story.advice() == want, "%s: the hint is '%s'" % [what, g.story.advice()])
+	g.story.jump_to("to_mars")
+	_fly(g, 0.1, never)
+	note.call("in the air on the way to Mars", "Tap Drive to go there.")
+	g.set_course("venus")
+	note.call("with a course to Venus", "Pick it on the map, then tap Drive.")
+	g.set_course("mars")
+	g.drive()
+	_fly(g, 1.0, never)
+	note.call("on the way", "")
+	g.drive()
+	_fly(g, 0.5, never)
+	g._park_on_pad()
+	note.call("on the ground", "Take off, then tap Drive.")
+	g.land_or_launch()
+	_fly(g, 0.5, never)
+	note.call("taking off", "")
+	g._on_reference("mars")
+	g._enter("mars", Db.site("mars")["lon"], Db.site("mars")["lat"])
+	g._set_foot(false)
+	g.story.jump_to("mars_land")
+	var pad0 := g.site.point("pad")
+	g.ship.place_flying(pad0 + g.world.up_at(pad0) * 300.0, Basis.looking_at(g.world.north_at(pad0), g.world.up_at(pad0)), 60.0, 0.3)
+	_fly(g, 0.1, never)
+	note.call("over Mars", "Tap Land. The ship will find the beacon.")
+	g.land()
+	_fly(g, 1.0, never)
+	note.call("coming down", "")
 	# leaves in the middle of the flying lesson: the way back is offered, and the rings are still there
 	_new_flight(g)
 	g.story.jump_to("rings")

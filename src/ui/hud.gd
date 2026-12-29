@@ -398,11 +398,10 @@ func _tick_card(dt: float) -> void:
 		return
 	_hint_t -= dt
 	var goal: String = s["goal"]
-	var hint: String = s["hint"]
 	var away: bool = s.has("body") and s["kind"] != "travel" and game.way_back() != ""
+	var hint := game.story.advice(away)
 	if away:
 		goal = "Return to " + game.course_name(game.way_back())
-		hint = "Tap Drive to go there." if game.can_drive() else "Take off, then tap Drive."
 	if game.run and game.run.timed and game.run.running:
 		goal = "Survey run"
 	if _goal.text != goal:

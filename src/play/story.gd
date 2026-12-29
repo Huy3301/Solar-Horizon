@@ -219,6 +219,28 @@ func _deposit(item: String) -> Vector3:
 				best = p
 	return best + game.world.up_at(best) * 1.2 if best != Vector3.INF else best
 
+## What the player can do for it right now. A hint that has been followed goes away. back: the story waits on another world.
+func advice(back := false) -> String:
+	var s := current()
+	var hint: String = s["hint"]
+	var phase := game.ship.phase
+	var down := game.on_foot or phase == Ship.Phase.LANDED
+	var flying := not game.on_foot and phase == Ship.Phase.FLY
+	match "travel" if back else str(s["kind"]):
+		"travel":
+			if flying and game.can_drive():
+				if game.course != (game.way_back() if back else str(s["body"])):
+					return "Pick it on the map, then tap Drive."       # the drive is set for some other world
+				return hint if not back and hint.begins_with("Tap") else "Tap Drive to go there."
+			return "Take off, then tap Drive." if down else ""
+		"takeoff":
+			return "Walk to the ship and tap Board." if game.on_foot else hint if down else ""
+		"land":
+			return hint if flying else "Take off, then tap Land near the marker." if down else ""
+		"gate_fly":
+			return hint if down else "Aim for the light."
+	return hint
+
 ## "4 / 12 titanium" and the like for the objective card.
 func progress_text() -> String:
 	var s := current()

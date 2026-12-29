@@ -82,7 +82,7 @@ tools/ci/get_godot.sh templates
 Then:
 
 ```bash
-tools/build_apk.sh            # build/SolarHorizon.apk, about 280 MB
+tools/build_apk.sh            # build/SolarHorizon.apk, about 395 MB
 adb install -r build/SolarHorizon.apk
 ```
 

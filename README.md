@@ -23,8 +23,8 @@ All pictures are from the running game, with the screen a player sees.
 
 ## Play it
 
-You need an Android phone with a 64-bit processor, Vulkan, and about 400 MB of free space. Without Vulkan the game says so
-and closes.
+You need an Android phone with a 64-bit processor, Vulkan, and about 1 GB of free space (the file has 395 MB). Without
+Vulkan the game says so and closes.
 
 1. Get `SolarHorizon.apk`. Every run of the [CI workflow](.github/workflows/ci.yml) keeps one under *Artifacts*, or
    [build it yourself](docs/BUILD.md).
@@ -132,7 +132,7 @@ you open an issue, please paste it there. The game itself sends nothing.
 * **Air:** real scattering, after Sébastien Hillaire's method, from small tables baked for each world. Blue noon and red
   dusk on Earth, a butterscotch sky on Mars and orange fog on Titan all come from the same code.
 * **Flight:** no canned animations. Taking off, landing and crossing the solar system are all flown by the ship itself,
-  with forces it could really have, so nothing jumps and you can step in at any moment.
+  within limits for speed and acceleration, so nothing jumps and you can step in at any moment.
 * **Made by script:** ship, astronaut, base, relics, plants, clouds, sounds and music come out of the Python in
   [`tools/`](tools). Rocks and ground are photo scans from Poly Haven.
 

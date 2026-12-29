@@ -148,7 +148,7 @@ func update(dt: float, look: Vector2) -> void:
 			_arc = _around_ship(_from.origin, goal.origin)
 			_turn = q.inverse() * _from.basis.get_rotation_quaternion()
 			_blend_len = maxf(_blend_len, 2.0 * acos(minf(absf(_turn.w), 1.0)) * 1.5 / TURN)      # half way it turns 1.5 times as fast
-			_blend_len = maxf(_blend_len, absf(_arc) * 0.7)
+			_blend_len = maxf(_blend_len, absf(_arc) * 0.85)         # and around a ship it moves no faster than 35 metres a second
 		goal = Transform3D(Basis(q * _turn.slerp(Quaternion.IDENTITY, k2)), _between(_from.origin, goal.origin, k2))
 		goal.origin = _above_ground(goal.origin, 0.4)
 	_fov = lerpf(_fov, want_fov, 1.0 - exp(-dt * 3.0))
@@ -192,7 +192,7 @@ func _between(a: Vector3, b: Vector3, k: float) -> Vector3:
 	var opens := rb > ra
 	var s := k if opens else 1.0 - k
 	var out := 1.0 - (1.0 - s) * (1.0 - s)
-	var turned := smoothstep(0.15, 1.0, s)
+	var turned := s * (1.0 + s) * 0.5
 	var risen := s * s
 	if not opens:
 		out = 1.0 - out

@@ -1799,6 +1799,23 @@ func test_camera() -> void:
 		check(in_the_way == 0, "%s: the astronaut never fills the screen (%d of 24)" % [id, in_the_way])
 		check(inside == 0, "%s: the camera stays out of the stone (%d of 24)" % [id, inside])
 		check(lost == 0, "%s: and is back behind the player in the open (%d of 8)" % [id, lost])
+	# however far the thumb drags, the view of a parked ship stays above what it stands on
+	for id: String in ["mars", "jupiter", "neptune"]:
+		var d := Db.site(id)
+		g._on_reference(id)
+		g._enter(id, d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(false)
+		g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+		g.cam.snap()
+		var low := INF
+		for pull: float in [2.0, -2.0]:
+			for i in 90:
+				g.controls.clear()
+				g.controls.look = Vector2(0.06, pull / 30.0)
+				g.step(1.0 / 30.0)
+				low = minf(low, g.world.altitude(g.cam.position) - g.world.surface_height(g.cam.position))
+		check(low > 1.0, "%s: the view of the parked ship stays %.1f m above the ground or the deck" % [id, low])
 	# what the player is after never disappears behind the astronaut's back
 	for at: Array in [["moon", "eagle"], ["mars", "rover"], ["titan", "huygens"]]:
 		var d := Db.site(at[0])

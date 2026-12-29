@@ -178,9 +178,11 @@ func _clearance(p: Vector3, up: Vector3, dt: float) -> float:
 	if world.field and ship.ground < 300.0:
 		var way := ship.position - p
 		way -= up * way.dot(up)
+		# what the ship stands on is a floor for the view, too, even where it would be far below: a deck is thin
+		var on := Vector3.INF if ship.phase == Ship.Phase.FLY else ship.position
 		for i in 5:
 			var q := p + way * (i / 5.0)
-			soon = maxf(soon, (2.2 + world.barrier(q) - world.altitude(q)) * (1.0 - i / 5.0))
+			soon = maxf(soon, (2.2 + world.barrier(q, on) - world.altitude(q)) * (1.0 - i / 5.0))
 			if i == 0:
 				here = soon
 	_lift = maxf(here, lerpf(_lift, soon, 1.0 - exp(-dt * (12.0 if soon > _lift else 4.0))))

@@ -232,14 +232,15 @@ func ground_height(p: Vector3) -> float:
 	var d := dir_at(p)
 	return field.height(d[0], d[1], d[2])
 
-## Is there anything under p that carries? Over the giants only a deck does, and only from above.
-func firm(p: Vector3) -> bool:
+## Is there anything under p that carries? Over the giants only a deck does, and only from above: from p, or from where
+## the one is who looks at it.
+func firm(p: Vector3, eye := Vector3.INF) -> bool:
 	if field == null:
 		return false
 	if not field.gas:
 		return true
 	var d := dir_at(p)
-	return field.firm(d[0], d[1], d[2]) and altitude(p) > field.height(d[0], d[1], d[2]) - 3.0
+	return field.firm(d[0], d[1], d[2]) and altitude(p if eye == Vector3.INF else eye) > field.height(d[0], d[1], d[2]) - 3.0
 
 ## Like ground_height, but the sea surface counts.
 func surface_height(p: Vector3) -> float:
@@ -247,8 +248,8 @@ func surface_height(p: Vector3) -> float:
 	return maxf(h, 0.0) if field and field.sea else h
 
 ## How high the thing at p stands that neither the ship nor the view can pass. The clouds of the giants are none.
-func barrier(p: Vector3) -> float:
-	return surface_height(p) if field and firm(p) else -1.0e6
+func barrier(p: Vector3, eye := Vector3.INF) -> float:
+	return surface_height(p) if field and firm(p, eye) else -1.0e6
 
 func surface_point(p: Vector3, above := 0.0) -> Vector3:
 	var d := dir_at(p)

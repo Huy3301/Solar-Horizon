@@ -49,8 +49,14 @@ func tick(dt: float) -> void:
 	queue_redraw()
 
 ## A number and what it is a number of.
-func _number(x: float, y: float, value: String, what: String, a: float, col := Look.INK) -> void:
-	Look.write(self, Vector2(x, y - 21.0), value, 30, Color(col, a), "num")
+## Two numbers side by side, further apart if they are long.
+func _pair(cx: float, y: float, value: String, what: String, other: String, else_: String, a: float) -> void:
+	var off := maxf(66.0, (Look.width(value, 30, "num") + Look.width(other, 30, "num")) * 0.25 + 18.0)
+	_number(cx - off, y, value, what, a)
+	_number(cx + off, y, other, else_, a)
+
+func _number(x: float, y: float, value: String, what: String, a: float) -> void:
+	Look.write(self, Vector2(x, y - 21.0), value, 30, Color(Look.INK, a), "num")
 	Look.write(self, Vector2(x, y - 3.0), what, 14, Look.fade(Look.DIM, a), "medium")
 
 func _bar(c: Vector2, v: float, col: Color, a: float, icon: String, said := "") -> void:
@@ -93,15 +99,13 @@ func _draw() -> void:
 func _flight(s: Ship, cx: float, y: float, a: float) -> void:
 	if s.phase == Ship.Phase.LANDING and s.landing:            # how far down it still is, and how fast it goes
 		var sink := maxf(-s.vel.dot(game.world.up_at(s.position)), 0.0)
-		_number(cx - 66.0, y, "%.1f" % sink if sink < 9.95 else str(roundi(sink)), "m/s down", a)
-		_number(cx + 66.0, y, Db.distance_text(maxf(s.landing.height, 0.0)), "to go", a)
+		_pair(cx, y, "%.1f" % sink if sink < 9.95 else str(roundi(sink)), "m/s down", Db.distance_text(maxf(s.landing.height, 0.0)), "to go", a)
 		return
 	var high := game.world.camera_alt > game.world.ref.radius * 0.06
 	var v := roundi(s.speed * 3.6) if not high else roundi(s.speed / SolarSystem.KM)
 	var deep := s.ground < 0.0 and game.world.field != null and game.world.field.gas      # in the clouds of a giant
 	var alt := absf(s.ground) if (s.ground >= 0.0 or deep) and not high else s.altitude
-	_number(cx - 66.0, y, Db.group_digits(v), "km/h" if not high else "km/s", a)
-	_number(cx + 66.0, y, Db.distance_text(maxf(alt, 0.0), high), "deep" if deep and not high else "high", a)
+	_pair(cx, y, Db.group_digits(v), "km/h" if not high else "km/s", Db.distance_text(maxf(alt, 0.0), high), "deep" if deep and not high else "high", a)
 
 func _drive(cx: float, y: float, a: float) -> void:
 	var id := game.ship.auto_target if game.ship.auto_target != "" else game.course

@@ -22,16 +22,25 @@ GODOT=/path/to/godot tools/check.sh
 This runs without a screen. It imports the project and stops at any script or import error. Then it runs these side by
 side:
 
-* **Test suite** (`tests/run_tests.gd`): more than 1400 checks. Data files fit together. Planets stand where they stood on
-  known dates, such as the eclipse of 2017. The ground you see is the one you stand on. Every world can be reached,
-  and the ship comes down level at random places on each, over the hills in between and not through them. The ship can
-  stand in the shade of a hill while the astronaut is in the sun. A save file that was cut off is survived. Whoever
-  leaves right after the start is not kept waiting. Whatever a world needs is in memory before the ship gets there, and
-  rocks and trees stand there in time even at full speed. Sounds that loop do so without a click. No button is too small
-  and no text is cut off on a long phone, an old phone and a tablet. The marks at the edge of the screen can all be read,
-  whichever way the player looks.
+* **Test suite** (`tests/run_tests.gd`): about 3100 checks. Data files fit together. Planets stand where they stood on
+  known dates, such as the eclipse of 2017. The ground you see is the one you stand on.
+  * *Flights:* from the pad of one world to the pad of the next, through all 18, in the time the map said, with a walk on
+    each. The ship comes in from twelve directions, sinks onto its legs softly, and nothing on the way is a jolt. At random
+    places it comes down level, over the hills in between and not through them.
+  * *Safe places:* whoever lands, calls the ship, loads a save or is rescued never ends up in lava, in water, on a slope,
+    inside a building or in the clouds below a station.
+  * *Saves:* a file that was cut off is survived, by its copy if need be. What the first version of the game left behind
+    comes aboard.
+  * *Looks:* the ship can stand in the shade of a hill while the astronaut is in the sun. Whatever a world needs is in
+    memory before the ship gets there, and rocks and trees stand there in time even at full speed. Nobody walks through a
+    stone. The view stays clear of the ground, of decks and of the astronaut's back.
+  * *Interface:* no button is too small and no text is cut off on a long phone, an old phone and a tablet. The marks at
+    the edge of the screen can all be read, whichever way the player looks.
+  * *The rest:* sounds that loop do so without a click, the speed report counts right, and whoever leaves right after the
+    start is not kept waiting.
 * **Fingers** (`src/dev/touchtest.gd`): sends the touch events a phone would send. Walk, jump, scan, open and close the
-  menus, board, fly, land, save, continue, and go to the Moon, all with taps and drags on the buttons.
+  menus, board, fly, land, save, continue, and go to the Moon, all with taps and drags on the buttons. At the end it
+  looks at every world once.
 * **Story bot** (`src/dev/autoplay.gd`): plays the whole story in three parts with the same controls a player has.
 * **Restless bot** (the same file): a player who does things in the wrong order. At every step it may fly off to another
   world, quit and continue, faint, lose the ship, or spend what the story needs on something else. After that it only
@@ -39,7 +48,7 @@ side:
 
 Both bots and two groups of the tests also watch every step for what a still picture does not show: a camera that leaps,
 sunlight that goes out or flares up at once, a burner that stutters, buttons and marks that blink (`src/dev/steady.gd`).
-One of those is enough to fail.
+One of those is enough to fail. So is anything left in memory when the game closes.
 
 `tools/check.sh import` and `tools/check.sh play` do one half each. `tools/check.sh play 7` sends out another restless
 player: every number is a different one. Logs are in `build/check/`.
@@ -73,7 +82,7 @@ tools/ci/get_godot.sh templates
 Then:
 
 ```bash
-tools/build_apk.sh            # build/SolarHorizon.apk, about 250 MB
+tools/build_apk.sh            # build/SolarHorizon.apk, about 280 MB
 adb install -r build/SolarHorizon.apk
 ```
 
@@ -190,6 +199,7 @@ pip install numpy scipy numba opencv-python-headless pillow tifffile imagecodecs
 | Planet maps, 3 GB of downloads | `tools/pipeline/get_maps.sh maps` |
 | Colour, relief and height of a world | `python tools/pipeline/maps.py maps assets/planets previews earth moon mars …` |
 | Terrain smaller than the maps show | `python tools/pipeline/tiles.py assets/tiles previews` |
+| What lies on the ground around the pads: paths, wheel tracks, basalt, cracks | `python tools/pipeline/sitemaps.py assets/sites previews` |
 | Pack the heights, after both of these | `python tools/pipeline/pack_heights.py` |
 | Air | `python tools/pipeline/atmosphere.py assets/atmo previews` |
 | Milky Way and stars | `python tools/pipeline/sky.py maps assets/sky` |
@@ -197,11 +207,12 @@ pip install numpy scipy numba opencv-python-headless pillow tifffile imagecodecs
 | Io's plume | `python tools/pipeline/plume.py assets/fx/plume.png` |
 | Ground scans | `python tools/pipeline/materials.py downloads assets/ground`, `python tools/pipeline/frost.py assets/ground` |
 | Rocks | `python tools/models/rocks.py downloads assets/scatter work` |
+| Larger shapes: fins, basalt steps, slabs of ice | `python tools/models/outcrops.py assets/scatter work` |
 | Plants | `python tools/models/plants.py assets/scatter work` |
 | Ship, astronaut | `python tools/models/ship.py assets/models work bake`, the same with `astronaut.py` |
 | Base, relics, relays, crystals | `python tools/models/props.py assets/models work all` |
 | Sounds and music | `python tools/audio/sfx.py`, `python tools/audio/music.py` |
-| App icon | `python tools/make_icon.py` |
+| App icon, shapes of the interface | `python tools/make_icon.py`, `python tools/make_shapes.py` |
 | Godot's import settings, after adding files | `python tools/setup_imports.py` |
 
 Where the originals come from, and under which terms: [assets/LICENSES.md](../assets/LICENSES.md).

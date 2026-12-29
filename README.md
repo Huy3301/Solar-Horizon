@@ -14,7 +14,7 @@ at one fiftieth of their real size, and stand where they will really be on 16 Au
 | ![Over the South Australian gulfs](docs/flight.jpg) | ![Leaving Earth](docs/orbit.jpg) |
 | ![The Eagle at Tranquility Base](docs/moon.jpg) | ![Coming down in Jezero Crater](docs/landing.jpg) |
 | ![Perseverance in Jezero Crater](docs/mars.jpg) | ![A lava pool and a volcano on Io](docs/io.jpg) |
-| ![Jupiter over the ice of Europa](docs/europa.jpg) | ![Galileo Station over the clouds of Jupiter](docs/station.jpg) |
+| ![Jupiter over the ice of Europa](docs/europa.jpg) | ![Galle Station over the clouds of Neptune](docs/station.jpg) |
 | ![Saturn](docs/saturn.jpg) | ![Huygens on the shore of Titan](docs/titan.jpg) |
 | ![The ice jets of Enceladus](docs/enceladus.jpg) | ![Tokyo at night](docs/night.jpg) |
 | ![The solar map](docs/map.jpg) | ![The workshop](docs/workshop.jpg) |
@@ -53,7 +53,7 @@ Something in the outer solar system is sending a five-note signal. It echoes fro
 
 At every world the round is the same: **fly there, land, look around on foot, scan what you find, mine what you need,
 build a better ship, and move on.** The story has 43 steps in seven chapters and takes you from Earth to Pluto. An
-orange marker always shows where to go next, and if you wander off to other worlds, DRIVE leads you back to it.
+orange marker always shows where to go next, and if you wander off to other worlds, Drive leads you back to it.
 
 * **Eighteen worlds to land on and walk around.** The story leads to seven of them: Adelaide Base, Tranquility Base,
   Jezero Crater, Loki Patera, Conamara Chaos, the Shangri-La shore and Sputnik Planitia. Mercury, Venus, Ganymede,
@@ -131,6 +131,8 @@ you open an issue, please paste it there. The game itself sends nothing.
   the view from orbit.
 * **Air:** real scattering, after Sébastien Hillaire's method, from small tables baked for each world. Blue noon and red
   dusk on Earth, a butterscotch sky on Mars and orange fog on Titan all come from the same code.
+* **Flight:** no canned animations. Taking off, landing and crossing the solar system are all flown by the ship itself,
+  with forces it could really have, so nothing jumps and you can step in at any moment.
 * **Made by script:** ship, astronaut, base, relics, plants, clouds, sounds and music come out of the Python in
   [`tools/`](tools). Rocks and ground are photo scans from Poly Haven.
 
@@ -165,14 +167,15 @@ Or open `project.godot` in Godot 4.7.2 and press F5. Signing, CI and the asset s
 
 ## What has been tested, and what has not
 
-* The test suite passes, and a bot plays the story from the first step to the last. So does a restless one that flies off
-  to other worlds, quits and continues, faints, and spends its materials on the wrong things.
+* The test suite passes, about 3,100 checks. Among them are 18 flights from pad to pad, each with a landing, a walk and a
+  look at how long it took. A bot plays the story from the first step to the last. So does a restless one that flies off to
+  other worlds, quits and continues, faints, and spends its materials on the wrong things.
 * A touch test plays the game with fake fingers inside an Android 13 emulator: title, walking, jumping, scanning, menus,
-  boarding, take-off, flight, saving, the trip to the Moon, landing, stepping out, and a look at all seven landing sites.
+  boarding, take-off, flight, saving, the trip to the Moon, landing, stepping out, and a look at all 18 worlds.
   Everything the graphics driver has to prepare is ready before play starts.
 * **It has not run on a real phone yet.** The emulator draws in software, so it says nothing about speed. What I can say is
-  the load: about 200 draw calls and 200,000 triangles in a typical picture, 530 and 370,000 at worst. If it stutters or
-  gets hot on yours, that is worth an issue with the model name.
+  the load: about 170 draw calls and 170,000 triangles in a typical picture, 430 and 400,000 at worst. If it stutters or
+  gets hot on yours, that is worth an issue with the speed report in it (*Settings → Speed → Copy report*).
 * The newest Snapdragon phones (Galaxy S25 and S26, for example) have a driver fault that made the ground flicker in
   another game with this engine. This game is built to avoid it, but that, too, still has to be seen on a real phone.
 
@@ -180,4 +183,4 @@ Or open `project.godot` in Godot 4.7.2 and press F5. Signing, CI and the asset s
 
 Maps: NASA, USGS Astrogeology, NOAA, and [Solar System Scope](https://www.solarsystemscope.com/textures/) (CC BY 4.0).
 Scans: [Poly Haven](https://polyhaven.com) (CC0). Font: Figtree (OFL). Icons: Tabler (MIT).
-The full list is in [assets/LICENSES.md](assets/LICENSES.md), and in the game under CREDITS.
+The full list is in [assets/LICENSES.md](assets/LICENSES.md), and in the game under Credits.

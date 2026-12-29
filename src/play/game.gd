@@ -377,7 +377,10 @@ func step(dt: float) -> void:
 		if course == "":
 			course = way_back()
 		if run:
-			run.tick(_last_ship, ship.position, dt)
+			if not run.timed or (not on_foot and ship.phase == Ship.Phase.FLY):
+				run.tick(_last_ship, ship.position, dt)
+			elif run.running:
+				run.cancel()
 		_low_supplies()
 		_regrow(dt)
 		_saving(dt)
@@ -1179,6 +1182,10 @@ func markers() -> Array[Mark]:
 	if not playing:
 		return out
 	var me := player_position()
+	# While racing, steer to the next ring. The plotted course is still there on exit.
+	if run and run.timed and run.running and run.current() != Vector3.INF:
+		out.append(_mark(run.current(), "ring", "", Color(1.0, 0.55, 0.16), me))
+		return out
 	var goal := story.marker()
 	if goal != Vector3.INF:
 		out.append(_mark(goal, "goal", "", Color(1.0, 0.55, 0.16), me))
@@ -1186,11 +1193,8 @@ func markers() -> Array[Mark]:
 	if on_foot:
 		if ship.position.distance_to(me) > 14.0:
 			out.append(_mark(ship.position + world.up_at(ship.position) * 3.2, "ship", "HORIZON", Color(0.85, 0.93, 1.0), me))
-	elif run and run.timed and run.current() != Vector3.INF and (run.running or (ship.phase != Ship.Phase.DRIVE and run.current().distance_to(me) < 1500.0)):
-		if run.running:
-			out.append(_mark(run.current(), "ring", "", Color(1.0, 0.55, 0.16), me))
-		else:                              # orange is only for the way on; this is for those who like
-			out.append(_mark(run.current(), "offer", "Survey run", Look.CYAN, me))
+	elif run and run.timed and ship.phase == Ship.Phase.FLY and run.current().distance_to(me) < 1500.0:
+		out.append(_mark(run.current(), "offer", "Survey run", Look.CYAN, me))
 	if site and site.relay and site.relay.waystone and site.relay.state == Relay.State.ASLEEP and me.distance_to(site.point("relay")) < 1200.0 and ship.phase != Ship.Phase.DRIVE:
 		out.append(_mark(site.point("relay") + world.up_at(site.point("relay")) * 6.0, "offer", "Waystone", Look.CYAN, me))
 		out[-1].key = "waystone"

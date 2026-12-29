@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -949,6 +949,89 @@ func _scan(g: Game, from: Vector3, want: String) -> void:
 	check(g.state.codex.has(want), "a scan nearby recognises '%s'" % want)
 
 # ---------------------------------------------------------------- journeys
+
+## Fly the same course at different frame rates. Each crossing is partway through a frame.
+func test_survey() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	g.story.jump_to("free")
+	g.state.finished = true
+	g._set_foot(false)
+	g._make_run()
+	var r := g.run
+	var results: Array[float] = []
+	g.medal.connect(func(_place: int, seconds: float, _best: bool) -> void: results.append(seconds))
+	for i in 3:
+		check(r.medal(r.limit(i)) == i and r.medal(r.limit(i) + 0.001) == i + 1, "medal boundary %d" % i)
+	g.set_course("moon")
+	var gate := r.ring()
+	g.ship.place_flying(gate.origin - gate.basis.y * 35.0, Basis.looking_at(gate.basis.y), 110.0, 0.5)
+	var way := g.ship.forward()
+	check("ETA 0.6 s" in h.marks._approach(66.0, way), "short approaches have a tenth of a second readout")
+	g.ship.vel = way * 55.0
+	check("ETA 1.2 s" in h.marks._approach(66.0, way), "ETA uses current motion as the ship accelerates")
+	g.ship.vel = g.ship.basis.x * 90.0
+	check("ETA" not in h.marks._approach(66.0, way), "no arrival time while sliding sideways")
+	g.ship.vel = way * Ship.SHIFT_SPEED
+	g.ship.speed = Ship.SHIFT_SPEED * 2.0
+	check("ETA 0:15" in h.marks._approach(120000.0, way), "fast flight accounts for motion of the world")
+	g.ship.speed = 110.0
+	g.ship.vel = way * g.ship.speed
+	h.marks.tick(0.2)
+	check(h.marks._route.kind == "body", "the blue starting ring leaves the plotted route alone")
+	r.tick(gate * Vector3(24, -5, 0), gate * Vector3(24, 5, 0), 0.1)
+	check(not r.running, "flying past the outside edge does not start the timer")
+	r.tick(gate * Vector3(0, -1, 0), gate * Vector3(0, 3, 0), 0.04)
+	check(r.running and absf(r.clock - 0.03) < 0.0001, "the first gate starts the clock at the crossing")
+	g.ship.position = r.current() - r.ring().basis.y * 4.0
+	h.marks.tick(0.2)
+	check(h.marks._route.kind == "ring" and h.marks._route.dist < 5.0, "guidance stays on the ring even in the final metres")
+	check("Bronze target" in h._survey_pace(r), "first run aims for bronze")
+	r.tick(g.ship.position, g.ship.position, r.par * 3.1)
+	h.marks.tick(0.2)
+	check(not r.running and r.next == 0 and r.split == 0.0 and results.is_empty(), "timeout clears the split without a medal")
+	check(h.marks._route.kind == "body" and g.course == "moon", "the plotted route returns on timeout")
+	for fps: int in [30, 60, 120]:
+		var dt := 1.0 / fps
+		var elapsed := 0.0
+		var total := r.par * 1.51
+		for i in r.points.size():
+			var at := 0.007 + total * i / (r.points.size() - 1)
+			var start := floorf(at * fps) * dt
+			var ring := r.ring()
+			var a := ring.origin + ring.basis.y * (start - at) * 140.0
+			var b := a + ring.basis.y * dt * 140.0
+			r.tick(a, a, start - elapsed)
+			r.tick(a, b, dt)
+			elapsed = start + dt
+			if i == 1:
+				var pace := r.pace_delta(r.par)
+				check(absf(pace - (at - 0.007 - r.points[0].distance_to(r.points[1]) / 165.0)) < 0.0001, "split follows the distance flown at %d FPS" % fps)
+				r.tick(b, b, dt)
+				elapsed += dt
+				check(r.pace_delta(r.par) == pace, "a split holds between rings at %d FPS" % fps)
+		check(not r.running and r.next == 0 and absf(results[-1] - total) < 0.0001, "finish measured at the last gate at %d FPS" % fps)
+	check(results.size() == 3 and is_equal_approx(g.state.runs["earth"], results.min()), "only the fastest time is saved")
+	h.marks.tick(0.2)
+	check(h.marks._route.kind == "body" and g.course == "moon", "finishing returns to the plotted course")
+	check("Silver target" in h._survey_pace(r), "bronze unlocks a silver target")
+	g.state.runs["earth"] = r.par * 1.1
+	check("Gold target" in h._survey_pace(r), "silver unlocks a gold target")
+	g.state.runs["earth"] = r.par * 0.9
+	check("Personal best" in h._survey_pace(r), "gold invites another run against your own record")
+	r.tick(gate * Vector3(0, -2, 0), gate * Vector3(0, 2, 0), 0.04)
+	g.drive()
+	g.step(1.0 / 60.0)
+	check(g.ship.phase == Ship.Phase.DRIVE and not r.running and results.size() == 3, "leaving on Drive immediately releases the course")
+	h.queue_free()
+	g.queue_free()
+	await process_frame
 
 ## The autopilot must bring the ship to every world on the map, at rest and with the world in view.
 func test_drive() -> void:

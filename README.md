@@ -63,7 +63,9 @@ orange marker always shows where to go next, and if you wander off to other worl
 * **Seven kinds of upgrade** in 20 steps, built from what you mine: drive, engines, shield, jetpack, oxygen, mining beam
   and scanner. The drive decides how far out you can go.
 * **A codex** with 58 entries about real places, machines and minerals.
-* **Survey runs:** timed flights through rings on all 18 worlds, with medals.
+* **Survey runs:** timed flights through rings on all 18 worlds. Fly through the blue ring to start.
+  Guidance follows the orange rings, then returns to your plotted course. Each split shows how far ahead
+  or behind you are for the next medal. After gold, chase your personal best.
 * Seven colours for ship and suit.
 
 You cannot lose what you have collected. Running out of oxygen or hitting a mountain takes you back to the ship or the

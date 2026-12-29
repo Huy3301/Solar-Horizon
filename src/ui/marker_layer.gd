@@ -126,9 +126,9 @@ func _destination() -> Game.Mark:
 		return null
 	var next: Game.Mark
 	for m in _marks:
-		if m.kind == "body":
+		if m.kind in ["body", "ring"]:
 			return m
-		if m.kind in ["ring", "goal"] and m.dist > 10.0:
+		if m.kind == "goal" and m.dist > 10.0:
 			next = m
 	if next:
 		return next
@@ -152,10 +152,20 @@ func _track_course(dt: float) -> void:
 	_route = next
 	_route_a = move_toward(_route_a, 1.0, dt * 5.0)
 
+func _approach(dist: float, direction: Vector3) -> String:
+	var text := Db.distance_text(dist)
+	var velocity := game.ship.flight_velocity()
+	var closing := direction.dot(velocity)
+	if closing > 5.0 and closing > 0.94 * velocity.length():
+		var seconds := dist / closing
+		text += "   ETA " + ("%.1f s" % maxf(0.1, seconds) if seconds < 10.0 else Db.eta_text(seconds))
+	return text
+
 func _guidance(a: float) -> void:
 	var s := game.ship
 	var target := _route.pos - (game.cam.position if _route.space else s.position)
-	var local := s.basis.transposed() * target.normalized()
+	var direction := target.normalized()
+	var local := s.basis.transposed() * direction
 	var yaw := rad_to_deg(atan2(local.x, -local.z))
 	var pitch := rad_to_deg(asin(clampf(local.y, -1.0, 1.0)))
 	var turn := "On course"
@@ -169,10 +179,7 @@ func _guidance(a: float) -> void:
 	var title := _route.text if _route.space else "Landing pad"
 	if _route.kind != "body":
 		title = "Survey ring" if _route.kind == "ring" else "Objective"
-	var readout := _estimate if _route.space else Db.distance_text(_route.dist)
-	var closing := -local.z * s.speed
-	if not _route.space and closing > 5.0 and local.z < -0.94:
-		readout += "   ETA " + Db.eta_text(_route.dist / closing)
+	var readout := _estimate if _route.space else _approach(_route.dist, direction)
 	var w := Look.width(title, 16) + 154.0 + Look.width(readout, 15, "num_s")
 	var c := Vector2(size.x * 0.5, margins.y + 21.0 + 35.0 * _compass_a)
 	var start := c - Vector2(w * 0.5, 0)
@@ -441,7 +448,7 @@ func _mark(s: Spot, a: float) -> void:
 			if not off:
 				_diamond(p, 11.0 + 15.0 * pulse, _fade(m.color, a * pow(1.0 - pulse, 1.5) * 0.7 * near), false)
 			_diamond(p, 9.0, _fade(m.color, a * lerpf(0.55, 1.0, near)), true)
-			if m.dist > 9.0:
+			if m.dist > 9.0 and (off or m.kind != "ring"):
 				_text(p + Vector2(0, -21 if over else 31), Db.distance_text(m.dist), 16, Color(Look.INK, a), "num_s")
 		"offer":
 			_badge(p, 14.0, "compass" if m.key == "waystone" else "flag-3", m.color, a)

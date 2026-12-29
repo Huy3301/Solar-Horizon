@@ -18,6 +18,7 @@ enum Phase { LANDED, TAKEOFF, FLY, LANDING, DRIVE }
 
 const GEAR_HEIGHT := 2.05
 const LOCAL_SPEED := 230.0
+const SHIFT_SPEED := 4000.0             ## above this speed the world moves around the ship
 const BY_HAND := 2.0e6 * SolarSystem.KM  ## further than this from every world the ship gets no faster: by hand one flies around a planet and its moons, the rest is for the drive
 const ARRIVE_HEIGHT := 460.0               ## the drive ends this high above the ground ...
 const ARRIVE_SHORT := 1250.0               ## ... and this far before the landing site
@@ -560,10 +561,14 @@ func _in_clouds(dt: float) -> void:
 	if deep > TOO_DEEP * 0.85:
 		damage(dt * 0.12 * clampf(deep / TOO_DEEP, 0.5, 2.0))
 
+## Local velocity trails the nose through a turn. At high speed it is capped for rendering.
+func flight_velocity() -> Vector3:
+	return vel if speed < SHIFT_SPEED else forward() * speed
+
 func _advance(dt: float) -> void:
 	var f := forward()
 	var want := f * speed
-	if speed < 4000.0:
+	if speed < SHIFT_SPEED:
 		var before := vel
 		vel = vel.lerp(want, 1.0 - exp(-dt * 3.2)) if speed < 700.0 else want
 		g_load = lerpf(g_load, (vel - before).length() / maxf(dt, 0.001) / 9.8, 0.1)
@@ -571,7 +576,7 @@ func _advance(dt: float) -> void:
 		position += vel * dt
 		carry(up0)
 	else:
-		vel = f * 4000.0
+		vel = f * SHIFT_SPEED
 		world.shift_origin(position, f, speed * dt)
 
 ## Rounds the planet: what was level stays level.
@@ -704,7 +709,7 @@ func _sim_drive(dt: float, c: Controls) -> void:
 		if world.field and altitude < 9000.0 and not world.field.gas:
 			_avoid_ground(dt)
 	else:
-		vel = go * 4000.0
+		vel = go * SHIFT_SPEED
 		world.shift_origin(position, go, step)
 	heat = lerpf(heat, clampf(in_atmosphere() * pow(speed / 2600.0, 2.0), 0.0, 1.0), 1.0 - exp(-dt * 1.5))
 	# Speed falls roughly in proportion to distance on approach. Use the actual

@@ -14,6 +14,7 @@ var moved := 0.0
 var _lines: Array = []
 var _line_wait := 0.0
 var _started := false
+var hush := false                      ## nobody begins to speak now
 
 func current() -> Dictionary:
 	return steps[game.state.step]
@@ -49,7 +50,7 @@ func queue(lines: Array) -> void:
 
 func tick(dt: float) -> void:
 	_line_wait = maxf(_line_wait - dt, 0.0)
-	if _line_wait <= 0.0 and not _lines.is_empty():
+	if _line_wait <= 0.0 and not _lines.is_empty() and not hush:
 		var l: Array = _lines.pop_front()
 		say.emit(l[0], l[1])
 		_line_wait = 1.9 + str(l[1]).length() * 0.052
@@ -128,9 +129,16 @@ func notify(event: String, a := "", b := "", c := "") -> void:
 
 ## Where the objective marker belongs, in render space, or INF.
 func marker() -> Vector3:
-	if waiting > 0.0:
-		return Vector3.INF
-	var s := current()
+	return _place_of(current()) if waiting <= 0.0 else Vector3.INF
+
+## The same for what comes after the landing.
+func after_landing() -> Vector3:
+	var i := game.state.step
+	while i < steps.size() - 1 and steps[i]["kind"] in ["travel", "land"]:
+		i += 1
+	return _place_of(steps[i])
+
+func _place_of(s: Dictionary) -> Vector3:
 	var here := game.world.ref.id
 	if s.has("body") and s["kind"] != "travel" and s["body"] != here:
 		return Vector3.INF
@@ -148,7 +156,7 @@ func marker() -> Vector3:
 				return game.site.transform * game.site.relay.transform * game.site.relay.nearest(game.site.relay.global_transform.affine_inverse() * game.hero.chest())
 			return game.site.point(tag) + up * (26.0 if s["kind"] == "gate_fly" else 3.0)
 		"mine", "craft":
-			for k in lacking():
+			for k in lacking(s):
 				var p := _deposit(k)
 				if p != Vector3.INF:
 					return p
@@ -163,9 +171,8 @@ func marker() -> Vector3:
 			return game.run.current() if game.run else Vector3.INF
 	return Vector3.INF
 
-## What the current step still needs from the ground.
-func lacking() -> Array[String]:
-	var s := current()
+## What a step still needs from the ground.
+func lacking(s := current()) -> Array[String]:
 	var need: Dictionary = {}
 	if s["kind"] == "mine":
 		need = s["need"]

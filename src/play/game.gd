@@ -38,6 +38,7 @@ var run: SurveyRun
 var scatter: Scatter
 var footing := Footing.new()           ## where the ship can stand, and people
 var prints: Footprints
+var vista := Vista.new()               ## the first look round on a new world
 
 var on_foot := true
 var playing := false                   ## false while the main menu is up
@@ -57,6 +58,7 @@ var _ship_sun := World.Spot.new()
 var _hero_sun := World.Spot.new()
 var _prev_low := false
 var _pulse := 0.0
+var _new_ground := ""                  # the ship has just come down here for the first time
 var _fade_done := Callable()
 var _fade_t := -1.0
 
@@ -100,6 +102,7 @@ func _ready() -> void:
 	story.game = self
 	scanner = Scanner.new()
 	scanner.game = self
+	vista.game = self
 	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(0, 0.6, -0.4)), Vector3(1.5, 1.35, 7.6))
 	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(2.62, 0.2, 3.6)), Vector3(1.0, 0.95, 3.6))
 	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(-2.62, 0.2, 3.6)), Vector3(1.0, 0.95, 3.6))
@@ -165,6 +168,8 @@ func _forget() -> void:
 	ship.shield = 1.0
 	ship.boost_energy = 1.0
 	story.forget()
+	vista.end()
+	_new_ground = ""
 
 func new_game() -> void:
 	_forget()
@@ -312,6 +317,7 @@ func step(dt: float) -> void:
 		controls.clear()
 	world.advance(dt)
 	_last_ship = ship.position
+	vista.tick(dt)
 	if playing:
 		state.play_time += dt
 		if on_foot:
@@ -334,6 +340,7 @@ func step(dt: float) -> void:
 	# ---- camera, sky, ground
 	cam.solids = _solids()
 	cam.subject = _subject()
+	story.hush = vista.on()
 	cam.update(dt, controls.look)
 	world.update_view(cam.position, dt, -cam.basis.z)
 	_contact()
@@ -592,17 +599,51 @@ func board() -> void:
 func leave_ship() -> void:
 	if ship.phase != Ship.Phase.LANDED or world.field == null:
 		return
-	var up := world.up_at(ship.position)
 	var side := _step_out()
 	hero.oxygen = 1.0
 	hero.health = 1.0
 	_set_foot(true)
-	cam.aim = (side - ship.basis.z * 0.2 - up * 0.1).normalized()
-	cam.switch(CameraRig.Mode.FOOT, 1.3)
+	cam.aim = _first_look(side)
+	hero.face = level(cam.aim)
+	cam.switch(CameraRig.Mode.FOOT, 2.2 if vista.on() else 1.3)
 	Sfx.play("hatch")
 	Settings.buzz(30, 0.5)
 	locked = 0.4
 	save_soon()
+
+## What is before the eyes of somebody who has just left the ship: another world if one stands over this new one, or where
+## the way goes on, or else simply what lies away from the ship.
+func _first_look(side: Vector3) -> Vector3:
+	var fresh := _new_ground == world.ref.id
+	_new_ground = ""
+	var out := level(side - ship.basis.z * 0.2, -0.1)
+	var head := hero.position + world.up_at(hero.position) * 1.6
+	cam.solids = _solids()
+	if fresh and vista.begin():
+		if cam.free_way(head, vista.globe.dir, 14.0):
+			return vista.aim()
+		vista.end()
+	var goal := story.after_landing()
+	if goal != Vector3.INF and goal.distance_to(ship.position) > 9.0 and cam.free_way(head, level(goal - head), 14.0):
+		out = level(goal - head, -0.07)
+	return out
+
+## The same thing while the ship is still in the air: the door will open on that side if it can.
+func _next_sight() -> Vector3:
+	var p := site.point("pad") if site and _pad_calls() else ship.position
+	if world.ref.id not in state.landed:
+		var g := vista.sight(p)
+		if g:
+			return level(g.dir)
+	var goal := story.after_landing()
+	return level(goal - p) if goal != Vector3.INF else Vector3.ZERO
+
+## A direction along the ground, or this much above it (in radians).
+func level(d: Vector3, high := 0.0) -> Vector3:
+	var up := world.up_at(player_position())
+	var flat := d - up * d.dot(up)
+	flat = flat.normalized() if flat.length() > 0.001 else world.north_at(player_position())
+	return (flat + up * tan(high)).normalized()
 
 ## Puts the astronaut beside the ship, on the side where there is room, and says which one that is.
 func _step_out() -> Vector3:
@@ -641,6 +682,7 @@ func land() -> void:
 	if ship.ground > PAD_REACH:
 		toast.emit("info", "Too high to land", "Get below %s first" % Db.distance_text(PAD_REACH))
 		return
+	footing.toward = _next_sight()
 	if site and _pad_calls():
 		var s := _pad_stand()
 		if s.good():
@@ -917,6 +959,7 @@ func _on_echo() -> void:
 func _on_landed() -> void:
 	if world.ref.id not in state.landed:
 		state.landed.append(world.ref.id)
+		_new_ground = world.ref.id
 	if site and near_site(500.0):
 		var place: String = site.data["codex"]
 		if state.learn(place):

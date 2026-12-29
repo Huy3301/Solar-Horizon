@@ -45,6 +45,7 @@ class Stand:
 var world: World
 var site: Site
 var scatter: Scatter
+var toward := Vector3.ZERO                 ## where one will want to look, or go, after stepping out
 
 # ---------------------------------------------------------------- one place
 
@@ -113,9 +114,11 @@ func look(p: Vector3, heading: Vector3, sure := false) -> Stand:
 		s.why = "No room to step out"
 	return s
 
-## Where somebody stands who has just left the ship: on its left if that is a place to be, or on its right.
+## Where somebody stands who has just left the ship: on its left, or on its right if that is the better side or the only
+## one that is a place to be.
 func way_out(line: Vector3, right: Vector3, ahead: Vector3, things: Array) -> Vector3:
-	for side: Vector3 in [-right, right]:
+	var first := right if toward.dot(right) > 0.2 else -right
+	for side: Vector3 in [first, -first]:
 		var q := line + side * DOOR.x + ahead * DOOR.y
 		if _can_stand(q, things) and absf(world.altitude(q) - floor_height(q)) < 1.7:
 			return world.surface_point(q)

@@ -17,6 +17,10 @@ func tap(action: String) -> void:
 func take(action: String) -> bool:
 	return _taps.erase(action)
 
+## The player does something.
+func busy() -> bool:
+	return steer.length() > 0.08 or look.length() > 0.0004 or throttle >= 0.0 or boost or jump or use or not _taps.is_empty()
+
 func end_frame() -> void:
 	look = Vector2.ZERO
 	throttle = -1.0

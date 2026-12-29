@@ -104,6 +104,7 @@ var camera_ground := 0.0                   ## height of the ground under the cam
 var veil := 0.0                            ## how high closed clouds are here. 0: there are none
 var above := false                         ## the camera is over them
 var mist := 0.0                            ## 0..1: the camera is inside a cloud
+var dust := 0.0                            ## share of dust in what one sees in the distance, near the ground of a dusty world
 var sun_dir := Vector3.UP
 var sun_visible := 1.0                     ## at the camera, 0..1: hidden by terrain or a planet
 var sun_color := Vector3.ONE               ## at the camera, after the air
@@ -747,9 +748,9 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	RenderingServer.global_shader_parameter_set("sh_amb_ground", gnd)
 	_planet_shine(up, e0 * ex)
 	_fill_mist(cam, mu, e0 * ex)
-	var low := float(near.get("dust", 0.0)) * (1.0 - smoothstep(120.0, 900.0, over))
-	var hung := (sun_color * maxf(mu, 0.0) * sun_visible * 0.5 + sky_light) * dust_color() * 1.7 * (e0 * ex / PI) if low > 0.0 else Vector3.ZERO
-	RenderingServer.global_shader_parameter_set("sh_dust", Vector4(hung.x, hung.y, hung.z, low))
+	dust = float(near.get("dust", 0.0)) * (1.0 - smoothstep(120.0, 900.0, over))
+	var hung := (sun_color * maxf(mu, 0.0) * sun_visible * 0.5 + sky_light) * dust_color() * 1.7 * (e0 * ex / PI) if dust > 0.0 else Vector3.ZERO
+	RenderingServer.global_shader_parameter_set("sh_dust", Vector4(hung.x, hung.y, hung.z, dust))
 	RenderingServer.global_shader_parameter_set("sh_ground_k", 1.0 - smoothstep(0.02, 1.2, camera_alt / ref.radius))
 	_tint = _tint.lerp(sun_color, soon)
 	var m := maxf(_tint.x, maxf(_tint.y, maxf(_tint.z, 1e-4)))

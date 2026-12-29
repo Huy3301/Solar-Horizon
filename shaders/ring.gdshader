@@ -19,6 +19,12 @@ void vertex() {
 	vec3 p = body_basis * VERTEX * ang;
 	vec3 dir = center_dir + p;
 	v_eye = (-center_dir / ang) * body_basis;
+	// Seen edge-on, as from Enceladus, it has no thickness at all, and would be a row of dashes. Its outer edge is raised and
+	// its inner edge lowered until it is a line of one and a half pixels.
+	float px = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float open = (ring.y - ring.x) * ang * abs(v_eye.y) / max(length(v_eye), 1e-6);
+	float across = 2.0 * (length(VERTEX.xz) - ring.x) / (ring.y - ring.x) - 1.0;
+	dir += body_basis[1] * across * max(px * 0.75 - open * 0.5, 0.0) * step(1.05, length(v_eye));
 	UV = UV;
 	vec4 cp = PROJECTION_MATRIX * vec4((VIEW_MATRIX * vec4(dir, 0.0)).xyz * 100.0, 1.0);
 	cp.z = 0.0;
@@ -49,7 +55,7 @@ void fragment() {
 	float shadow = hit_planet(v_p, s, 1e9);
 	vec3 vn = normalize(view);
 	float mu0 = abs(s.y);
-	float same = sign(s.y) == sign(-vn.y) ? 1.0 : 0.0;
+	float same = smoothstep(-0.004, 0.004, -vn.y * sign(s.y));      // from the edge one sees something of both faces
 	// lit face: back-scatter; dark face: light filters through where the ring is thin
 	float back = 0.55 + 0.45 * pow(max(dot(s, -vn), 0.0), 3.0);
 	float fwd = 0.25 + 1.6 * pow(max(dot(s, vn), 0.0), 8.0);

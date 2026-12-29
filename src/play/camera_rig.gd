@@ -7,6 +7,7 @@ enum Mode { FOOT, SHIP, ORBIT }
 const CLOSE := 1.25                    ## with less room than this behind the player, the view is from inside the helmet
 const SHOULDER := 0.62                 ## the eye is so far to the side of the astronaut, in metres
 const WIDE := 1.0                      ## and so far if what the player is after is close by
+const TURN := 2.6                      ## radians a second: from one view to the next it never turns faster than this
 const FINE_ON_FOOT := 18.7             ## so far from the camera reaches the finer half of the shadow map, in metres
 
 var world: World
@@ -135,6 +136,7 @@ func update(dt: float, look: Vector2) -> void:
 		if _turning:                       # one way round, chosen once: the shortest can change sides on the way
 			_turning = false
 			_turn = q.inverse() * _from.basis.get_rotation_quaternion()
+			_blend_len = maxf(_blend_len, 2.0 * acos(minf(absf(_turn.w), 1.0)) * 1.5 / TURN)      # half way it turns 1.5 times as fast
 		goal = Transform3D(Basis(q * _turn.slerp(Quaternion.IDENTITY, k2)), _from.origin.lerp(goal.origin, k2))
 		goal.origin = _above_ground(goal.origin, 0.4)
 	_fov = lerpf(_fov, want_fov, 1.0 - exp(-dt * 3.0))
@@ -252,10 +254,18 @@ func _step_over(dt: float, head: Vector3, b: Basis) -> void:
 		_hidden = 0.0
 	_shoulder = lerpf(_shoulder, _over * wide, 1.0 - exp(-dt * 3.2))
 
+## More than 0 while the astronaut stands to the left of the middle, less if to the right.
+func over() -> float:
+	return _over
+
 ## How far beside the astronaut something appears, in radians, less than 0 if behind. The eye is this far to the right of
 ## the head and this far back; the thing is at l: right, up, back from the head.
 static func beside(l: Vector3, right: float, back: float) -> float:
 	return absf(atan2(l.x - right, back - l.z) - atan2(-right, back)) - atan2(0.41, back)
+
+## Nothing solid stands that way for so many metres.
+func free_way(from: Vector3, way: Vector3, far_enough: float) -> bool:
+	return _room(from, way, far_enough) >= far_enough - 0.01
 
 ## Way to the first solid thing, or as far as asked.
 func _room(from: Vector3, way: Vector3, far_enough: float) -> float:

@@ -15,6 +15,7 @@ var root: Control
 var _live: Control                    # everything that lies on the live picture
 
 const COLUMN := 330.0                 ## width of what there is to read, at the left edge
+const ASIDE := 0.16                   ## how much of the interface is left while there is something to look at
 
 var _card: HBoxContainer              # what to do
 var _gem: Control
@@ -50,6 +51,7 @@ var _medal: Control
 var _m := Vector4(24, 18, 24, 18)
 var _ending: Ending
 var _show := 0.0
+var _talk := 0.0                      # the same for what is being said: that is still said to the end during a vista
 var _scrims: Array[TextureRect] = []
 
 func _ready() -> void:
@@ -349,7 +351,8 @@ func page(id: String) -> void:
 func tick(dt: float) -> void:
 	var play := game.playing and not title.visible and not tablet.visible and _ending == null
 	touch.active = play
-	_show = move_toward(_show, 1.0 if play else 0.0, dt * 4.0)
+	_show = move_toward(_show, (ASIDE if game.vista.on() else 1.0) if play else 0.0, dt * (2.2 if game.vista.on() else 4.0))
+	_talk = move_toward(_talk, 1.0 if play else 0.0, dt * 4.0)
 	_live.visible = (not tablet.visible or tablet.closing) and not title.visible      # gone at once: the menu takes a picture of what is behind it
 	touch.opacity = _show
 	marks.opacity = _show
@@ -365,7 +368,7 @@ func tick(dt: float) -> void:
 		t.modulate.a = _show * 0.42
 	_toasts.position = Vector2(root.size.x - _m.z - 340.0, _m.y + 64.0 * clampf(Settings.ui_scale, 0.8, 1.3))
 	_toasts.size = Vector2(340, 10)
-	_toasts.modulate.a = 1.0 if not title.visible else 0.0
+	_toasts.modulate.a = _show
 	_tick_hurt(dt)
 	_tick_cloud()
 	if _fade_t < 1.0:
@@ -430,7 +433,7 @@ func _tick_comms(dt: float) -> void:
 		_blip = 0.075
 		Sfx.play("blip_" + _voice, -14.0, randf_range(0.92, 1.1))
 	var out := _line_t > _line_len
-	_comms.modulate.a = move_toward(_comms.modulate.a, 0.0 if out else _show, dt * (3.0 if out else 6.0))
+	_comms.modulate.a = move_toward(_comms.modulate.a, 0.0 if out else _talk, dt * (3.0 if out else 6.0))
 	if out and _comms.modulate.a <= 0.0:
 		_comms.visible = false
 	_comms.reset_size()
@@ -478,7 +481,7 @@ func _tick_hurt(dt: float) -> void:
 
 ## A finger on the message skips to the next line.
 func _input(e: InputEvent) -> void:
-	if e is InputEventScreenTouch and e.pressed and _comms.visible and _show > 0.5:
+	if e is InputEventScreenTouch and e.pressed and _comms.visible and _talk > 0.5:
 		if Rect2(_comms.position, _comms.size).has_point(e.position):
 			if _chars < _line.text.length():
 				_chars = _line.text.length()

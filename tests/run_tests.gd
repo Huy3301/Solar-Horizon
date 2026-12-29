@@ -5,7 +5,7 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "relay", "vista", "sky", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
 
 var passed := 0
 var failed := 0
@@ -2028,6 +2028,207 @@ func test_layout() -> void:
 		h.close()
 		await _settle(g, h)
 	h.queue_free()
+	g.queue_free()
+	await process_frame
+
+## The first steps on a new world: there is a look at the world over its horizon, whichever way the ship came in, and
+## nobody has to look for longer than they like.
+func test_vista() -> void:
+	root.size = Vector2i(1280, 576)
+	var g := Game.new()
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	var view := g.cam.get_viewport().get_visible_rect()
+	var spoken: Array[String] = []
+	g.new_game()
+	g.begin(false)
+	g.story.say.connect(func(_who: String, text: String) -> void: spoken.append(text))
+	var never := func() -> bool: return false
+	var go_to := func(id: String) -> void:
+		g._on_reference(id)
+		g._enter(id, Db.site(id)["lon"], Db.site(id)["lat"])
+		g.arrived_at = id
+		g._set_foot(false)
+		_fly(g, 0.1, never)
+	var land := func(id: String, yaw: float) -> bool:
+		g.state.landed.erase(id)
+		var pad := g.site.point("pad")
+		var up := g.world.up_at(pad)
+		var way := g.world.north_at(pad).rotated(up, -deg_to_rad(yaw))
+		g.ship.place_flying(pad + up * 150.0 - way * 260.0, Basis.looking_at(way, up), 50.0, 0.3)
+		g.locked = 0.0
+		g.land_or_launch()
+		_fly(g, 60.0, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+		_fly(g, 0.5, never)
+		return check(g.ship.phase == Ship.Phase.LANDED, "%s from %d degrees: the ship is down" % [id, yaw])
+	var worlds := {"io": ["jupiter", "loki"], "europa": ["jupiter", "europa_scan"], "ganymede": ["jupiter", "free"], "callisto": ["jupiter", "free"],
+			"enceladus": ["saturn", "free"], "charon": ["pluto", "free"], "moon": ["", "eagle"], "mars": ["", "rover"]}
+	for id: String in worlds:
+		go_to.call(id)
+		for yaw: float in ([20.0, 110.0, 200.0, 290.0] if worlds[id][0] != "" else [20.0]):
+			var where := "%s from %d degrees" % [id, yaw]
+			g.story.jump_to(worlds[id][1])
+			g.story.forget()
+			g.story.begin()
+			if not land.call(id, yaw):
+				continue
+			g.story._lines.clear()
+			g.story._line_wait = 0.0
+			spoken.clear()
+			g.leave_ship()
+			g.story.queue([["h", "Something that can wait."]])
+			var goal := g.story.marker()
+			if worlds[id][0] == "":
+				check(not g.vista.on(), where + ": nothing large stands low in this sky, so nothing holds the view")
+				if goal != Vector3.INF:
+					check(g.cam.aim.angle_to(g.level(goal - g.hero.position)) < 0.3 or not g.cam.free_way(g.hero.chest(), g.level(goal - g.hero.position), 14.0), where + ": the view goes to where the way goes on, unless the ship is in it")
+				g.board()
+				continue
+			check(g.vista.on() and g.vista.globe.body.id == worlds[id][0], "%s: a look at %s" % [where, worlds[id][0]])
+			if not g.vista.on():
+				continue
+			var t := 0.0
+			var seen := 0
+			var looked := 0
+			var fastest := 0.0
+			var faint := 1.0
+			var quiet := true
+			while g.vista.on() and t < 12.0:
+				var globe := g.vista.globe
+				var was := g.cam.aim
+				g.step(1.0 / 30.0)
+				h.tick(1.0 / 30.0)
+				t += 1.0 / 30.0
+				quiet = quiet and (spoken.is_empty() or not g.vista.on())
+				if t > 0.1:
+					fastest = maxf(fastest, was.angle_to(g.cam.aim) * 30.0)
+				if t > 2.3 and t < Vista.REST:
+					looked += 1
+					faint = minf(faint, h._show)
+					var at := g.cam.position + globe.dir * 5000.0
+					var on := g.cam.unproject_position(at) if not g.cam.is_position_behind(at) else Vector2.INF
+					var r := g.cam.unproject_position(at + g.cam.basis.x * globe.ang * 5000.0).distance_to(on) if on != Vector2.INF else 0.0
+					var l := (at - (g.hero.position + g.world.up_at(g.hero.position) * 1.6)) * g.cam.basis
+					if view.grow(-r * 0.4).has_point(on) and CameraRig.beside(l, g.cam._shoulder, g.cam._reach) > 0.0 and g.cam.free_way(g.cam.position, globe.dir, 30.0):
+						seen += 1
+			check(looked > 20 and seen == looked, "%s: %s is in the picture all the while, beside the astronaut and not behind the ship (%d of %d)" % [where, worlds[id][0], seen, looked])
+			check(t < Vista.REST + Vista.TURN + 0.1, "%s: it is over after %.1f s" % [where, t])
+			check(fastest < 2.0, "%s: the view turns calmly (%.0f degrees in a second)" % [where, rad_to_deg(fastest)])
+			check(faint < 0.25, "%s: the interface steps back (%.2f)" % [where, faint])
+			check(quiet, where + ": the radio waits")
+			if goal != Vector3.INF:
+				check(g.cam.aim.angle_to(g.level(goal - g.hero.position)) < 0.3, "%s: in the end one looks where the way goes on (%.0f degrees beside it)" % [where, rad_to_deg(g.cam.aim.angle_to(g.level(goal - g.hero.position)))])
+			for i in 30:
+				g.step(1.0 / 30.0)
+				h.tick(1.0 / 30.0)
+			check("Something that can wait." in spoken and h._show > 0.95, where + ": then everything goes on")
+			g.board()
+	# the first touch ends it, and the view stays where it is
+	go_to.call("charon")
+	for what: String in ["look", "walk", "jump", "tap"]:
+		land.call("charon", 100.0)
+		g.leave_ship()
+		_fly(g, 1.5, never)
+		check(g.vista.on(), "Charon once more, before the player wants to " + what)
+		var was := g.cam.aim
+		match what:
+			"look": g.controls.look = Vector2(0.01, 0.0)
+			"walk": g.controls.steer = Vector2(0.0, 1.0)
+			"jump": g.controls.jump = true
+			"tap": g.controls.tap("scan")
+		g.step(1.0 / 30.0)
+		check(not g.vista.on() and was.angle_to(g.cam.aim) < 0.03, "%s: it ends at once, without a jerk (%.3f)" % [what, was.angle_to(g.cam.aim)])
+		g.controls.clear()
+		_fly(g, 2.0, never)
+		g.board()
+	# and the second time nobody holds anybody up
+	g.leave_ship()
+	check(not g.vista.on(), "it comes once in a world")
+	h.queue_free()
+	g.queue_free()
+	await process_frame
+
+## Clouds in banks with open sky between them, always the same ones at the same place, and the dust of Mars.
+func test_sky() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	_fly(g, 1.0, func() -> bool: return false)
+	var cu := g.world.cumulus
+	var pad := g.site.point("pad")
+	var up := g.world.up_at(pad)
+	var overhead := INF
+	for c: Dictionary in cu._clouds:
+		var r := cu.global_transform * (c["o"] as Vector3) - pad
+		overhead = minf(overhead, rad_to_deg(r.angle_to(up) - atan(float(c["w"]) * 0.42 / r.length())))
+	check(overhead > 40.0 and cu.shade > 0.98, "on the first morning the sky is open over the hangar (%.0f degrees around the zenith) and the sun shines" % overhead)
+	check(cu._clouds.size() > 40, "and there are clouds all around (%d)" % cu._clouds.size())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var radius := g.world.ref.radius
+	var most := 0
+	var narrow := INF
+	var bare := 0
+	var close := 0
+	var same := true
+	for k in 120:
+		var d := Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized()
+		cu._gather(d, radius, Basis.IDENTITY)
+		var here: Array[Dictionary] = cu._clouds.duplicate()
+		most = maxi(most, here.size())
+		bare += int(here.size() < 12)
+		var east := Vector3.UP.cross(d).normalized()
+		var north := d.cross(east)
+		var at := PackedVector2Array()
+		for c in here:
+			at.append(Vector2((c["p"] as Vector3).dot(east), (c["p"] as Vector3).dot(north)) * radius)
+		var open := 0.0
+		for y in range(-8, 9, 2):
+			for x in range(-8, 9, 2):
+				var gap := INF
+				for i in at.size():
+					gap = minf(gap, at[i].distance_to(Vector2(x, y) * 1000.0) - float(here[i]["w"]) * 0.42)
+				open = maxf(open, gap)
+		narrow = minf(narrow, open)
+		for i in at.size():
+			for j in i:
+				if at[i].distance_to(at[j]) < 1500.0:
+					close += 1
+					break
+		# 600 m on the same clouds stand where they stood
+		cu._gather((d + east * 600.0 / radius).normalized(), radius, Basis.IDENTITY)
+		var next := {}
+		for c in cu._clouds:
+			next[c["p"]] = c["w"]
+		for i in at.size():
+			if at[i].length() < CloudField.REACH - 700.0:
+				same = same and next.get(here[i]["p"], -1.0) == here[i]["w"]
+	check(most < CloudField.MAX / 2, "there is room for all of them (%d of %d)" % [most, CloudField.MAX])
+	check(narrow > 1500.0, "everywhere is open sky between the banks (at least %.0f m around one place)" % narrow)
+	check(bare < 12 and close > 4000, "they stand together (%d with a neighbour), and hardly a place is without any (%d of 120)" % [close, bare])
+	check(same, "who flies on sees the same clouds, only from nearer")
+	for id: String in ["mars", "moon", "io", "earth"]:
+		if id != "earth":
+			g._on_reference(id)
+		g._enter(id, Db.site(id)["lon"], Db.site(id)["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.leave_ship()
+		_fly(g, 0.5, func() -> bool: return false)
+		check((g.world.dust > 0.2) == (id == "mars"), "%s: dust in the distance: %.2f" % [id, g.world.dust])
+		if id == "mars":
+			pad = g.site.point("pad")
+			g._set_foot(false)
+			g.ship.place_flying(pad + g.world.up_at(pad) * 1500.0, Basis.looking_at(g.world.north_at(pad), g.world.up_at(pad)), 60.0, 0.3)
+			g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+			_fly(g, 0.5, func() -> bool: return false)
+			check(g.world.dust < 0.01, "and from 1500 m up the air is clear (%.2f)" % g.world.dust)
 	g.queue_free()
 	await process_frame
 

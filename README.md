@@ -3,18 +3,20 @@
 Fly from Adelaide to the edge of the real solar system, and find out who is calling.
 
 Solar Horizon is a space exploration game for Android phones. You walk out of a base in South Australia, climb into
-your ship, fly up through the sky into orbit and land on the Moon, Mars, Io, Europa, Titan and Pluto. There are no
-loading screens between the ground, space and the next world. The planets are built from maps that NASA, USGS and NOAA
-publish, at one fiftieth of their real size, and stand where they will really be on 16 August 2048.
+your ship, fly up through the sky into orbit, and land on any world between Mercury and Charon. There are no loading
+screens between the ground, space and the next world. The planets are built from maps that NASA, USGS and NOAA publish,
+at one fiftieth of their real size, and stand where they will really be on 16 August 2048.
 
 ![Morning at Adelaide Base](docs/base.jpg)
 
 | | |
 |---|---|
 | ![Over the South Australian gulfs](docs/flight.jpg) | ![Leaving Earth](docs/orbit.jpg) |
-| ![The Eagle at Tranquility Base](docs/moon.jpg) | ![Perseverance in Jezero Crater](docs/mars.jpg) |
-| ![A lava pool and a volcano on Io](docs/io.jpg) | ![Huygens on the shore of Titan](docs/titan.jpg) |
-| ![Saturn](docs/saturn.jpg) | ![Tokyo at night](docs/night.jpg) |
+| ![The Eagle at Tranquility Base](docs/moon.jpg) | ![Coming down in Jezero Crater](docs/landing.jpg) |
+| ![Perseverance in Jezero Crater](docs/mars.jpg) | ![A lava pool and a volcano on Io](docs/io.jpg) |
+| ![Jupiter over the ice of Europa](docs/europa.jpg) | ![Galileo Station over the clouds of Jupiter](docs/station.jpg) |
+| ![Saturn](docs/saturn.jpg) | ![Huygens on the shore of Titan](docs/titan.jpg) |
+| ![The ice jets of Enceladus](docs/enceladus.jpg) | ![Tokyo at night](docs/night.jpg) |
 | ![The solar map](docs/map.jpg) | ![The workshop](docs/workshop.jpg) |
 
 All pictures are from the running game, with the screen a player sees.
@@ -53,13 +55,15 @@ At every world the round is the same: **fly there, land, look around on foot, sc
 build a better ship, and move on.** The story has 43 steps in seven chapters and takes you from Earth to Pluto. An
 orange marker always shows where to go next, and if you wander off to other worlds, DRIVE leads you back to it.
 
-* **Seven landing sites to walk around in:** Adelaide Base, Tranquility Base, Jezero Crater, Loki Patera, Conamara
-  Chaos, the Shangri-La shore and Sputnik Planitia. You can land anywhere else on those worlds, too.
-* **Eleven more worlds** to fly to and scan, from Mercury to Charon.
+* **Eighteen worlds to land on and walk around.** The story leads to seven of them: Adelaide Base, Tranquility Base,
+  Jezero Crater, Loki Patera, Conamara Chaos, the Shangri-La shore and Sputnik Planitia. Mercury, Venus, Ganymede,
+  Callisto, Enceladus, Triton and Charon wait for whoever wanders off. Jupiter, Saturn, Uranus and Neptune have no ground,
+  so a station floats over their clouds. Everywhere else you can land wherever the ground is good.
+* **Seven waystones** on the worlds the story leaves out, each in a place worth seeing.
 * **Seven kinds of upgrade** in 20 steps, built from what you mine: drive, engines, shield, jetpack, oxygen, mining beam
   and scanner. The drive decides how far out you can go.
-* **A codex** with 44 entries about real places, machines and minerals.
-* **Survey runs:** timed flights through rings, with medals.
+* **A codex** with 58 entries about real places, machines and minerals.
+* **Survey runs:** timed flights through rings on all 18 worlds, with medals.
 * Seven colours for ship and suit.
 
 You cannot lose what you have collected. Running out of oxygen or hitting a mountain takes you back to the ship or the
@@ -73,14 +77,15 @@ The left thumb moves, the right thumb looks, and the buttons change with what yo
 |---|---|---|---|
 | Walk, steer | Left side of the screen, anywhere | `W A S D` or arrows | Left stick |
 | Look | Right side of the screen, drag | `I J K L` | Right stick |
-| Run, boost | Stick past its edge, BOOST | `Shift` | `LB` or press the left stick |
-| Jump, then hold for the jetpack | JUMP | `Space` | `A` |
+| Run, boost | Stick past its edge, **Boost** | `Shift` | `LB` or press the left stick |
+| Jump, then hold for the jetpack | **Jump** | `Space` | `A` |
 | Board, touch | The button with that word | `E` | `X` |
-| Scan | SCAN | `C` | `Y` |
-| Mine | MINE, hold | `F` | `RT` |
+| Scan | **Scan** | `C` | `Y` |
+| Mine | **Mine**, hold | `F` | `RT` |
 | Speed in flight | Lever on the right | `R`, `V` | `RT`, `LT` |
-| Take off, land, stop landing | TAKE OFF, LAND, STOP | `G` | `B` |
-| Fly to the chosen world, stop | DRIVE TO …, STOP | `T` | D-pad up |
+| Take off, land, stop landing | **Take off**, **Land**, **Stop** | `G` | `B` |
+| Move the landing spot | Stick, while landing | `W A S D` or arrows | Left stick |
+| Fly to the chosen world, stop | **Drive to …**, **Stop here** | `T` | D-pad up |
 | Map, menu | Top right | `M`, `Esc` | Back, Start |
 
 The Back swipe sleeps while you play, so a thumb at the edge of the screen cannot open the menu by accident. Swipe down
@@ -90,16 +95,18 @@ Menus are for fingers, also with a gamepad connected. On a computer the mouse is
 
 Three things worth knowing:
 
-* **LAND does the landing.** Tap it and take your hands off. The ship finds the pad by itself, or level ground if there
-  is no pad around.
-* **DRIVE does the travelling.** Pick a world on the map, take off, tap once. A trip takes ten seconds to a minute.
-* **BOOST has a tank,** the ring around the button. If you empty it, the ring turns red and the burner needs three seconds
+* **Land does the landing.** Tap it and take your hands off. The ship finds the pad by itself, or level ground if there
+  is no pad around. A ring shows where it will stand. If you like another spot better, push the stick and the ring moves;
+  over rocks, water, lava or a slope the ship waits.
+* **Drive does the travelling.** Pick a world on the map, take off, tap once. The map says how long it takes: from half a
+  minute to a little over one.
+* **Boost has a tank,** the ring around the button. If you empty it, the ring turns red and the burner needs three seconds
   before it lights again.
 
 ## Graphics settings
 
 The game picks a level for your phone on the first start and then watches frame time and temperature. If either gets
-too high it lowers the resolution first and the level second. You can choose for yourself under SETTINGS → Graphics.
+too high it lowers the resolution first and the level second. You can choose for yourself under Settings → Graphics.
 Should a level crash your phone's graphics driver, the game notices at the next start and goes one down.
 
 | | Low | Medium | High | Ultra |
@@ -110,6 +117,11 @@ Should a level crash your phone's graphics driver, the game notices at the next 
 | Rocks and plants | 35 % | 65 % | 100 % | 135 % |
 
 Frame rate: 30, 60 or 120. The buttons come in four sizes.
+
+**How well does it run on yours?** The game counts every frame while you play. *Settings → Speed → Copy report* puts a table
+into the clipboard: how long 50, 95 and 99 % of the frames took in each place, the worst one, the resolution, the heat,
+and whether any shader was built late. A flight from Adelaide to the Moon and Mars, about 15 minutes, says the most. If
+you open an issue, please paste it there. The game itself sends nothing.
 
 ## How it is made
 

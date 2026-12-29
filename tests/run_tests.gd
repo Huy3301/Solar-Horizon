@@ -1923,6 +1923,16 @@ func test_light() -> void:
 	n = m.asked
 	w.update_view(w.up_at(cam) * 60000.0, 1.0)
 	check(m.first == SunMap.LEVELS and m.asked == n, "and very high up nobody needs any")
+	# the steps in the edges of long shadows are as short as they can be
+	check(absf(w.sun_light.basis.x.dot(w.up_at(cam))) > absf(w.sun_light.basis.y.dot(w.up_at(cam))), "the shadow map has its many points along the way the shadows fall")
+	# in the lee of a hill on Enceladus there is still the light of Saturn, from above and back from the ground
+	d = Db.site("enceladus")
+	g._on_reference("enceladus")
+	g._enter("enceladus", d["lon"], d["lat"])
+	for i in 2:                                         # where Saturn stands is known after the first
+		w.update_view(g.site.point("pad") + w.up_at(g.site.point("pad")) * 2.0, 0.0)
+	var back := w.bounced.y / (w.ground_color().y * w.exposure * w.exposure_bias * w.sun_strength(w.ref))
+	check(w.sun_visible < 0.05 and back > World.STARLIGHT.y * 2.0, "in the shade the ground of a moon gives back the light of its planet: %.4f of the sun, %.4f are from the stars" % [back, World.STARLIGHT.y])
 	# at night the lamp is out, and behind the edge of the night it still lights the day side in view
 	var earth := w.sol.get_body("earth")
 	g._on_reference("earth")

@@ -109,6 +109,7 @@ var sun_dir := Vector3.UP
 var sun_visible := 1.0                     ## at the camera, 0..1: hidden by terrain or a planet
 var sun_color := Vector3.ONE               ## at the camera, after the air
 var sky_light := Vector3.ZERO
+var bounced := Vector3.ZERO                ## light that comes back from the ground below the camera
 var exposure := 1.0
 var exposure_bias := 1.0
 
@@ -747,11 +748,11 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	RenderingServer.global_shader_parameter_set("sh_inertial", Projection(Transform3D(b, Vector3.ZERO)))
 	var amb := sky_light * e0 * ex
 	var gc := ground_color()
-	var gnd := (sun_color * maxf(mu, 0.0) * sun_visible + sky_light) * gc * e0 * ex
+	var gnd := (sun_color * maxf(mu, 0.0) * sun_visible + sky_light + _planet_shine(up, e0 * ex)) * gc * e0 * ex
 	var murk := _fill_mist(mu, e0 * ex) * PI               # in a cloud the light comes from everywhere
 	RenderingServer.global_shader_parameter_set("sh_amb_sky", amb.lerp(murk, mist) + Vector3.ONE * 0.012 * ex)
-	RenderingServer.global_shader_parameter_set("sh_amb_ground", gnd.lerp(murk * 0.7, mist))
-	_planet_shine(up, e0 * ex)
+	bounced = gnd.lerp(murk * 0.7, mist)
+	RenderingServer.global_shader_parameter_set("sh_amb_ground", bounced)
 	dust = float(near.get("dust", 0.0)) * (1.0 - smoothstep(120.0, 900.0, over))
 	var hung := (sun_color * maxf(mu, 0.0) * sun_visible * 0.5 + sky_light) * dust_color() * 1.7 * (e0 * ex / PI) if dust > 0.0 else Vector3.ZERO
 	RenderingServer.global_shader_parameter_set("sh_dust", Vector4(hung.x, hung.y, hung.z, dust))
@@ -766,8 +767,10 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	# while the camera has, which may be in the shade itself or behind the edge of the night.
 	sun_light.visible = sun_light.light_energy > 0.002 or asin(clampf(mu, -1.0, 1.0)) > -dip - 0.06
 	sun_light.shadow_blur = 0.6 if air else 0.35            # wider edges come out as a pattern of dots
-	var ref_up := Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.RIGHT
-	sun_light.basis = Basis.looking_at(-sun_dir, ref_up)
+	# Each half of the shadow map has twice as many points across as down, and a low sun draws them out along the ground.
+	# So the lamp lies on its side, with the many points along that way, or long shadows have edges like a saw
+	var side := sun_dir.cross(Vector3.UP) if absf(sun_dir.y) < 0.99 else Vector3.RIGHT
+	sun_light.basis = Basis.looking_at(-sun_dir, side)
 	# ---- terrain
 	if clip:
 		if terrain_visible:
@@ -825,8 +828,9 @@ func _under(p: Vector3) -> float:
 	return field.height(d[0], d[1], d[2], false)
 
 ## The night is never quite dark: the brightest world in the sky lights it, and the stars. Not by its real strength, eyes
-## get used to little light, but by its size, its phase and its height over the horizon.
-func _planet_shine(up: Vector3, sun: float) -> void:
+## get used to little light, but by its size, its phase and its height over the horizon. The answer is how much of it
+## level ground gets, see planet_shine() in terrain.gdshaderinc.
+func _planet_shine(up: Vector3, sun: float) -> Vector3:
 	var light := STARLIGHT
 	var from := up
 	var best := 0.0
@@ -842,6 +846,7 @@ func _planet_shine(up: Vector3, sun: float) -> void:
 			from = up.lerp((g.dir + up * maxf(0.35 - h, 0.0)).normalized(), s / (s + STARLIGHT.y)).normalized()
 	RenderingServer.global_shader_parameter_set("sh_shine", light * sun)
 	RenderingServer.global_shader_parameter_set("sh_shine_dir", from)
+	return light * (from.dot(up) * 0.75 + 0.25)
 
 ## 0..1: the camera is below the cloud tops of a giant. They are drawn like ground, but give no shade like it.
 func _sunk() -> float:

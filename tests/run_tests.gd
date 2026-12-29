@@ -251,6 +251,37 @@ func test_saves() -> void:
 	check(GameState.read() == null, "two damaged files are refused, not loaded")
 	GameState.erase()
 	check(not GameState.exists(), "erased")
+	# what the first version of the game has left behind
+	var file := GameState.folder + "save_data.json"
+	check(not Legacy.there() and Legacy.hand_over(GameState.new()) == "", "nothing is there, nothing comes along")
+	for junk: String in ["", "[1]", "{", "{}", '{"inventory": [3], "discoveries": 7, "unlocked_upgrades": null, "player": "x"}']:
+		_put(file, junk)
+		check(Legacy.hand_over(GameState.new()) == "", "nor from a damaged file (%s)" % junk)
+		for f: String in [file, file + ".done"]:
+			if FileAccess.file_exists(f):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	var first := {"version": 1, "credits": 900, "dominant_body": "Moon", "ship_state": {"position": [1.0, 2.0, 3.0]},
+		"inventory": {"items": {"iron_ore": 14, "steel_plate": 3, "he3": 250, "silicate": 9, "carbon": "many", "ice": -4}, "max_slots": 20, "max_mass": 250.0},
+		"unlocked_upgrades": {"mining_speed": 2, "suit_o2_tank": 9, "warp": 1},
+		"discoveries": {"iron_ore_deposit": {"planet_id": "Moon"}, "crystal": {"planet_id": "Krypton"}, "x": 5}}
+	for shape in 3:                           # as it was written, half written with a copy beside it, and in the older shape
+		for f: String in [file, file + ".bak", file + ".done", file + ".bak.done"]:
+			if FileAccess.file_exists(f):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+		if shape == 2:
+			_put(file, JSON.stringify({"player": {"inventory": first["inventory"]["items"], "upgrades": first["unlocked_upgrades"], "discoveries": first["discoveries"]}}))
+		else:
+			_put(file, JSON.stringify(first) if shape == 0 else "{")
+			if shape == 1:
+				_put(file + ".bak", JSON.stringify(first))
+		check(Legacy.there(), "an old journey is noticed (%d)" % shape)
+		var s := GameState.new()
+		var said := Legacy.hand_over(s)
+		check(s.count("iron") == 20 and s.count("helium") == Legacy.MOST and s.count("ice") == 0 and s.count("carbon") == 0 and s.items.size() == 2, "its ore comes along (%s)" % [s.items])
+		check(s.tier("laser") == 2 and s.tier("oxygen") == 3 and s.tiers.size() == 2, "its equipment too, as far as there is such a thing (%s)" % [s.tiers])
+		check(s.codex.has("moon") and s.codex.has("iron") and not s.codex.has("krypton"), "and what it had discovered (%s)" % [s.codex.keys()])
+		check(said.contains("20 Iron") and said.contains("mining beam") and s.step == 0, "it says so, and the story begins at the beginning (%s)" % said)
+		check(not Legacy.there() and Legacy.hand_over(GameState.new()) == "", "only once")
 
 func _put(path: String, text: String) -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -2128,6 +2159,14 @@ func test_layout() -> void:
 			g.state.codex[id] = true
 		await _settle(g, h)
 		_inspect(h, view, shape + " on foot")
+		# messages stay on the screen, however much they have to say
+		h.toast("info", "Aboard from your first journey", "99 Iron, 99 Carbon, 99 Water ice, 99 Helium-3, mining beam, oxygen tanks, main engines")
+		h.toast("codex", "Mandjet and Mahilani", "New place in the codex")
+		h.toast("info", "Survey run abandoned", "Fly through the blue ring to start again")
+		await _settle(g, h)
+		for p: Control in h._toasts.get_children():
+			check(Rect2(Vector2.ZERO, view).encloses(p.get_global_rect()), "%s: a message stays on the screen (%s)" % [shape, p.get_global_rect()])
+		_inspect(h, view, shape + " messages")
 		# the orange mark is on the goal when that is in view, and at the edge of the screen when it is not
 		g.story.jump_to("dish")
 		for turn: float in [0.0, PI]:

@@ -98,16 +98,27 @@ No graphics card? Mesa's software driver is enough: `sudo apt install mesa-vulka
 
 ## Signing
 
-Android installs an update only if it is signed with the same key as the version on the phone.
+Android installs an update only if it is signed with the same key as the version on the phone. If not, the old one has to
+be uninstalled first, and its progress goes with it. So there are two keys:
 
-* Without settings, the script makes a debug key in `build/debug.keystore`. Good for your own phone. Keep the file if you
-  want to install later builds over earlier ones.
-* For a release, make a key once and keep it safe. If it is lost, nobody can update the game any more.
+* **The test key**, `tools/test.keystore`. The script takes it by itself, here and on GitHub, so that every test build
+  installs over the one before. It is public, and anybody can sign anything with it: never publish with it.
+* **The real key**, for players. Make it once, and keep it safe and out of this repository. If it is lost, nobody can
+  update the game any more.
 
   ```bash
   keytool -genkeypair -keystore release.keystore -alias solarhorizon -keyalg RSA -keysize 4096 -validity 10000
-  KEYSTORE=$PWD/release.keystore KEYSTORE_USER=solarhorizon KEYSTORE_PASS=... tools/build_apk.sh
+  KEYSTORE=$PWD/release.keystore KEYSTORE_USER=solarhorizon KEYSTORE_PASS=... tools/build_apk.sh publish
   ```
+
+  With `publish` the script stops if one of the three is missing, or if the APK comes out signed with the test key.
+
+A version with the real key does not install over a test build. Testers have to uninstall that one, once.
+
+**What carries over.** From one test build to the next, everything. Version 0.1, the game before the rebuild, kept its
+journey in `save_data.json`. That journey cannot go on, because the story and the places are new. But if the file is there,
+its ore, its mining beam, oxygen tanks and engines, and its discoveries come aboard with a new journey, and the title says so
+(`src/core/legacy.gd`). It is there on a computer, and on a phone if 0.1 was signed with the key you build with now.
 
 Google Play wants an app bundle (AAB) instead of an APK, with big files split off into asset packs. That needs Godot's
 Gradle build and is not set up here.
@@ -115,12 +126,20 @@ Gradle build and is not set up here.
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on pushes to `main` and to branches that start with `claude/`, on pull requests to
-`main`, and by hand (*Actions → CI → Run workflow*). It runs everything under *Check*, builds the APK and keeps it as the
-artifact `SolarHorizon-apk`.
+`main`, and by hand (*Actions → CI → Run workflow*). It runs everything under *Check*, builds the APK with the test key and
+keeps it as the artifact `SolarHorizon-test-apk`. It uses no secrets: it builds whatever anybody proposes.
 
-To sign those builds with your own key, add three repository secrets: `KEYSTORE_BASE64` (`base64 -w0 release.keystore`),
-`KEYSTORE_USER` and `KEYSTORE_PASS`. Without them every build gets a new throwaway key, and has to be uninstalled before
-the next one goes on.
+`.github/workflows/publish.yml` builds the APK for players: only by hand (*Actions → Publish → Run workflow*), only from
+`main`, and only after somebody has approved the run. Until then GitHub does not give it the key. To set that up, once:
+
+1. *Settings → Environments → New environment*, with the name `production`.
+2. There, under *Required reviewers*, yourself, and under *Deployment branches and tags*, only `main`.
+3. Under *Environment secrets*, `KEYSTORE_BASE64` (`base64 -w0 release.keystore`), `KEYSTORE_USER` and `KEYSTORE_PASS`.
+
+If they are among the secrets of the repository already, take them out there, because every workflow on every branch can
+read those. For public repositories all of this is free ([GitHub's rules][environments]).
+
+[environments]: https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments
 
 ## Developer scenes
 

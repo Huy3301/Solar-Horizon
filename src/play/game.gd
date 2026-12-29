@@ -192,6 +192,13 @@ func new_game() -> void:
 	_set_foot(true)
 	state.learn("earth")
 
+## What the first version of the game left behind comes aboard.
+func inherit() -> void:
+	var got := Legacy.hand_over(state)
+	if got != "":
+		_apply_upgrades()
+		toast.emit("info", "Aboard from your first journey", got)
+
 func load_game(s: GameState) -> void:
 	_forget()
 	state = s

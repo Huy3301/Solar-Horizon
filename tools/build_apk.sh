@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Builds build/SolarHorizon.apk and checks it.
-#   GODOT=/path/to/godot tools/build_apk.sh [debug]
+#   GODOT=/path/to/godot tools/build_apk.sh [debug|publish]
 # Needs the Godot 4.7.2 export templates, a JDK (17+) and the Android SDK (build-tools 35) set in the editor settings.
-# Signs with $KEYSTORE / $KEYSTORE_USER / $KEYSTORE_PASS, or makes a local debug key.
+# Signs with tools/test.keystore, always the same, so that every test build installs over the one before. That key is
+# public: never publish with it. "publish" takes the real one from $KEYSTORE, $KEYSTORE_USER and $KEYSTORE_PASS, and
+# stops if one of them is missing. Without "publish" they work too, for whoever has a test key of their own.
 # With PLAIN_GODOT=1 it takes Godot as it is, without tools/patch_engine.py.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -10,13 +12,15 @@ GODOT=${GODOT:-godot}
 APK=build/SolarHorizon.apk
 mkdir -p build
 touch build/.gdignore
-KEYSTORE=${KEYSTORE:-$PWD/build/debug.keystore}
+TEST_KEY=c68b0a9c7caff78f9e719ababc3d0e8caebb6e4de305535f633180eef60a9ee5          # SHA-256 of its certificate
+if [ "${1:-}" = publish ]; then
+	[ -f "${KEYSTORE:-}" ] && [ -n "${KEYSTORE_USER:-}" ] && [ -n "${KEYSTORE_PASS:-}" ] ||
+		{ echo "To publish, set KEYSTORE (a file), KEYSTORE_USER and KEYSTORE_PASS. See docs/BUILD.md, Signing."; exit 1; }
+fi
+KEYSTORE=${KEYSTORE:-$PWD/tools/test.keystore}
 KEYSTORE_USER=${KEYSTORE_USER:-androiddebugkey}
 KEYSTORE_PASS=${KEYSTORE_PASS:-android}
-if [ ! -f "$KEYSTORE" ]; then
-	keytool -genkeypair -keystore "$KEYSTORE" -alias "$KEYSTORE_USER" -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" \
-		-keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-fi
+[ -f "$KEYSTORE" ] || { echo "No such key: $KEYSTORE"; exit 1; }
 export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$KEYSTORE GODOT_ANDROID_KEYSTORE_RELEASE_USER=$KEYSTORE_USER GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$KEYSTORE_PASS
 export GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$KEYSTORE GODOT_ANDROID_KEYSTORE_DEBUG_USER=$KEYSTORE_USER GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=$KEYSTORE_PASS
 MODE=release; [ "${1:-}" = debug ] && MODE=debug
@@ -100,5 +104,16 @@ sys.exit('\n'.join(bad) if bad else 0)
 PY
 [ -n "${PLAIN_GODOT:-}" ] || python3 tools/patch_engine.py --check "$APK"
 SIGNER=$(command -v apksigner || ls -d "${ANDROID_HOME:-/nonexistent}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
-[ -n "$SIGNER" ] && "$SIGNER" verify --verbose "$APK" 2>/dev/null | grep -E "^Verifie[sd]"
+if [ -n "$SIGNER" ]; then
+	"$SIGNER" verify --verbose "$APK" 2>/dev/null | grep -E "^Verifie[sd]"
+	BY=$("$SIGNER" verify --print-certs "$APK" 2>/dev/null | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+	echo "Key: $BY$([ "$BY" != $TEST_KEY ] || echo ' (the test key)')"
+	if [ "${1:-}" = publish ] && [ "$BY" = $TEST_KEY ]; then
+		rm -f "$APK"
+		echo "This is signed with the test key, which everybody has. Nobody should publish that."; exit 1
+	fi
+elif [ "${1:-}" = publish ]; then
+	rm -f "$APK"
+	echo "Without apksigner (Android SDK build-tools) nobody can say who signed this."; exit 1
+fi
 ls -la "$APK"

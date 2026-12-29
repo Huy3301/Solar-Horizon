@@ -4,6 +4,7 @@
 /android/
 *.tmp
 *.keystore
+!/tools/test.keystore
 .DS_Store
 Thumbs.db
 *.log

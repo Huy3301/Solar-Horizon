@@ -26,8 +26,9 @@ and closes.
 
 1. Get `SolarHorizon.apk`. Every run of the [CI workflow](.github/workflows/ci.yml) keeps one under *Artifacts*, or
    [build it yourself](docs/BUILD.md).
-2. If an older Solar Horizon is on the phone, uninstall it first. It has the same name but another signature, and
-   Android refuses to put one over the other.
+2. If there is a Solar Horizon on the phone and Android refuses to update it, that one has another signature, such as all
+   builds of version 0.1 and those GitHub made before version 1.1. Uninstall it first. Its progress is lost with it. Later
+   test builds install over each other, and the journey goes on.
 3. Open the file on the phone and allow the installation.
 
 If the phone refuses:

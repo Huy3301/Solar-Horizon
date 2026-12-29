@@ -111,6 +111,7 @@ func _on_chosen(what: String) -> void:
 		hud.title.close()
 		game.new_game()
 		game.begin(false)
+		game.inherit()
 		return
 	_begin_swap("continue")
 

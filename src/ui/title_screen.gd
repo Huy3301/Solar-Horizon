@@ -14,7 +14,8 @@ var _menu: VBoxContainer
 var _shade: TextureRect
 var _credits: Control
 var _ask: Control
-var _note: Control                     ## the graphics stepped back
+var _note: Control                     ## the graphics stepped back, or there is a journey from the first version
+var _old := false
 var _a := 0.0
 var _going := false
 
@@ -56,6 +57,7 @@ func open() -> void:
 	for c in _menu.get_children():
 		c.queue_free()
 	var s := GameState.read()
+	_old = s == null and Legacy.there()
 	if s:
 		var b := Look.button("Continue", "", true)
 		b.pressed.connect(_choose.bind("continue"))
@@ -190,8 +192,11 @@ func tick(dt: float) -> void:
 	_box.position = Vector2(x, top)
 	_menu.position = Vector2(x - 2.0, maxf(size.y - margins.w - 22.0 - high, top + 110.0))
 	_menu.size = Vector2(COLUMN, 10)
-	_note.visible = Quality.note != "" and not _credits
-	(_note.get_child(0) as Label).text = Quality.note
+	var words := Quality.note
+	if words == "" and _old:
+		words = "This is a new game with a new story, so your earlier journey cannot go on. Its ore and equipment come aboard when you start."
+	_note.visible = words != "" and not _credits
+	(_note.get_child(0) as Label).text = words
 	_note.size = Vector2.ZERO
 	_note.position = size - Vector2(margins.z, margins.w) - _note.size - Vector2(10, 10)
 	if _credits:

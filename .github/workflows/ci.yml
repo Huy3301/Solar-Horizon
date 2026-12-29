@@ -91,24 +91,13 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers xvfb
 
-      # Without a KEYSTORE_BASE64 secret every build is signed with a new throwaway key,
-      # and Android only installs it over an older build after that one is uninstalled.
+      # Signed with tools/test.keystore, so every build installs over the one before. The real key is for publish.yml alone:
+      # no secret is ever used here, where anybody's branch or pull request gets built.
       - name: Build
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_USER: ${{ secrets.KEYSTORE_USER }}
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            export KEYSTORE=$RUNNER_TEMP/release.keystore
-          else
-            unset KEYSTORE_USER KEYSTORE_PASS
-          fi
-          tools/build_apk.sh
+        run: tools/build_apk.sh
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SolarHorizon-apk
+          name: SolarHorizon-test-apk
           path: build/SolarHorizon.apk
           compression-level: 0

@@ -231,7 +231,11 @@ func toast(kind: String, head: String, text: String) -> void:
 	h.add_child(v)
 	v.add_child(Look.label(head, "semi", 16))
 	if text != "":
-		v.add_child(Look.label(text, "text", 14, Look.DIM))
+		var l := Look.label(text, "text", 14, Look.DIM)
+		if l.get_minimum_size().x > 262.0:                  # as wide as the column of messages has room for
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.custom_minimum_size.x = 262.0
+		v.add_child(l)
 	h.add_child(Look.gap(0))
 	_toasts.add_child(p)
 	p.modulate.a = 0.0

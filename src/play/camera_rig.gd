@@ -12,6 +12,26 @@ const ASIDE := 0.62                    ## radians: a parked ship is looked at fr
 const CLEAR := 11.0                    ## no way from one view to the other leads closer past the middle of the ship, in metres
 const FINE_ON_FOOT := 18.7             ## so far from the camera reaches the finer half of the shadow map, in metres
 
+## A value that follows its goal without a jerk. Even when the goal leaps, it gets going as gently as it arrives.
+class Soft:
+	var x: float
+	var v := 0.0
+
+	func _init(at: float) -> void:
+		x = at
+
+	## It is 2 / rate seconds behind.
+	func follow(goal: float, rate: float, dt: float) -> void:
+		var d := x - goal
+		var c := (v + d * rate) * dt
+		var e := exp(-rate * dt)
+		v = (v - c * rate) * e
+		x = goal + (d + c) * e
+
+	func put(at: float) -> void:
+		x = at
+		v = 0.0
+
 var world: World
 var ship: Ship
 var hero: Astronaut
@@ -27,6 +47,7 @@ var orbit_pitch := 0.16
 var orbit_target := Vector3.ZERO
 
 var _free := Vector2.ZERO              # looking around the ship
+var _free_speed := Vector2.ZERO        # and how fast the view swings back from there
 var _free_idle := 0.0
 var _look_idle := 0.0
 var _q := Quaternion.IDENTITY
@@ -38,7 +59,7 @@ var _arc := 0.0                        # so far around the parked ship the camer
 var _blend := 1.0
 var _blend_len := 1.0
 var _turning := false
-var _fov := 62.0
+var _fov := Soft.new(62.0)
 var _t := 0.0
 var _orbit := 0.0
 var _pivot := Vector3.ZERO
@@ -46,10 +67,10 @@ var _pull := 1.0
 var _haste := 0.0                      # a wall is in the way: the camera comes closer, in a moment as fast as it can
 var _beside := 0.0                     # the eye is so far to the right of the head, or to the left (less than 0)
 var _reach := 4.1                      # distance to the player before anything gets in the way
-var _back := 17.5                      # behind the ship, above it, and how far the gaze is on the ship itself
-var _high := 4.4
-var _down := 0.0
-var _side := 0.0                       # so far round to the side the ship is looked at, in radians
+var _back := Soft.new(17.5)            # behind the ship, above it, and how far the gaze is on the ship itself
+var _high := Soft.new(4.4)
+var _down := Soft.new(0.0)
+var _side := Soft.new(0.0)             # so far round to the side the ship is looked at, in radians
 var _boarded := 0.0                    # -1, 1: the player climbed in from the left or right and goes on looking from there
 var _calm := 0.0                       # the view stays level, whatever the ship does
 var _glance := Vector3.ZERO
@@ -64,7 +85,7 @@ func _ready() -> void:
 	near = 0.12
 	far = 9.0e5
 	keep_aspect = Camera3D.KEEP_HEIGHT
-	fov = _fov
+	fov = _fov.x
 
 func on_rebased(xf: Transform3D) -> void:
 	transform = xf * transform
@@ -84,12 +105,13 @@ func switch(m: Mode, seconds := 1.1) -> void:
 	_boarded = 0.0
 	if m == Mode.SHIP and mode == Mode.FOOT and seconds > 0.0:
 		_boarded = 1.0 if (hero.position - ship.position).dot(ship.basis.x) > 0.0 else -1.0
-		_side = ASIDE * _boarded
+		_side.put(ASIDE * _boarded)
 	mode = m
 	_anchor = _followed()
 	_turning = true
 	_fresh = true
 	_free = Vector2.ZERO
+	_free_speed = Vector2.ZERO
 	if m == Mode.SHIP:
 		_q = ship.basis.get_rotation_quaternion()
 	elif m == Mode.FOOT:
@@ -151,9 +173,9 @@ func update(dt: float, look: Vector2) -> void:
 			_blend_len = maxf(_blend_len, absf(_arc) * 0.85)         # and around a ship it moves no faster than 35 metres a second
 		goal = Transform3D(Basis(q * _turn.slerp(Quaternion.IDENTITY, k2)), _between(_from.origin, goal.origin, k2))
 		goal.origin = _above_ground(goal.origin, 0.4)
-	_fov = lerpf(_fov, want_fov, 1.0 - exp(-dt * 3.0))
+	_fov.follow(want_fov, 6.0, dt)
 	# phones are wide: keep the vertical angle modest so the sides do not stretch
-	fov = _fov * 0.88
+	fov = _fov.x * 0.88
 	trauma = maxf(trauma - dt * 1.5, 0.0)
 	if trauma > 0.001:
 		var a := trauma * trauma
@@ -341,18 +363,23 @@ func _chase(dt: float, l: Vector2) -> Transform3D:
 	_free.x -= l.x
 	_free.y = clampf(_free.y + l.y, -1.1, 1.2)
 	var landed := ship.phase == Ship.Phase.LANDED
-	if _free_idle > (6.0 if landed else 1.4):
-		_free *= exp(-dt * 2.2)
+	if _free_idle > (6.0 if landed else 1.4):              # the same as in Soft, for both ways at once
+		var c := (_free_speed + _free * 4.4) * dt
+		var e := exp(-dt * 4.4)
+		_free_speed = (_free_speed - c * 4.4) * e
+		_free = (_free + c) * e
+	else:
+		_free_speed = Vector2.ZERO
 	var up := world.up_at(ship.position)
 	# near the ground the view stays level while the ship leans and brakes: that is how one sees that it does
 	var steady := landed or ship.phase == Ship.Phase.LANDING or ship.phase == Ship.Phase.TAKEOFF
+	_calm = move_toward(_calm, 1.0 if steady else 0.0, 1.0 if _fresh else dt * 1.4)
 	var goal := ship.basis.get_rotation_quaternion()
-	if steady:
+	if _calm > 0.0:
 		var f := ship.forward()
 		f -= up * f.dot(up)
 		if f.length() > 0.1:
-			goal = Basis.looking_at(f.normalized(), up).get_rotation_quaternion()
-	_calm = move_toward(_calm, 1.0 if steady else 0.0, dt * 1.4)
+			goal = goal.slerp(Basis.looking_at(f.normalized(), up).get_rotation_quaternion(), smoothstep(0.0, 1.0, _calm))
 	_q = _q.slerp(goal, 1.0 if _fresh else 1.0 - exp(-dt * lerpf(5.2, 2.6, _calm)))
 	var b := Basis(_q)
 	# once it stands the view drifts round to the side with the door
@@ -361,13 +388,13 @@ func _chase(dt: float, l: Vector2) -> Transform3D:
 		_boarded = 0.0
 	elif _boarded != 0.0:
 		door = _boarded
-	_side = lerpf(_side, ASIDE * door if landed else 0.0, 1.0 if _fresh else 1.0 - exp(-dt * (1.0 if landed else 2.0)))
-	var look := b * Basis.from_euler(Vector3(_free.y, _free.x + _side, 0.0), EULER_ORDER_YXZ)
+	if _fresh:
+		_side.put(ASIDE * door if landed else 0.0)
+	else:
+		_side.follow(ASIDE * door if landed else 0.0, 2.0 if landed else 4.0, dt)
+	var look := b * Basis.from_euler(Vector3(_free.y, _free.x + _side.x, 0.0), EULER_ORDER_YXZ)
 	var k := clampf(ship.speed / 500.0, 0.0, 1.0)
 	var ease := 1.0 if _fresh else 1.0 - exp(-dt * 3.0)
-	if _fresh:
-		_lift = 0.0
-	_fresh = false
 	var back := lerpf(17.5, 21.0, k) + (3.5 if ship.boost else 0.0)
 	var high := 4.4
 	var down := 0.0
@@ -387,11 +414,18 @@ func _chase(dt: float, l: Vector2) -> Transform3D:
 			back = lerpf(16.0, 23.0, far_)
 			high = lerpf(3.4, 10.5, far_)
 			down = lerpf(0.9, 0.55, far_)
-	_back = lerpf(_back, back, ease)
-	_high = lerpf(_high, high, ease)
-	_down = lerpf(_down, down, ease)
+	if _fresh:
+		_lift = 0.0
+		_back.put(back)
+		_high.put(high)
+		_down.put(down)
+	else:
+		_back.follow(back, 6.0, dt)
+		_high.follow(high, 6.0, dt)
+		_down.follow(down, 6.0, dt)
+	_fresh = false
 	_sway = _sway.lerp(Vector3(-ship.steer.x * 1.6, ship.steer.y * -0.9, 0.0), 1.0 - exp(-dt * 2.6))
-	var p := ship.position + look * (Vector3(0, _high, _back) + _sway)
+	var p := ship.position + look * (Vector3(0, _high.x, _back.x) + _sway)
 	p += up * _clearance(p, up, dt)
 	var ahead := ship.position + b * Vector3(-_sway.x * 0.8, 1.6, 0) - look.z * 26.0
 	var on := ship.position + up * 1.0
@@ -400,7 +434,7 @@ func _chase(dt: float, l: Vector2) -> Transform3D:
 		_glance = _glance.lerp(to.limit_length(60.0) * 0.30, ease)
 	else:
 		_glance = _glance.lerp(Vector3.ZERO, ease)
-	var target := ahead.lerp(on + _glance, _down)
+	var target := ahead.lerp(on + _glance, _down.x)
 	var d := (target - p).normalized()
 	var u := look.y if absf(d.dot(look.y)) < 0.98 else up
 	return Transform3D(Basis.looking_at(d, u), p)

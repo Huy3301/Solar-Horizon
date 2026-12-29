@@ -1954,8 +1954,94 @@ func test_camera() -> void:
 					hidden.append("%d m, %d degrees" % [far, turn])
 		check(hidden.is_empty(), "%s: the goal is never behind the astronaut %s" % [at[0], hidden])
 		check(swaps == 0, "%s: and the camera then stays on that side (%d changes)" % [at[0], swaps])
+	# whatever begins on a flight, the view gets going gently and does not jerk
+	var shook := Settings.shake
+	Settings.shake = false
+	var shown := StatusLayer.new()
+	shown.game = g
+	for id: String in ["earth", "moon"]:
+		var d := Db.site(id)
+		g.story.jump_to("free")
+		g._on_reference(id)
+		g._enter(id, d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.leave_ship()
+		var eye := Eye.new(g)
+		eye.watch("standing there", 3.0)
+		g.board()
+		eye.watch("climbing in", 6.0)
+		near(shown.height(), 0.0, 0.5, "%s: on the pad the ship is 0 m high" % id)
+		g.land_or_launch()
+		eye.watch("taking off", 12.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+		eye.watch("flying", 2.5)
+		eye.look = Vector2(0.03, 0.01)
+		eye.watch("looking round", 0.5)
+		eye.look = Vector2.ZERO
+		eye.watch("looking ahead again", 5.0)
+		g.controls.boost = true
+		eye.watch("boost", 1.5)
+		g.controls.boost = false
+		eye.watch("no boost", 2.0)
+		g.land_or_launch()
+		eye.watch("coming down", 60.0, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+		eye.watch("being down", 6.0)
+		g.leave_ship()
+		eye.watch("climbing out", 4.0)
+		check(g.ship.phase == Ship.Phase.LANDED and g.on_foot, "%s: up, around, down and out" % id)
+		check(eye.turn[0] < 18.0, "%s: the view turns without a jerk (%.0f deg/s in one step, %s)" % [id, eye.turn[0], eye.turn[1]])
+		check(eye.move[0] < 6.0, "%s: it moves without one (%.1f m/s, %s)" % [id, eye.move[0], eye.move[1]])
+		check(eye.zoom[0] < 12.0, "%s: so does the zoom (%.0f deg/s, %s)" % [id, eye.zoom[0], eye.zoom[1]])
+	Settings.shake = shook
+	shown.free()
 	g.queue_free()
 	await process_frame
+
+## Watches the view: how much its turning, its way around the ship and its zoom change from one step to the next.
+class Eye:
+	const DT := 1.0 / 60.0
+	var g: Game
+	var look := Vector2.ZERO               ## the player's finger. What it does at once is no jerk
+	var turn: Array = [0.0, ""]            ## the greatest change, and when
+	var move: Array = [0.0, ""]
+	var zoom: Array = [0.0, ""]
+	var _at := Transform3D.IDENTITY
+	var _off := Vector3.ZERO
+	var _fov := 0.0
+	var _speeds: Array = []                # of all three, a step ago
+	var _moves := -1
+
+	func _init(game: Game) -> void:
+		g = game
+
+	func watch(part: String, seconds: float, done := Callable()) -> void:
+		var steps := roundi(seconds / DT)
+		while steps > 0 and not (done.is_valid() and done.call()):
+			steps -= 1
+			g.world._loaded(g.world._loading)
+			g.controls.look = look
+			g.step(DT)
+			var at := g.cam.transform
+			var off := at.origin - (g.hero.position if g.on_foot else g.ship.position)
+			var q := (_at.basis.inverse() * at.basis).get_rotation_quaternion()
+			var now: Array = [Vector3(q.x, q.y, q.z) * signf(q.w) * 2.0 / DT, (off - _off) / DT, (g.cam.fov - _fov) / DT]
+			if look != Vector2.ZERO or _moves != g.world.moves:
+				now = []                               # render space has moved, or the finger
+			if now and _speeds:
+				_worst(turn, rad_to_deg((now[0] - _speeds[0]).length()), part)
+				if g.ship.phase != Ship.Phase.LANDED:  # climbing in and out it goes from one to the other
+					_worst(move, (now[1] - _speeds[1]).length(), part)
+				_worst(zoom, absf(now[2] - _speeds[2]), part)
+			_speeds = now
+			_at = at
+			_off = off
+			_fov = g.cam.fov
+			_moves = g.world.moves
+
+	func _worst(what: Array, much: float, part: String) -> void:
+		if much > what[0]:
+			what[0] = much
+			what[1] = part
 
 ## Every thing stands in its own light. Once the whole landscape went dark whenever the camera was in the shade of a hill.
 func test_light() -> void:

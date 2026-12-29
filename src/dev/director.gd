@@ -229,6 +229,8 @@ func simulate(c: Dictionary) -> void:
 		k.use = c.get("use", false)
 		var l: Array = c.get("look", [0, 0])
 		k.look = Vector2(l[0], l[1]) * DT
+		if i == 0 and c.has("tap"):               # in the picture, too: a "tap" of its own takes a step nobody sees
+			k.tap(c["tap"])
 		game.step(DT)
 		if ui and ui.has_method("tick"):
 			ui.call("tick", DT)

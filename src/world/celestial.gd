@@ -29,6 +29,7 @@ var _low: ArrayMesh
 var _high: ArrayMesh
 
 const RIM := {
+	"jupiter": [Color(0.20, 0.40, 0.70), 5.0], "saturn": [Color(0.36, 0.54, 0.79), 4.2],
 	"earth": [Color(0.42, 0.68, 1.0), 2.6], "venus": [Color(1.0, 0.86, 0.60), 2.4], "mars": [Color(0.85, 0.62, 0.48), 4.5],
 	"titan": [Color(0.95, 0.62, 0.25), 1.8], "pluto": [Color(0.35, 0.55, 0.95), 5.5], "uranus": [Color(0.55, 0.85, 0.95), 2.5],
 	"neptune": [Color(0.35, 0.55, 1.0), 2.5], "triton": [Color(0.5, 0.65, 0.9), 6.0]}
@@ -233,6 +234,7 @@ func set_detail(id: String, on: bool) -> void:
 
 func update(world: World, cam: Vector3, exposure: float) -> void:
 	var list: Array = []
+	var polar := Vector4(0, 0, 0, 1)
 	for id: String in globes:
 		var g: Globe = globes[id]
 		var rel := world.body_offset(g.body, cam)
@@ -262,6 +264,8 @@ func update(world: World, cam: Vector3, exposure: float) -> void:
 		# the giants are wider than they are high. Their cloud tops, close up, are a ball like any ground: it becomes one on the way
 		var oblate := Vector3(1.0, 1.0 - g.body.oblate * smoothstep(2.4, 8.0, 1.0 / g.ang), 1.0)
 		g.mat.set_shader_parameter("oblate", oblate)
+		if g.body == world.ref and oblate.y < 1.0:
+			polar = Vector4(basis.y.x, basis.y.y, basis.y.z, oblate.y)
 		g.mat.set_shader_parameter("to_sun", to_sun)
 		g.mat.set_shader_parameter("sun_e", Vector3(e, e, e))
 		g.mat.set_shader_parameter("haze_front", 2.0 if g.body == world.ref and world.air != null else 0.0)
@@ -274,3 +278,5 @@ func update(world: World, cam: Vector3, exposure: float) -> void:
 			g.ring_mat.set_shader_parameter("ang", g.ang)
 			g.ring_mat.set_shader_parameter("to_sun", to_sun)
 			g.ring_mat.set_shader_parameter("sun_e", Vector3(e, e, e))
+	if world.dome.visible:
+		(world.dome.material_override as ShaderMaterial).set_shader_parameter("polar", polar)

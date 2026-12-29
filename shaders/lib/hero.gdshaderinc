@@ -48,6 +48,15 @@ void fragment() {
 	vec3 e = env_light(al, orm.b, rough, spec, orm.r, nw, vw);
 	float ndv = clamp(dot(nw, vw), 0.0, 1.0);
 	e += (sh_amb_sky * 0.30 + sh_shine * 0.35 + sh_sun_e * lit * 0.028) * edge * pow(1.0 - ndv, 3.5) * (dot(nw, sh_up) * 0.4 + 0.6) * orm.r;
+	// Only coated glass catches a crisp reflected horizon, even at low texture LOD.
+	if (COLOR.r > 0.5) {
+		vec3 bounce = min((sh_amb_sky + sh_shine) / A_PI, vec3(0.8));
+		float sky = smoothstep(-0.55, 0.8, dot(nw, sh_up));
+		float h = dot(reflect(-vw, nw), sh_up);
+		float band = 1.0 - smoothstep(0.0, 0.12 + rough * 0.3, abs(h));
+		vec3 coating = mix(vec3(0.36, 0.72, 1.0), al, orm.b);
+		e += coating * (band * sh_ground_k + sky * 0.12) * (bounce + 0.035 * sh_sun_e * lit) * orm.r;
+	}
 	e += lamp_color * COLOR.g * lamp * 2.4;
 	if (heat > 0.001) {
 		float w = pow(clamp(dot(v_wn, heat_dir), 0.0, 1.0), 1.6);

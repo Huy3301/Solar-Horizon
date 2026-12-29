@@ -44,7 +44,11 @@ void vertex() {
 	if (haze_front > 0.5) {
 		vec3 tr = vec3(1.0);
 		vec3 ro = CAMERA_POSITION_WORLD - sh_center;
-		vec3 rd = normalize(dir);
+		// The same spherical frame as sky_dome, before projecting the oblate disk.
+		vec3 axis = body_basis[1];
+		float stretch = 1.0 / oblate.y - 1.0;
+		ro += axis * dot(ro, axis) * stretch;
+		vec3 rd = normalize(dir + axis * dot(dir, axis) * stretch);
 		float b = dot(ro, rd);
 		float s = b * b - dot(ro, ro) + sh_atm_top * sh_atm_top;
 		if (s > 0.0) {
@@ -56,7 +60,7 @@ void vertex() {
 				t1 = g > 0.0 ? max(-b - sqrt(g), t0) : 0.5 * (t0 + t1);
 			}
 			atm_march(ro, rd, t0, t1, 12, haze_front > 1.5 ? 1 : 0, 1.0, lr, lm, lms, tr);
-			float c = dot(rd, sh_sun_dir);
+			float c = dot(-v_view, sh_sun_dir);
 			v_ins = (lr * phase_r(c) + lm * phase_m(c, sh_atm_g) + lms) * sh_sun_e;
 			v_tr = tr;
 		}
@@ -70,10 +74,24 @@ void fragment() {
 	vec3 d = normalize(v_d);
 	vec3 ng = normalize(v_n);
 	vec3 v = normalize(v_view);
-	vec4 a = texture(tex_albedo, d);
+	// The colour and normal cubes have different resolutions. At a face
+	// boundary, keep both samples on the same face and preserve the original
+	// gradients so the tiny correction cannot select a coarser mip.
+	vec3 dx = dFdx(d);
+	vec3 dy = dFdy(d);
+	vec3 uv = d;
+	if (gas > 0.5) {
+		vec3 ad = abs(d);
+		float major = max(ad.x, max(ad.y, ad.z));
+		float second = max(min(ad.x, ad.y), min(max(ad.x, ad.y), ad.z));
+		float width = clamp(max(length(dx), length(dy)), 0.004, 0.015);
+		vec3 axis = ad.x == major ? vec3(1, 0, 0) : (ad.y == major ? vec3(0, 1, 0) : vec3(0, 0, 1));
+		uv += sign(d) * axis * max(0.0, width - (major - second));
+	}
+	vec4 a = textureGrad(tex_albedo, uv, dx, dy);
 	vec3 n = ng;
 	if (has_normal > 0.5) {
-		n = normalize(body_basis * (texture(tex_normal, d).xyz * 2.0 - 1.0));
+		n = normalize(body_basis * (textureGrad(tex_normal, uv, dx, dy).xyz * 2.0 - 1.0));
 	}
 	float ndl = dot(n, to_sun);
 	float g = dot(ng, to_sun);
@@ -84,6 +102,11 @@ void fragment() {
 		sh = max(sh, 0.0) * smoothstep(-0.02, 0.12, g) + 0.03 * smoothstep(-0.2, 0.15, g);
 	}
 	vec3 col = grade_albedo(a.rgb);
+	if (gas > 0.5) {
+		// Give the mapped cloud belts contrast without adding procedural stripes.
+		float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		col = max(mix(vec3(luma), col, 1.24) * (0.79 + 0.54 * luma), vec3(0.0));
+	}
 	float spec = 0.0;
 	if (has_ocean > 0.5) {
 		// the detailed map holds land colours right across the sea and the shoreline in its alpha;
@@ -111,9 +134,16 @@ void fragment() {
 		float u = (length(p + sb * t) - ring.x) / (ring.y - ring.x);
 		lit *= 1.0 - 0.75 * texture(ring_tex, vec2(u, 0.5)).a * step(0.0, t) * step(0.0, u) * step(u, 1.0);
 	}
-	float rim = pow(1.0 - ndv, rim_power);
-	lit += haze_front > 1.5 ? vec3(0.0) : rim_color * rim * (smoothstep(-0.25, 0.35, g)) * 0.5;
-	lit *= mix(1.0, 0.42 + 0.58 * pow(max(ndv, 0.0), 0.45), gas);
+	float rim = pow(clamp(1.0 - ndv, 0.0, 1.0), rim_power);
+	if (gas > 0.5) {
+		lit *= 0.42 + 0.58 * pow(ndv, 0.45);
+		// At grazing incidence the warm cloud tops give way to a thinner, cool limb.
+		float dusk = (1.0 - smoothstep(0.0, 0.36, abs(g))) * smoothstep(-0.18, 0.04, g);
+		lit += col * vec3(0.045, 0.022, 0.014) * dusk;
+	}
+	if (haze_front < 1.5) {
+		lit += rim_color * rim * smoothstep(-0.25, 0.35, g) * mix(0.5, 0.24, gas);
+	}
 	lit *= sun_e;
 	if (night_gain > 0.0) {
 		float nl = texture(tex_night, d).r;

@@ -5,6 +5,7 @@ render_mode unshaded, skip_vertex_transform, cull_disabled, depth_draw_never, bl
 // The same mesh draws the blue sky from the ground and the glowing limb from orbit.
 #include "res://shaders/lib/atmo.gdshaderinc"
 
+uniform vec4 polar = vec4(0.0, 0.0, 0.0, 1.0);  // spin axis and polar radius in equatorial radii
 uniform float overlap = 0.12;          // how far the limb reaches in over the disc
 uniform float drop = 0.0;              // how far the ground in view lies below the datum
 
@@ -17,6 +18,9 @@ varying float v_t;
 void vertex() {
 	// UV.x = azimuth 0..1, UV.y = elevation row 0..1
 	vec3 ro = CAMERA_POSITION_WORLD - sh_center;
+	// March in the spherical coordinates of the air tables. Flatten the rays
+	// again for projection so the limb stays on the cloud tops at both poles.
+	ro += polar.xyz * dot(ro, polar.xyz) * (1.0 / polar.w - 1.0);
 	float gr = sh_radius - drop;
 	float r = max(length(ro), gr + 0.5);
 	vec3 up = ro / r;
@@ -52,6 +56,7 @@ void vertex() {
 	v_r = lr;
 	v_m = lm;
 	v_ms = lms;
+	rd += polar.xyz * dot(rd, polar.xyz) * (polar.w - 1.0);
 	v_rd = rd;
 	v_t = dot(tr, vec3(0.33333));
 	vec4 cp = PROJECTION_MATRIX * vec4((VIEW_MATRIX * vec4(rd, 0.0)).xyz * 100.0, 1.0);

@@ -7,9 +7,11 @@ extends RefCounted
 ## Feet of the landing gear, seen from the middle of the ship (tools/models/ship.py).
 const LEGS: Array[Vector3] = [Vector3(0, 0, -4.2), Vector3(-2.97, 0, 3.6), Vector3(2.97, 0, 3.6)]
 ## Points under the hull and the wings: x, z, and how far the ground may stand up there over the plane of the feet.
-const BELLY: Array[Vector3] = [Vector3(0, 0, 0.75), Vector3(0, -7.6, 0.8), Vector3(0, 6.4, 0.8), Vector3(-6.4, 3.4, 1.2), Vector3(6.4, 3.4, 1.2), Vector3(-2.6, -1.0, 0.8), Vector3(2.6, -1.0, 0.8)]
+const BELLY: Array[Vector3] = [Vector3(0, 0, 0.75), Vector3(0, -7.6, 0.8), Vector3(0, 6.4, 0.8),
+		Vector3(-6.4, 5.0, 1.2), Vector3(6.4, 5.0, 1.2), Vector3(-2.6, -1.0, 0.8), Vector3(2.6, -1.0, 0.8)]
 ## Room it needs between rocks and buildings: x, z, radius.
-const ROOM: Array[Vector3] = [Vector3(0, 0.5, 4.2), Vector3(0, -6.4, 1.9), Vector3(0, 4.4, 5.6)]
+const ROOM: Array[Vector3] = [Vector3(0, 0.5, 4.2), Vector3(0, -6.4, 1.9), Vector3(0, 4.4, 5.6),
+		Vector3(-6.0, 5.1, 2.85), Vector3(6.0, 5.1, 2.85)]
 const STEEP := 0.055                       ## no landing where 1 - cos(slope) is more than this: 19 degrees
 const FLAT := 0.09                         ## radians: a place that leans less than this is taken without looking further
 const LOOKS := 26                          ## so many places are looked at closely, at most

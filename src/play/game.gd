@@ -107,8 +107,19 @@ func _ready() -> void:
 	scanner.game = self
 	vista.game = self
 	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(0, 0.6, -0.4)), Vector3(1.5, 1.35, 7.6))
-	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(2.62, 0.2, 3.6)), Vector3(1.0, 0.95, 3.6))
-	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(-2.62, 0.2, 3.6)), Vector3(1.0, 0.95, 3.6))
+	# Each cross-section runs through the hull. A player starting inside can step clear
+	# without one engine pushing them straight into the other side of the ship.
+	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(0, 0.2, 3.6)), Vector3(3.62, 0.95, 3.6))
+	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(0, -0.44, 3.95)), Vector3(4.8, 0.14, 2.38))
+	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(0, -0.51, 5.0)), Vector3(6.54, 0.10, 1.62))
+	# At helmet height the tips turn up and back. Leave the space below them open.
+	for side: float in [-1.0, 1.0]:
+		var inner := ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(side * 6.71, -0.40, 5.68)), Vector3(0.17, 0.11, 1.14))
+		var outer := ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(side * 7.06, -0.22, 6.0)), Vector3(0.18, 0.11, 1.0))
+		# The two narrow pieces are part of one wing. The camera must pull in
+		# immediately, just as it does for the rest of the hull.
+		inner.core = inner.half
+		outer.core = outer.half
 	world.rebased.connect(_on_rebased)
 	world.reference_changed.connect(_on_reference)
 	world.surface_ready.connect(func(_id: String) -> void: _ensure_site())

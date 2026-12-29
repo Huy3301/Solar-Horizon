@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -1239,6 +1239,13 @@ func test_landing() -> void:
 	g.begin(false)
 	g.state.tiers["drive"] = 4
 	g.story.jump_to("free")
+	for side: float in [-1.0, 1.0]:
+		var feet := Vector3(side * 6.1, -Ship.GEAR_HEIGHT, 5.7)
+		check(g.ship_solids.resolve(feet, Astronaut.RADIUS, Astronaut.HEIGHT, Astronaut.STEP).hit, "the low wing blocks a helmet")
+		var eye := Vector3(side * 6.71, -0.43, 1.0)
+		check(g.ship_solids.ray(eye, Vector3.BACK, 6.0, true) < 4.0, "the camera detects the rising tip of the wing")
+		feet.z = 1.0
+		check(not g.ship_solids.resolve(feet, Astronaut.RADIUS, Astronaut.HEIGHT, Astronaut.STEP).hit, "the path ahead of the wing stays open")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 43
 	var eye := Steady.new(g)
@@ -2169,6 +2176,96 @@ func test_light() -> void:
 			check(code.contains("v_lit = ") or code.contains("lib/terrain.gdshaderinc"), f + " knows the shade of hills")
 	check(lit_ones >= 7, "%d shaders are lit by the sun" % lit_ones)
 
+## Follow the actual boot nodes, including the rotations inherited from the hips.
+func test_gait() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	var a := g.hero
+	var pad := g.site.point("pad")
+	var c := Controls.new()
+	var steps: Array[float] = []
+	a.printed.connect(func(_at: Vector3, side: float) -> void: steps.append(side))
+	var boot := a._part("FootL")
+	for stick: float in [0.55, 1.0]:
+		a.place(pad, Vector3.FORWARD)
+		steps.clear()
+		c.steer = Vector2(0.0, stick)
+		var planted := Vector3.INF
+		var contacts := 0
+		var slip := 0.0
+		var high := 0.0
+		for i in 120:
+			a.simulate(1.0 / 60.0, c, Vector3.FORWARD)
+			if i < 24:
+				continue
+			var ankle := a.to_local(boot.global_position)
+			high = maxf(high, ankle.y)
+			# Only compare positions while the entire sole rests on the ground.
+			if boot.global_basis.y.dot(a.basis.y) > 0.99999 and absf(ankle.y - Astronaut.SOLE) < 0.001:
+				if planted != Vector3.INF:
+					contacts += 1
+					slip = maxf(slip, boot.global_position.distance_to(planted))
+				planted = boot.global_position
+			else:
+				planted = Vector3.INF
+		check(contacts >= 3 and slip < 0.003, "stick %.2f: boots stay planted (%d frames, %.4f m slip)" % [stick, contacts, slip])
+		check(high > (0.35 if stick > 0.9 else 0.20), "the trailing boot clears the ground (%.3f m)" % high)
+		check(steps.size() >= 4 and steps.count(-1.0) >= 2 and steps.count(1.0) >= 2, "both boots make prints")
+	# Boarding finishes the last stride as the suit fades. Its motion is now visual only.
+	var phase := a._phase
+	steps.clear()
+	a.appear(false, true)
+	for tick in 8:
+		a.fade(1.0 / 30.0)
+	check(a.there > 0.0 and a.there < 0.2 and a._phase != phase and steps.is_empty(),
+			"the stride continues through the boarding fade without leaving more prints")
+	a.appear(true)
+	# Against a wall the stick still calls for a run, but neither boot should step.
+	a.place(pad, Vector3.FORWARD)
+	var wall := Colliders.new()
+	wall.box(Transform3D(Basis.IDENTITY, Vector3(0, 1, -1)), Vector3(2, 1, 0.2))
+	a.solids = [[a.transform, wall]]
+	for i in 30:
+		a.simulate(1.0 / 30.0, c, Vector3.FORWARD)
+	steps.clear()
+	for i in 30:
+		a.simulate(1.0 / 30.0, c, Vector3.FORWARD)
+	check(steps.is_empty(), "no footsteps while pushing on a wall")
+	# Touch down, absorb the impact, then straighten up.
+	a.solids.clear()
+	a.place(pad, Vector3.FORWARD)
+	c.clear()
+	c.jump = true
+	a.simulate(1.0 / 60.0, c, Vector3.FORWARD)
+	c.jump = false
+	var hips := a._part("Hips")
+	var low := INF
+	var drop := 0.0
+	for i in 96:
+		var before := hips.position.y
+		a.simulate(1.0 / 60.0, c, Vector3.FORWARD)
+		if a.grounded:
+			drop = maxf(drop, before - hips.position.y)
+			low = minf(low, hips.position.y)
+	check(drop < 0.055 and hips.position.y - low > 0.07, "the knees absorb the landing over several frames")
+	# The floating station is firm underfoot, even though no soil is there to take a print.
+	var station := Db.site("jupiter")
+	g._on_reference("jupiter")
+	g._enter("jupiter", station["lon"], station["lat"])
+	var deck := g.site.point("pad")
+	a.place(deck, Vector3.FORWARD)
+	steps.clear()
+	c.steer = Vector2(0.0, 0.6)
+	for i in 30:
+		a.simulate(1.0 / 30.0, c, Vector3.FORWARD)
+	check(a.grounded and a.on_metal() and a.position.distance_to(deck) > 1.0 and steps.is_empty(),
+			"walking across the Jupiter station leaves no dusty prints")
+	g.queue_free()
+	await process_frame
+
 ## What the eye follows must never leap, and nothing may stutter or blink: a whole outing at 60 frames a second.
 func test_smooth() -> void:
 	var g := Game.new()
@@ -2678,6 +2775,17 @@ func test_sky() -> void:
 			g.cam.switch(CameraRig.Mode.SHIP, 0.0)
 			_fly(g, 0.5, func() -> bool: return false)
 			check(g.world.dust < 0.01, "and from 1500 m up the air is clear (%.2f)" % g.world.dust)
+	# A round atmosphere would detach from the poles of a flattened giant in orbit.
+	var giant := g.world.sol.get_body("jupiter")
+	g._on_reference(giant.id)
+	for distance: float in [7.0, 3.5, 0.8]:
+		g.world.enter(giant.id, 45.0, -10.0, giant.radius * distance)
+		g.world.update_view(Vector3.ZERO, 0.0, Vector3.DOWN)
+		var air_shape: Vector4 = (g.world.dome.material_override as ShaderMaterial).get_shader_parameter("polar")
+		var globe: Celestial.Globe = g.world.sky.globes[giant.id]
+		var shape: Vector3 = globe.mat.get_shader_parameter("oblate")
+		check(is_equal_approx(shape.y, air_shape.w) and (shape.y < 1.0 if distance > 2.0 else shape.y == 1.0),
+				"the atmosphere follows Jupiter’s polar radius on approach (%.3f)" % air_shape.w)
 	g.queue_free()
 	await process_frame
 

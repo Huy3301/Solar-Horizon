@@ -37,7 +37,6 @@ void fragment() {
 	if (glow > 0.0) {
 		metal = 0.0;
 	}
-	NORMAL = calm_normal(NORMAL, VIEW);
 	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vec3 vw = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	vec4 n1 = texture(tex_noise, UV * 0.13);
@@ -45,7 +44,7 @@ void fragment() {
 	float d = (n1.r * 0.6 + n2.a * 0.4 - 0.5) * grime;
 	al *= 1.0 + d * 0.45;
 	al = mix(al, dust_color, clamp(dust * (smoothstep(0.2, 0.95, dot(nw, sh_up)) * 0.75 + 0.35 * (1.0 - ao)) * (0.6 + n1.r), 0.0, 0.9));
-	rough = clamp(rough + d * 0.35 + dust * 0.2, 0.05, 1.0);
+	rough = calm_rough(NORMAL, clamp(rough + d * 0.35 + dust * 0.2, 0.05, 1.0));
 	ALBEDO = al * v_tr * (glow > 0.0 ? 0.15 : 1.0);
 	ROUGHNESS = rough;
 	METALLIC = metal;

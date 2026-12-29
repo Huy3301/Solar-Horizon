@@ -104,7 +104,7 @@ Should a level crash your phone's graphics driver, the game notices at the next 
 | | Low | Medium | High | Ultra |
 |---|---|---|---|---|
 | Resolution of the 3D picture | 60 % | 72 % | 85 % | 100 % |
-| Edge smoothing | 2× | 2× | 2× | 4× |
+| Edge smoothing | 2× | 4× | 4× | 4× |
 | Shadow map | 1024 | 2048 | 4096 | 4096 |
 | Rocks and plants | 35 % | 65 % | 100 % | 135 % |
 

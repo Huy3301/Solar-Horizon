@@ -10,11 +10,14 @@ global uniform vec3 sh_shine;          // light of the brightest world in the sk
 global uniform vec3 sh_shine_dir;
 
 // A pipe or a bevel narrower than a few pixels shows its highlight on one pixel and not on the next, and that sparkles
-// with every step. Where the surface turns this fast it is seen by its mean direction: towards the eye.
-// n and v in view space; call it only outside of branches, it reads the neighbouring pixels.
-vec3 calm_normal(vec3 n, vec3 v) {
-	float turn = length(dFdx(n)) + length(dFdy(n));
-	return normalize(mix(n, v, smoothstep(0.4, 1.1, turn)));
+// with every step. So a highlight is as wide as the surface turns within a pixel (Kaplanyan and others 2016, Tokuyoshi
+// and Kaplanyan 2019). The normal itself stays what it is: dust and daylight would swim with the eye otherwise.
+// Call it only outside of branches, it reads the neighbouring pixels.
+float calm_rough(vec3 n, float rough) {
+	vec3 dx = dFdx(n);
+	vec3 dy = dFdy(n);
+	float a = rough * rough;
+	return sqrt(sqrt(min(a * a + 0.5 * (dot(dx, dx) + dot(dy, dy)), 1.0)));
 }
 
 vec3 env_diffuse(vec3 n) {

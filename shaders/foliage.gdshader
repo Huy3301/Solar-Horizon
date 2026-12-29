@@ -1,6 +1,8 @@
 shader_type spatial;
-render_mode ambient_light_disabled, cull_disabled, specular_disabled;
+render_mode ambient_light_disabled, cull_disabled, specular_disabled, alpha_to_coverage;
 // Leaf cards. Light wraps around and shines through, wind comes in slow gusts.
+// Their outline is in the picture, not in the mesh. Coverage hands it to the edge smoothing all the same, so blades do
+// not crawl, and from afar they do not get thinner.
 #include "res://shaders/lib/lit.gdshaderinc"
 #include "res://shaders/lib/sunmap.gdshaderinc"
 global uniform float sh_time;
@@ -37,7 +39,9 @@ void vertex() {
 void fragment() {
 	vec4 c = texture(tex, UV);
 	ALPHA = c.a;
-	ALPHA_SCISSOR_THRESHOLD = 0.38;
+	ALPHA_SCISSOR_THRESHOLD = IN_SHADOW_PASS ? 0.38 : 0.12;
+	ALPHA_ANTIALIASING_EDGE = 0.26;                     // on top of the threshold: together 0.38 again
+	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(tex, 0));
 	vec3 al = mix(vec3(dot(c.rgb, vec3(0.3333))), c.rgb, saturation) * tone * v_tone;
 	al = mix(al * root, al, smoothstep(0.0, 0.6, v_h));
 	if (!FRONT_FACING) {

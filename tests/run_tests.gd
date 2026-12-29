@@ -5,7 +5,7 @@ extends SceneTree
 
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "drive", "astray", "landing", "safe", "flights", "dive", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "sites", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "relay", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "leave"]
 
 var passed := 0
 var failed := 0
@@ -340,6 +340,7 @@ func test_governor() -> void:
 	play.call(16.7, 400.0)
 	near(Quality.scale, top, 0.001, "and it comes back when there is room again")
 	await _steps_down()
+	await _fills_up()
 	Settings.quality = "auto"
 	Settings.tuned = ""
 	Quality.refresh()
@@ -402,6 +403,150 @@ func _steps_down() -> void:
 	Quality.survived()
 	g.queue_free()
 	await process_frame
+
+# ---------------------------------------------------------------- controls
+
+## Keys, a gamepad and fingers, each for itself: they have to do the same, and do it once.
+func test_controls() -> void:
+	root.size = Vector2i(1280, 576)
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	g.set_process(false)
+	var t := TouchLayer.new()
+	t.game = g
+	root.add_child(t)
+	var fly := func(seconds: float, hz := 30.0) -> void:
+		for i in roundi(seconds * hz):
+			t.feed(1.0 / hz)
+			g.step(1.0 / hz)
+			t.tick(1.0 / hz)
+	var up_there := func(throttle: float, look := Basis.IDENTITY, speed := 0.0) -> void:
+		g._set_foot(false)
+		g.locked = 0.0
+		g.dead = false
+		g.ship.place_flying(g.world.surface_point(g.site.point("pad")) + g.world.up_at(g.site.point("pad")) * 900.0, look, speed, throttle)
+		t.active = true
+		t.tick(0.03)
+	# ---- the throttle: how far it goes must not depend on the frame rate, nor on who asks
+	for hz: float in [30.0, 60.0, 120.0]:
+		up_there.call(0.25)
+		Input.action_press("sh_throttle_up")
+		fly.call(0.5, hz)
+		Input.action_release("sh_throttle_up")
+		near(g.ship.throttle, 0.65, 0.02, "keys: half a second on R at %d Hz" % int(hz))
+		var had := g.ship.throttle
+		fly.call(0.3, hz)
+		near(g.ship.throttle, had, 0.001, "and there it stays")
+	up_there.call(0.25)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	fly.call(0.5)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	near(g.ship.throttle, 0.65, 0.02, "gamepad: half a second on the right trigger")
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.6)          # with a dead zone of 0.2 that is half
+	fly.call(0.5)
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	near(g.ship.throttle, 0.45, 0.02, "gamepad: the left one half pulled, half as fast")
+	var r := t.lever_rect()
+	up_there.call(0.25)
+	t.press(3, Vector2(r.get_center().x, r.get_center().y))
+	fly.call(0.1)
+	near(g.ship.throttle, 0.5, 0.02, "finger: the lever is where the finger is")
+	t.drag(3, Vector2(r.get_center().x, r.position.y + 4.0))
+	fly.call(0.1)
+	near(g.ship.throttle, 1.0, 0.001, "finger: all the way up")
+	t.release(3)
+	fly.call(0.3)
+	near(g.ship.throttle, 1.0, 0.001, "finger: it stays there")
+	# ---- the stick
+	var turned := {}
+	for how: String in ["keys", "gamepad", "finger"]:
+		up_there.call(0.5, Basis.IDENTITY, 120.0)
+		match how:
+			"keys": Input.action_press("sh_right")
+			"gamepad": _axis(JOY_AXIS_LEFT_X, 1.0)
+			"finger":
+				t.press(1, Vector2(150, 430))
+				t.drag(1, Vector2(290, 430))
+		var from := g.ship.forward()
+		fly.call(1.0)
+		Input.action_release("sh_right")
+		_axis(JOY_AXIS_LEFT_X, 0.0)
+		t.release(1)
+		turned[how] = rad_to_deg(from.signed_angle_to(g.ship.forward(), -g.world.up_at(g.ship.position)))
+	check(turned["keys"] > 25.0 and absf(turned["keys"] - turned["gamepad"]) < 1.0 and absf(turned["keys"] - turned["finger"]) < 1.0, "a second of full right turns the ship by the same angle (%s)" % str(turned))
+	# ---- "Level the ship by itself"
+	var up := g.world.up_at(g.ship.position)
+	var level := func() -> float: return absf(rad_to_deg(atan2(g.ship.basis.x.dot(g.world.up_at(g.ship.position)), g.ship.basis.y.dot(g.world.up_at(g.ship.position)))))
+	var nose := func() -> float: return rad_to_deg(asin(g.ship.forward().dot(g.world.up_at(g.ship.position))))
+	var tilted := Basis(Vector3.BACK, deg_to_rad(40.0))
+	for on: bool in [true, false]:
+		Settings.auto_level = on
+		up_there.call(0.4, tilted, 100.0)
+		fly.call(3.0)
+		check(level.call() < 3.0 if on else level.call() > 35.0, "levelling %s: tilted by 40 degrees and left alone, 3 s later %.0f" % ["on" if on else "off", level.call()])
+		up_there.call(0.0, Basis(Vector3.RIGHT, deg_to_rad(25.0)), 0.0)
+		fly.call(4.0)
+		check(nose.call() < 8.0 if on else nose.call() > 20.0, "levelling %s: nose up by 25 degrees in the hover, 4 s later %.0f" % ["on" if on else "off", nose.call()])
+		# whatever is chosen, the ship looks after itself
+		up_there.call(0.6, Basis(Vector3.RIGHT, deg_to_rad(-35.0)), 150.0)
+		var least := INF
+		for i in 450:
+			fly.call(1.0 / 30.0)
+			least = minf(least, g.world.altitude(g.ship.position) - g.world.surface_height(g.ship.position))
+		check(least > 3.0 and g.ship.hull > 0.99 and not g.dead, "levelling %s: nose down to the ground at 150 m/s: %.0f m left, hull %.2f" % ["on" if on else "off", least, g.ship.hull])
+	Settings.auto_level = true
+	t.queue_free()
+	g.queue_free()
+	await process_frame
+
+## How soon rocks and plants are there after the camera was set down somewhere else. The workers get all the time they
+## need, so this is only about how fast they are given something to do.
+func _fills_up() -> void:
+	Settings.quality = "high"
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	g.set_process(false)
+	var there := func() -> int:
+		var n := 0
+		for c: Scatter.Cell in g.scatter._cells.values():
+			n += c.node.multimesh.instance_count if c.node.multimesh else 0
+		return n
+	for body: String in ["mars", "earth"]:
+		var d := Db.site(body)
+		g._enter(body, d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.leave_ship()
+		g.locked = 0.0
+		g.step(1.0 / 30.0)
+		g.scatter.fill_now(g.cam.position)
+		var all: int = there.call()
+		g.scatter.clear()
+		g.scatter.set_body(body, g.site)
+		var seen: Array[int] = []
+		for i in 150:
+			g.scatter.update(g.cam.position, 1.0 / 30.0)
+			for t: int in g.scatter._tasks:
+				while not WorkerThreadPool.is_task_completed(t):
+					OS.delay_usec(50)
+			if i in [29, 89, 149]:
+				seen.append(there.call())
+		check(seen[1] > all * 0.8 and seen[2] == all, "%s: the scenery is there within five seconds (%s after 1, 3 and 5 s, of %d)" % [body, str(seen), all])
+	g.queue_free()
+	await process_frame
+
+func _axis(a: JoyAxis, v: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = a
+	e.axis_value = v
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
 
 # ---------------------------------------------------------------- places
 

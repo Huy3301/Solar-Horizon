@@ -406,6 +406,8 @@ func fill_now(cam: Vector3) -> void:
 		return
 	_li = 0
 	_row = 0
+	for y in _layers:
+		y.at = PackedFloat64Array()                # a search that was under way does not count
 	while _li < _layers.size():
 		_look_around(cam)
 	_since = 0.0

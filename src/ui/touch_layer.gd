@@ -331,8 +331,7 @@ func feed(dt: float) -> void:
 	if not active:
 		return
 	c.throttle_delta = 0.0
-	if Input.get_connected_joypads().size() > 0 or not OS.has_feature("mobile"):
-		c.poll_devices(not game.on_foot, dt)
+	c.poll_devices(not game.on_foot, dt)       # on a phone, too: a gamepad, a keyboard, a Chromebook
 	if stick_finger >= 0:
 		var l := minf(stick_v.length(), 1.0)
 		if l > DEAD:

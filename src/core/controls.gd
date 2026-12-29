@@ -29,7 +29,7 @@ func clear() -> void:
 	use = false
 	end_frame()
 
-## Keyboard, mouse and gamepad, mostly for desktop testing and Android controllers.
+## Keyboard and gamepad: on the desk, on Chromebooks, and next to a phone.
 func poll_devices(flying: bool, dt: float) -> void:
 	var s := Vector2(
 		Input.get_axis("sh_left", "sh_right"), Input.get_axis("sh_down", "sh_up"))

@@ -36,7 +36,7 @@ void fragment() {
 	NORMAL_MAP_DEPTH = 1.0;
 	vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vec3 vw = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
-	float rough = max(orm.g, 0.05);
+	float rough = calm_rough(NORMAL, max(orm.g, 0.05));
 	float spec = mix(0.5, 1.0, COLOR.r);
 	ALBEDO = al * v_clear;
 	ROUGHNESS = rough;

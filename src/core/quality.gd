@@ -7,10 +7,12 @@ class_name Quality
 ## down and remembers it: the name of the GPU is only a first guess.
 
 const LEVELS := ["low", "medium", "high", "ultra"]
+## msaa: 4x costs a phone little, because it is worked out in the memory of the graphics chip and never leaves it. It is
+## what keeps struts, masts and blades of grass from crawling, above all at a low resolution scale.
 const SET := {
 	"low":    {"scale": 0.60, "msaa": 1, "shadow": 1024, "soft": 1, "quads": 64, "haze": 4, "tshadow": 3, "shade": 48, "scatter": 0.35, "clouds": 1, "lod": 1.4},
-	"medium": {"scale": 0.72, "msaa": 1, "shadow": 2048, "soft": 2, "quads": 80, "haze": 5, "tshadow": 5, "shade": 64, "scatter": 0.65, "clouds": 2, "lod": 1.0},
-	"high":   {"scale": 0.85, "msaa": 1, "shadow": 4096, "soft": 2, "quads": 96, "haze": 6, "tshadow": 6, "shade": 64, "scatter": 1.0, "clouds": 3, "lod": 1.0},
+	"medium": {"scale": 0.72, "msaa": 2, "shadow": 2048, "soft": 2, "quads": 80, "haze": 5, "tshadow": 5, "shade": 64, "scatter": 0.65, "clouds": 2, "lod": 1.0},
+	"high":   {"scale": 0.85, "msaa": 2, "shadow": 4096, "soft": 2, "quads": 96, "haze": 6, "tshadow": 6, "shade": 64, "scatter": 1.0, "clouds": 3, "lod": 1.0},
 	"ultra":  {"scale": 1.00, "msaa": 2, "shadow": 4096, "soft": 3, "quads": 128, "haze": 8, "tshadow": 8, "shade": 96, "scatter": 1.35, "clouds": 4, "lod": 0.8}}
 
 static var level := "high"

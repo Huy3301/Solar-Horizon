@@ -1856,6 +1856,36 @@ func test_camera() -> void:
 		check(over == 0, "%s: climbing in from 16 sides, the camera is over or in the ship for %d frames" % [id, over])
 		check(wrong == 0, "%s: and in the end it stands on the side the player came from (%d wrong)" % [id, wrong])
 		check(quickest < CameraRig.TURN * 1.15, "%s: it never turns faster than %.1f radians a second" % [id, quickest])
+		# from right beside the hull, whichever way the player looks
+		var in_hull := func() -> bool:
+			var c := g.ship.transform.affine_inverse() * g.cam.position
+			for s in g.ship_solids.shapes:
+				var q := (s.inv * c).abs()
+				if q.x < s.half.x and q.y < s.half.y and q.z < s.half.z:
+					return true
+			return false
+		var ways := 0
+		over = 0
+		for turn in 24:
+			g._park_on_pad()
+			g._set_foot(true)
+			var up := g.world.up_at(g.ship.position)
+			var way := g.ship.basis.z.rotated(up, TAU * turn / 24.0)
+			way = (way - up * way.dot(up)).normalized()
+			g.hero.place(g.world.surface_point(g.ship.position + way * (4.5 + turn % 3)), -way)
+			g.cam.aim = (-way).rotated(up, (turn % 5 - 2) * 0.7)
+			g.cam.switch(CameraRig.Mode.FOOT, 0.0)
+			g.cam.snap()
+			_fly(g, 0.5, func() -> bool: return false)
+			if in_hull.call():                 # crouched under the belly, the eye touches it anyway
+				continue
+			ways += 1
+			g.board()
+			for i in 90:
+				g.controls.clear()
+				g.step(1.0 / 30.0)
+				over += int(in_hull.call())
+		check(ways >= 18 and over == 0, "%s: climbing in from right beside the hull, %d ways, the camera is in it for %d frames" % [id, ways, over])
 	# what the player is after never disappears behind the astronaut's back
 	for at: Array in [["moon", "eagle"], ["mars", "rover"], ["titan", "huygens"]]:
 		var d := Db.site(at[0])

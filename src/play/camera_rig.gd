@@ -174,20 +174,31 @@ func _around_ship(a: Vector3, b: Vector3) -> float:
 	b -= ship.position
 	a -= up * a.dot(up)
 	b -= up * b.dot(up)
-	if minf(a.length(), b.length()) < 3.0 or Geometry3D.get_closest_point_to_segment(Vector3.ZERO, a, b).length() > CLEAR:
+	if minf(a.length(), b.length()) < 0.5 or Geometry3D.get_closest_point_to_segment(Vector3.ZERO, a, b).length() > CLEAR:
 		return 0.0
 	return a.signed_angle_to(b, up)
 
-## Where the camera is on that way: straight on, or on a bow that opens or closes.
+## Where the camera is on that way: straight on, or on a bow. From beside the hull, perhaps from under a wing, it leads
+## outwards first, then around the ship, and up last; the other way about when the player steps out.
 func _between(a: Vector3, b: Vector3, k: float) -> Vector3:
 	if _arc == 0.0:
 		return a.lerp(b, k)
 	var up := world.up_at(ship.position)
 	a -= ship.position
 	b -= ship.position
-	var out := b - up * b.dot(up)
-	var wide := lerpf((a - up * a.dot(up)).length(), out.length(), k)
-	return ship.position + out.normalized().rotated(up, -_arc * (1.0 - k)) * wide + up * lerpf(a.dot(up), b.dot(up), k)
+	var flat := b - up * b.dot(up)
+	var ra := (a - up * a.dot(up)).length()
+	var rb := flat.length()
+	var opens := rb > ra
+	var s := k if opens else 1.0 - k
+	var out := 1.0 - (1.0 - s) * (1.0 - s)
+	var turned := smoothstep(0.15, 1.0, s)
+	var risen := s * s
+	if not opens:
+		out = 1.0 - out
+		turned = 1.0 - turned
+		risen = 1.0 - risen
+	return ship.position + flat.normalized().rotated(up, -_arc * (1.0 - turned)) * lerpf(ra, rb, out) + up * lerpf(a.dot(up), b.dot(up), risen)
 
 ## The finer half of the shadow map is for what the eye is on: the ground around the player's feet, or the ship and the
 ## shadow it throws. From some height on, or with a low sun, that falls too far away, and the ship has the half for itself.

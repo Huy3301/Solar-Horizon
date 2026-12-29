@@ -439,6 +439,8 @@ func _tour() -> void:
 			continue
 		var d := Db.site(id)
 		var t0 := Time.get_ticks_msec()
+		if d.has("hour"):                         # as on the first flight there
+			game.world.sol.set_local_time(game.world.sol.get_body(id), d["lon"], d["hour"])
 		if game.site:
 			game._on_reference(id)
 		game._enter(id, d["lon"], d["lat"])

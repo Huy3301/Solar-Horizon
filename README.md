@@ -164,6 +164,7 @@ tools/      checks, APK build, and everything that made the assets
 
 ```bash
 GODOT=/path/to/godot tools/check.sh       # import, test suite, and the whole story played by two bots
+godot --path . --script res://tests/ground.gd  # ground shader checks with a display and the Mobile renderer
 GODOT=/path/to/godot tools/build_apk.sh   # makes and checks build/SolarHorizon.apk
 ```
 

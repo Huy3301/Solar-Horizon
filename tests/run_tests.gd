@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -3035,6 +3035,97 @@ func test_sky() -> void:
 		var shape: Vector3 = globe.mat.get_shader_parameter("oblate")
 		check(is_equal_approx(shape.y, air_shape.w) and (shape.y < 1.0 if distance > 2.0 else shape.y == 1.0),
 				"the atmosphere follows Jupiter’s polar radius on approach (%.3f)" % air_shape.w)
+	g.queue_free()
+	await process_frame
+
+## The centre of a cluster's bounding box can be empty between crystals.
+func _hits_ore(d: Deposit) -> bool:
+	var triangles := PackedVector3Array()
+	for mi in Props.meshes(d._visual):
+		for v in mi.mesh.get_faces():
+			triangles.append(mi.transform * v)
+	var focus := d.target()
+	for i in 16:
+		var eye := focus + Vector3(5, 1, 0).rotated(Vector3.UP, TAU * i / 16.0)
+		var hit := false
+		for j in range(0, triangles.size(), 3):
+			if Geometry3D.ray_intersects_triangle(eye, focus - eye, triangles[j], triangles[j + 1], triangles[j + 2]) != null:
+				hit = true
+				break
+		if not hit:
+			return false
+	return true
+
+## Ore sits below the reference sphere in many valleys. All the ways of
+## finding it must agree on a point on the model, even as it is mined.
+func test_ore() -> void:
+	for id: String in Db.table("items").keys() + ["canister"]:
+		var d := Deposit.new()
+		d.setup(id, "sample", 1.0, Vector3.ZERO, "canister" if id == "canister" else "")
+		check(_hits_ore(d), "%s: the pin falls on the model from every side" % id)
+		d.free()
+	var g := Game.new()
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	g.new_game()
+	g.begin(false)
+	for pair: Array in [["moon", "drive2"], ["mars", "drive3"], ["europa", "europa_scan"]]:
+		var id: String = pair[0]
+		var data := Db.site(id)
+		g._on_reference(id)
+		g._enter(id, data["lon"], data["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.story.jump_to(pair[1])
+		g.story.forget()
+		var ore := g.site.deposits[0]
+		var base := g.site.transform * ore.position
+		var way := g.world.north_at(base)
+		g.hero.place(g.world.surface_point(base - way * 6.0), way)
+		g.cam.switch(CameraRig.Mode.FOOT, 0.0)
+		g.cam.aim = (way - g.world.up_at(base) * 0.19).normalized()
+		g.cut()
+		g.cam.update(0.1, Vector2.ZERO)
+		var centre := g.site.transform * ore.target()
+		if id in ["moon", "mars"]:
+			check(g.world.altitude(base) < -60.0, "%s: ore lies in a deep basin" % id)
+		var goal := g.markers()[0]
+		check(goal.kind == "goal" and goal.pos.distance_to(centre) < 0.001 and goal.dist < Game.MINE_RANGE,
+				"%s: the objective is on the deposit, even below the datum" % id)
+		var pixel := g.cam.unproject_position(centre)
+		var spot := h.marks._spot(goal)
+		check(spot != null and not spot.off and spot.p.distance_to(pixel) < 0.1, "%s: objective projects onto the ore" % id)
+		g.scanner.tick(2.0)
+		g.scanner.start()
+		g.scanner.tick(0.25)
+		var scan := g.scanner.target
+		if not check(scan != null and scan.node == ore and g.scanner.revealed.has(scan), "%s: scan identifies the marked ore" % id):
+			continue
+		check((g.site.transform * scan.pos).distance_to(centre) < 0.001, "%s: analysis centres on the same point" % id)
+		g.story.jump_to("free")
+		g.story.forget()
+		var items := g.markers().filter(func(m: Game.Mark) -> bool: return m.kind == "item")
+		if check(not items.is_empty(), "%s: the scanner shows a pin in free exploration" % id):
+			var pin := h.marks._spot(items[0])
+			check(pin != null and not pin.off and pin.p.distance_to(pixel) < 0.1, "%s: the pin tip stays on the ore" % id)
+		g.world.rebase(g.hero.position)
+		check(g.cam.unproject_position(g.site.transform * scan.pos).distance_to(pixel) < 0.1, "%s: moving the origin keeps the pin aligned" % id)
+		g.controls.use = true
+		g._mine(0.6)
+		check(g.mining == ore and g.hero.aim.distance_to(g.site.transform * scan.pos) < 0.001, "%s: the beam hits the pin" % id)
+		var before := scan.pos
+		ore.animate(0.2)
+		check(before.distance_to(scan.pos) > 0.01 and scan.pos == ore.target(), "%s: the pin follows the shrinking mesh" % id)
+		g._mine(6.0)
+		g.controls.use = false
+		g._mine(0.0)
+		g.scanner.tick(0.1)
+		check(not g.scanner.busy and not g.scanner.revealed.has(scan) and g.near_deposit() == null, "%s: no pin, scan or mining target after depletion" % id)
+	h.queue_free()
 	g.queue_free()
 	await process_frame
 

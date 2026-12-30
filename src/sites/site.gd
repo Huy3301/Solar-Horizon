@@ -8,7 +8,9 @@ class Thing:                           ## something the scanner can recognise
 	var codex := ""
 	var tag := ""
 	var item := ""
-	var pos := Vector3.ZERO            ## local
+	var pos: Vector3 = Vector3.ZERO:    ## local
+		get:
+			return (node as Deposit).target() if node is Deposit else pos
 	var radius := 1.0
 	var node: Node3D
 
@@ -197,7 +199,7 @@ func _deposit(q: Array, key: String, state: GameState, dust: Vector3) -> void:
 		d.vanish()
 	else:
 		_harden(d)
-	_thing(Db.item(q[0])["codex"], "", d.position + Vector3(0, 0.6, 0), 1.2, d, q[0])
+	_thing(Db.item(q[0])["codex"], "", d.position, 1.2, d, q[0])
 
 func _harden(d: Deposit) -> void:
 	d.shape = solids.drum(Transform3D(Basis.IDENTITY, d.position - Vector3(0, 0.5, 0)), 0.75 * d.size, 1.1 * d.size)
@@ -263,6 +265,9 @@ func point(tag: String) -> Vector3:
 ## Where to go to see it. A marker in the middle of the lava would lead right in, so there it is the nearest shore.
 func way_to(tag: String, from: Vector3) -> Vector3:
 	if tag != "lava":
+		for t in things:
+			if t.tag == tag:
+				return transform * t.pos
 		return point(tag)
 	var l := transform.affine_inverse() * from - lava
 	var out := Vector2(l.x, l.z).normalized() * (lava_radius + 3.0)

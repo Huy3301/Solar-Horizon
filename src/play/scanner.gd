@@ -66,6 +66,9 @@ func tick(dt: float) -> void:
 			gone.append(t)
 	for t: Site.Thing in gone:
 		revealed.erase(t)
+	if busy and target and target.node is Deposit and not (target.node as Deposit).alive():
+		busy = false
+		target = null
 	if busy:
 		progress += dt / ANALYSE
 		if progress >= 1.0:

@@ -476,7 +476,7 @@ func _mine(dt: float) -> void:
 		hero.aim = Vector3.INF
 		return
 	var up := world.up_at(hero.position)
-	var hit := site.transform * mining.position + up * 0.45 * mining.size * maxf(mining.left, 0.3)
+	var hit := site.transform * mining.target()
 	hero.aim = hit
 	var c := Db.item_color(mining.item)
 	beam.show_beam(hero.muzzle(), hit, up, hero.feel(0), Color(1.0, 0.75, 0.4).lerp(c, 0.4).srgb_to_linear(), Vector3(c.r, c.g, c.b) * 0.5, dt)
@@ -514,7 +514,7 @@ func near_deposit() -> Deposit:
 	for d in site.deposits:
 		if not d.alive():
 			continue
-		var to := site.transform * d.position - hero.position
+		var to := site.transform * d.target() - hero.position
 		var l := to.length()
 		if l > MINE_RANGE:
 			continue
@@ -1218,7 +1218,12 @@ func markers() -> Array[Mark]:
 
 ## Something on the other side of a world: its mark stands on the horizon, where the way there begins.
 func _lift_over_horizon(m: Mark, me: Vector3) -> void:
-	if world.field == null or world.altitude((m.pos + me) * 0.5) > -60.0:
+	if world.field == null:
+		return
+	# A deep basin can be hundreds of metres below the reference sphere.
+	# Only lift a chord that dips below both ends as well as the sphere.
+	var floor_alt := minf(0.0, minf(world.altitude(me), world.altitude(m.pos)))
+	if world.altitude((m.pos + me) * 0.5) >= floor_alt - 60.0:
 		return
 	var up := world.up_at(me)
 	var way := m.pos - me

@@ -5,6 +5,8 @@ extends Control
 const TAPE := 270.0                ## compass width
 const TAPE_DEG := 110.0
 const PLATE := Color(0.030, 0.045, 0.075, 0.62)
+const PIN_RADIUS := 13.0
+const PIN_TIP := Vector2(0, PIN_RADIUS + 6.0)
 const GAZE := 190.0                ## so near to the middle of the picture, things say what they are
 
 class Note:
@@ -296,7 +298,7 @@ func _spot(m: Game.Mark) -> Spot:
 	var s := Spot.new()
 	s.mark = m
 	s.a = opacity
-	s.p = cam.unproject_position(m.pos + game.world.up_at(m.pos) * 1.1 if small else m.pos)
+	s.p = cam.unproject_position(m.pos)
 	s.off = cam.is_position_behind(m.pos) or not _inner().has_point(s.p)
 	if s.off:
 		if small or offer or (_named(m) and (has_compass() or game.ship.phase != Ship.Phase.FLY)):
@@ -309,8 +311,8 @@ func _spot(m: Game.Mark) -> Spot:
 			s.room = _pill_half(m) + Vector2(18, 10)
 		s.p = _edge(s.d, s)
 	elif small:
-		s.p.y -= 24.0
-		if _clear(s.p) != s.p:
+		var badge := s.p - PIN_TIP
+		if _clear(badge) != badge:
 			return null
 	else:
 		s.p = _clear(s.p)
@@ -417,7 +419,9 @@ func _glide(dt: float) -> void:
 			continue
 		var by: Vector2 = _shift.get(s.mark.key, Vector2.ZERO)
 		var old: Spot = _was.get(s.mark.key)
-		if old and (s.off != old.off or (s.off and s.p.distance_to(old.p) > 40.0)):
+		if not s.off and s.mark.kind == "goal" and game.on_foot:
+			by = Vector2.ZERO
+		elif old and (s.off != old.off or (s.off and s.p.distance_to(old.p) > 40.0)):
 			by += old.p - s.p
 		by *= exp(-dt * 14.0)
 		if by.length() > 1.0:
@@ -461,16 +465,18 @@ func _mark(s: Spot, a: float) -> void:
 				_text(p + Vector2(0, -21 if over else 32), Db.distance_text(m.dist), 14, _fade(Look.DIM, a), "num_s")
 		"item":
 			var fade := a * clampf(remap(m.dist, 120.0, 400.0, 1.0, 0.5), 0.5, 1.0)
-			_pin(p, 13.0, fade)
-			_text(p + Vector2(0, 5), m.text, 14 if m.text.length() < 3 else 11, _fade(m.color, fade), "bold")
+			var badge := p - PIN_TIP
+			_pin(badge, fade)
+			_text(badge + Vector2(0, 5), m.text, 14 if m.text.length() < 3 else 11, _fade(m.color, fade), "bold")
 			if m.dist > 12.0 and gaze > 0.0:
-				_text(p + Vector2(0, -19), "%d m" % roundi(m.dist), 14, Color(Look.INK, fade * 0.9 * gaze), "num_s")
+				_text(badge + Vector2(0, -19), "%d m" % roundi(m.dist), 14, Color(Look.INK, fade * 0.9 * gaze), "num_s")
 		"thing":
 			if m.text == "":
-				draw_circle(p + Vector2(0, 14), 3.5, _fade(m.color, a * 0.7), true, -1.0, true)
+				draw_circle(p, 3.5, _fade(m.color, a * 0.7), true, -1.0, true)
 			else:
-				_pin(p, 13.0, a)
-				_text(p + Vector2(0, 6), "?", 17, _fade(m.color, a), "bold")
+				var badge := p - PIN_TIP
+				_pin(badge, a)
+				_text(badge + Vector2(0, 6), "?", 17, _fade(m.color, a), "bold")
 		"node":
 			var r := 14.0 + 2.5 * sin(_t * 6.0)
 			draw_arc(p, r, 0, TAU, 48, Color(0.0, 0.012, 0.03, 0.25 * a), 6.0, true)
@@ -506,8 +512,9 @@ func _badge(p: Vector2, r: float, icon: String, col: Color, a: float) -> void:
 	Look.draw_icon(self, icon, p, r * 1.25, _fade(col, a))
 
 ## A round badge with a point below it, so that it stands above the thing instead of on it.
-func _pin(p: Vector2, r: float, a: float) -> void:
-	draw_colored_polygon(PackedVector2Array([p + Vector2(-5, r - 1.5), p + Vector2(5, r - 1.5), p + Vector2(0, r + 6.0)]), _fade(PLATE, a))
+func _pin(p: Vector2, a: float) -> void:
+	var r := PIN_RADIUS
+	draw_colored_polygon(PackedVector2Array([p + Vector2(-5, r - 1.5), p + Vector2(5, r - 1.5), p + PIN_TIP]), _fade(PLATE, a))
 	draw_circle(p, r, _fade(PLATE, a), true, -1.0, true)
 
 func _scan_box(pos: Vector3, radius: float) -> void:

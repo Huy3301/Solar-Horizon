@@ -212,12 +212,12 @@ func _deposit(item: String) -> Vector3:
 	var me := game.player_position()
 	for d in game.site.deposits:
 		if d.item == item and d.alive():
-			var p := game.site.transform * d.position
+			var p := game.site.transform * d.target()
 			var l := p.distance_to(me)
 			if l < bd:
 				bd = l
 				best = p
-	return best + game.world.up_at(best) * 1.2 if best != Vector3.INF else best
+	return best
 
 ## What the player can do for it right now. A hint that has been followed goes away. back: the story waits on another world.
 func advice(back := false) -> String:

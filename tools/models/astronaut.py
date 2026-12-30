@@ -11,7 +11,61 @@ OUT, WORK, MODE = sys.argv[1], sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 el
 sc = reset()
 SLOTS = ['suit', 'hard', 'orange', 'rubber', 'metal', 'visor', 'lamp']
 KIT = Kit(SLOTS, WORK)
-mats = KIT.assign
+# Mark whole fittings before the rigid parts are joined. The blue vertex
+# channel is unused by glass and lamps. Codes follow the Workshop tiers in
+# suit_tiers (jet, oxygen, laser, scanner), three consecutive slots per item.
+FITTINGS = {
+    1: ('rail', 'reflector'), 2: ('radiator', 'tab'), 3: ('rising sun', 'crest'),
+    4: ('saddle',), 5: ('hose', 'coupler', 'harness'),
+    6: ('dcu', 'screen', 'gauge', 'knob'),
+    7: ('coil1',), 8: ('coil2',), 9: ('cap', 'patch', 'bar'),
+    10: ('wrist', 'wrists', 'comm', 'hub'), 11: ('ant', 'beacon', 'signal'),
+    12: ('tank',),  # short cylinders on the starter pack
+}
+CODES = {name: code for code, parts in FITTINGS.items() for name in parts}
+
+
+def mats(ob, default, fn=None):
+    code = CODES.get(ob.name.split('.')[0])
+    if code:
+        group = ob.vertex_groups.new(name='fitting')
+        group.add(range(len(ob.data.vertices)), code / 16, 'REPLACE')
+    return KIT.assign(ob, default, fn)
+
+
+def fitting_vertices(ob):
+    group = ob.vertex_groups.get('fitting')
+    if group is not None:
+        for vertex in ob.data.vertices:
+            for entry in vertex.groups:
+                if entry.group == group.index:
+                    yield vertex, round(entry.weight * 16)
+
+
+def bake_suit(obs):
+    # Keep each add-on together but away from the fabric while baking. This
+    # leaves real contact shadows within a fitting without staining the suit
+    # under an uninstalled panel. The UV layout and pivots stay unchanged.
+    moved = []
+    for ob in obs:
+        for vertex, code in fitting_vertices(ob):
+            moved.append((vertex, vertex.co.copy()))
+            vertex.co.x += 5.0 * code
+        ob.data.update()
+    KIT.bake(obs, 1024, OUT, 'astronaut')
+    for vertex, co in moved:
+        vertex.co = co
+    KIT.finish(obs, {'visor': (1, 0, 0), 'lamp': (0, 1, 0)})
+    for ob in obs:
+        mesh = ob.data
+        mesh.update()
+        codes = {v.index: code for v, code in fitting_vertices(ob)}
+        if not codes:
+            continue
+        col = mesh.color_attributes['Col']
+        for loop in mesh.loops:
+            col.data[loop.index].color[2] = codes.get(loop.vertex_index, 0) / 16
+        ob.vertex_groups.remove(ob.vertex_groups['fitting'])
 
 
 def limb(name, keys, n=20, steps=24, folds=(), mat='suit', fn=None):
@@ -317,8 +371,7 @@ if MODE == 'preview':
 obs = list(OBJ.values())
 KIT.unwrap(obs, 0.002)
 OBJ['Tool'].location = (3, 0, 1)
-KIT.bake(obs, 1024, OUT, 'astronaut')
-KIT.finish(obs, {'visor': (1, 0, 0), 'lamp': (0, 1, 0)})
+bake_suit(obs)
 par = {'Chest': 'Hips', 'Head': 'Chest', 'ArmUL': 'Chest', 'ArmUR': 'Chest', 'ArmLL': 'ArmUL', 'ArmLR': 'ArmUR', 'LegUL': 'Hips', 'LegUR': 'Hips', 'LegLL': 'LegUL', 'LegLR': 'LegUR', 'FootL': 'LegLL', 'FootR': 'LegLR', 'Tool': 'ArmLR'}
 from mathutils import Vector, Matrix
 for k, o in OBJ.items():

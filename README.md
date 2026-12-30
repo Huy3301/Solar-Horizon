@@ -28,10 +28,11 @@ Vulkan the game says so and closes.
 
 1. Get `SolarHorizon.apk`. Every run of the [CI workflow](.github/workflows/ci.yml) keeps one under *Artifacts*, or
    [build it yourself](docs/BUILD.md).
-2. If there is a Solar Horizon on the phone and Android refuses to update it, that one has another signature, such as all
-   builds of version 0.1 and those GitHub made before version 1.1. Uninstall it first. Its progress is lost with it. Later
-   test builds install over each other, and the journey goes on.
-3. Open the file on the phone and allow the installation.
+2. Open the APK on your phone. If you already play, choose **Update** to keep your journey.
+   The GitHub test builds from 1.1 onward share a [signing key](docs/BUILD.md#signing).
+3. If Android refuses the update, **keep the existing app installed**. Uninstalling erases the local save.
+   Check the version and signing key. An older test build or a separately signed release needs an update
+   from the same signer.
 
 If the phone refuses:
 
@@ -62,6 +63,9 @@ orange marker always shows where to go next, and if you wander off to other worl
 * **Seven waystones** on the worlds the story leaves out, each in a place worth seeing.
 * **Seven kinds of upgrade** in 20 steps, built from what you mine: drive, engines, shield, jetpack, oxygen, mining beam
   and scanner. The drive decides how far out you can go.
+* The starter suit has a compact pack and a plain helmet. Each jetpack, oxygen, mining beam or scanner
+  upgrade adds visible gear. **Suit change** in the Workshop shows what the next tier adds.
+  Existing saves equip their upgrades automatically and keep the chosen paint.
 * On foot, open **Workshop**, choose an upgrade and tap **Find** for a missing material available nearby.
   The orange marker guides you to the deposit. It moves to the next one when the first runs out.
   Your mission marker returns when you have enough, board the ship or tap **Stop tracking**.

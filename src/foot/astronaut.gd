@@ -595,6 +595,10 @@ func _animate(dt: float, up: Vector3, travel: Vector3) -> void:
 	_lamp.light_energy = move_toward(_lamp.light_energy, LAMP if lamp_on else 0.0, dt * 12.0)
 	_lamp.visible = _lamp.light_energy > 0.02
 
+## Same rig and paint at every tier. The save already owns the four levels.
+func fit_suit(state: GameState) -> void:
+	_mat.set_shader_parameter("suit_tiers", Vector4(state.tier("jet"), state.tier("oxygen"), state.tier("laser"), state.tier("scanner")))
+
 func set_accent(c: Color) -> void:
 	_mat.set_shader_parameter("accent", c)
 

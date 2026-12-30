@@ -34,9 +34,9 @@
     "desc": "Longer, stronger flight on foot.",
     "tiers": [
       {"name": "Stock", "text": "2.6 s of thrust", "cost": {}, "fuel": 2.6, "thrust": 1.0},
-      {"name": "Twin nozzle", "text": "4 s of thrust", "cost": {"titanium": 8, "iron": 4}, "fuel": 4.0, "thrust": 1.12},
-      {"name": "Cold gas", "text": "6 s of thrust", "cost": {"carbon": 8, "ice": 8}, "fuel": 6.0, "thrust": 1.25},
-      {"name": "Featherweight", "text": "9 s of thrust", "cost": {"tholin": 8, "helium": 8}, "fuel": 9.0, "thrust": 1.4}
+      {"name": "Twin nozzle", "fitting": "Pack rails and calf reflectors", "text": "4 s of thrust", "cost": {"titanium": 8, "iron": 4}, "fuel": 4.0, "thrust": 1.12},
+      {"name": "Cold gas", "fitting": "Cooling fins and knee stripes", "text": "6 s of thrust", "cost": {"carbon": 8, "ice": 8}, "fuel": 6.0, "thrust": 1.25},
+      {"name": "Featherweight", "fitting": "Horizon badge and helmet stripe", "text": "9 s of thrust", "cost": {"tholin": 8, "helium": 8}, "fuel": 9.0, "thrust": 1.4}
     ]
   },
   "oxygen": {
@@ -44,9 +44,9 @@
     "desc": "Time you can spend away from the ship.",
     "tiers": [
       {"name": "Stock", "text": "5 minutes", "cost": {}, "seconds": 300},
-      {"name": "Double tank", "text": "8 minutes", "cost": {"iron": 8, "helium": 4}, "seconds": 480},
-      {"name": "Rebreather", "text": "14 minutes", "cost": {"carbon": 8, "ice": 8}, "seconds": 840},
-      {"name": "Electrolyser", "text": "Air for a whole day", "cost": {"ice": 14, "sulfur": 6}, "seconds": 3600}
+      {"name": "Double tank", "fitting": "Full-size tanks and mounts", "text": "8 minutes", "cost": {"iron": 8, "helium": 4}, "seconds": 480},
+      {"name": "Rebreather", "fitting": "Air hoses and harness", "text": "14 minutes", "cost": {"carbon": 8, "ice": 8}, "seconds": 840},
+      {"name": "Electrolyser", "fitting": "Chest controls and gauges", "text": "Air for a whole day", "cost": {"ice": 14, "sulfur": 6}, "seconds": 3600}
     ]
   },
   "laser": {
@@ -54,9 +54,9 @@
     "desc": "Cuts faster and wastes less.",
     "tiers": [
       {"name": "Stock", "text": "Standard cutter", "cost": {}, "rate": 1.0, "yield": 1.0},
-      {"name": "Focused", "text": "40% faster", "cost": {"titanium": 6, "helium": 4}, "rate": 1.4, "yield": 1.0},
-      {"name": "Resonant", "text": "Twice as fast, +50% ore", "cost": {"iron": 10, "sulfur": 8}, "rate": 2.0, "yield": 1.5},
-      {"name": "Coherent", "text": "Three times as fast, double ore", "cost": {"tholin": 8, "carbon": 10}, "rate": 3.0, "yield": 2.0}
+      {"name": "Focused", "fitting": "First focusing coil", "text": "40% faster", "cost": {"titanium": 6, "helium": 4}, "rate": 1.4, "yield": 1.0},
+      {"name": "Resonant", "fitting": "Second focusing coil", "text": "Twice as fast, +50% ore", "cost": {"iron": 10, "sulfur": 8}, "rate": 2.0, "yield": 1.5},
+      {"name": "Coherent", "fitting": "Reinforced shoulder plates", "text": "Three times as fast, double ore", "cost": {"tholin": 8, "carbon": 10}, "rate": 3.0, "yield": 2.0}
     ]
   },
   "scanner": {
@@ -64,8 +64,8 @@
     "desc": "Finds deposits and discoveries further away.",
     "tiers": [
       {"name": "Stock", "text": "140 m", "cost": {}, "range": 140},
-      {"name": "Wide band", "text": "240 m", "cost": {"iron": 6, "titanium": 4}, "range": 240},
-      {"name": "Deep pulse", "text": "400 m", "cost": {"helium": 8, "ice": 6}, "range": 400}
+      {"name": "Wide band", "fitting": "Wrist display and earpieces", "text": "240 m", "cost": {"iron": 6, "titanium": 4}, "range": 240},
+      {"name": "Deep pulse", "fitting": "Antenna and rear helmet light", "text": "400 m", "cost": {"helium": 8, "ice": 6}, "range": 400}
     ]
   }
 }

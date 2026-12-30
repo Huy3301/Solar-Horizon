@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "suit", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -212,6 +212,73 @@ func test_upgrades() -> void:
 	st.add("iron", -100000)
 	check(st.count("iron") == 0, "the hold never goes negative")
 	check(st.learn("moon") and not st.learn("moon") and not st.learn("no such thing"), "codex entries are learnt once")
+
+## Fittings use one code per triangle, so hiding one cannot pull its neighbour
+## out of shape. Check the imported model, including vertex colour compression.
+func test_suit() -> void:
+	root.size = Vector2i(1280, 576)
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	var mat := g.hero._mat
+	var codes := {}
+	var split := 0
+	for part in g.hero.body:
+		var arrays := part.mesh.surface_get_arrays(0)
+		var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for i in range(0, indices.size(), 3):
+			var code := roundi(colours[indices[i]].b * 16.0)
+			codes[code] = true
+			for k in [1, 2]:
+				split += int(roundi(colours[indices[i + k]].b * 16.0) != code)
+	check(split == 0 and codes.size() == 13 and codes.has(0) and codes.has(12), "each fitting is independent and all tiers survive import: %s" % [codes.keys()])
+	check(mat.get_shader_parameter("suit_tiers") == Vector4.ZERO, "a new journey starts in the light suit")
+	for item: String in Db.table("items"):
+		g.state.add(item, 200)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	h.open("workshop")
+	var levels := Vector4.ZERO
+	for id: String in ["scanner", "oxygen", "laser", "jet"]:
+		var slot := ["jet", "oxygen", "laser", "scanner"].find(id)
+		var next := g.state.next_tier(id)
+		while not next.is_empty():
+			h.tablet.show_page("workshop", id)
+			await _settle(g, h)
+			_inspect(h, Vector2(1280, 576), "%s fitting at phone height" % next["name"])
+			var shown := false
+			for label: Label in h.tablet._page.find_children("*", "Label", true, false):
+				if label.text == next.get("fitting", "") and label.text != "" and label.is_visible_in_tree():
+					shown = true
+			check(shown, "%s lists the new fitting" % next["name"])
+			if not check(g.state.buy(id), "%s can be bought" % next["name"]):
+				break
+			levels[slot] += 1.0
+			check(mat.get_shader_parameter("suit_tiers") == levels, "%s changes only its own fittings" % id)
+			next = g.state.next_tier(id)
+	h.tablet.dismiss()
+	h.queue_free()
+	await process_frame
+	check(levels == Vector4(3, 3, 3, 2), "all suit upgrades restore the full model")
+	g.hero.appear(false, true)
+	g.hero.fade(0.05)
+	check(mat.shader == g.hero._grains and mat.get_shader_parameter("suit_tiers") == levels, "the fittings stay on while boarding")
+	g.save_now()
+	var saved := GameState.read()
+	g.new_game()
+	check(mat.get_shader_parameter("suit_tiers") == Vector4.ZERO, "new game resets a previously upgraded suit")
+	if check(saved != null, "the equipped suit saves"):
+		g.load_game(saved)
+		check(mat.get_shader_parameter("suit_tiers") == levels, "an existing save restores its suit without another purchase")
+	GameState.erase()
+	g.queue_free()
+	await process_frame
 
 func test_saves() -> void:
 	GameState.erase()

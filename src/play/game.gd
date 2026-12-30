@@ -289,6 +289,7 @@ func _apply_upgrades() -> void:
 	hero.fuel_seconds = j["fuel"]
 	hero.jet_power = j["thrust"]
 	hero.oxygen_seconds = state.tier_data("oxygen")["seconds"]
+	hero.fit_suit(state)
 
 func _enter(id: String, lon: float, lat: float) -> void:
 	_drop_site()

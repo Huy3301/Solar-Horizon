@@ -149,6 +149,8 @@ func _thing(id: String) -> Control:
 		return v
 	v.add_child(Look.fact("Now", tiers[t]["text"]))
 	v.add_child(Look.fact(next["name"], next["text"]))
+	if next.has("fitting"):
+		v.add_child(Look.fact("Suit change", next["fitting"]))
 	v.add_child(Look.rule())
 	for k: String in next["cost"]:
 		var need := int(next["cost"][k])

@@ -9,6 +9,7 @@ uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, re
 uniform vec3 accent : source_color = vec3(1.0, 1.0, 1.0);   // recolours the orange paint
 uniform vec3 lamp_color : source_color = vec3(1.0, 0.42, 0.12);
 uniform float lamp = 1.0;
+uniform vec4 suit_tiers = vec4(3.0);   // jetpack, oxygen, mining beam, scanner
 uniform float heat = 0.0;              // re-entry glow on windward faces
 uniform vec3 heat_dir = vec3(0.0, 0.0, -1.0);
 uniform float fill = 0.0;              // light from the camera, so the dark side still reads
@@ -23,6 +24,19 @@ varying vec3 v_wn;
 varying float v_clear;                 // what a cloud leaves of the picture
 
 void vertex() {
+	// Fittings are separate islands on the animated limbs (astronaut.py).
+	// Collapse locked islands to zero area, including for shadows and fades.
+	// The ship and permanent fabric have no fitting number.
+	int part = int(round(COLOR.b * 16.0));
+	if (part == 12 && suit_tiers.y < 1.0) {
+		// Shorter cylinders, still seated on the two fixed jet throats.
+		VERTEX.y = (VERTEX.y + 0.05) * 0.69 - 0.05;
+	} else if (part > 0 && part < 12) {
+		int slot = (part - 1) / 3;
+		if (suit_tiers[slot] < float(part - 3 * slot)) {
+			VERTEX = vec3(0.0);
+		}
+	}
 	v_wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	v_lit = lit;
 	v_clear = exp(-distance((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, CAMERA_POSITION_WORLD) * sh_mist.w);

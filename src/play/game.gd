@@ -48,6 +48,8 @@ var arrived_at := ""
 var course := ""
 var clock := 0.0
 var mining: Deposit
+var tracked: Deposit                   ## optional Workshop destination for this walk
+var tracked_upgrade := ""
 var ship_solids := Colliders.new()
 var dead := false
 
@@ -372,6 +374,8 @@ func step(dt: float) -> void:
 	if playing:
 		scanner.tick(dt)
 		story.tick(dt)
+		if tracked:
+			_update_tracking()
 		if course == world.ref.id and near_site(NEAR):
 			course = ""
 		if course == "":
@@ -405,7 +409,10 @@ func _subject() -> Vector3:
 		return hero.aim
 	if scanner.busy and scanner.target and site:
 		return site.transform * scanner.target.pos
-	return story.marker()
+	return destination()
+
+func destination() -> Vector3:
+	return site.transform * tracked.target() if tracked else story.marker()
 
 ## Boots and wheels take light from the ground they stand on (shaders/lib/contact.gdshaderinc).
 func _contact() -> void:
@@ -505,19 +512,62 @@ func _regrow(dt: float) -> void:
 		_regrow_in = 1.0
 		site.regrow(state, story.lacking(), player_position())
 
+## The workshop can guide a walk without changing story progress or the ship's course.
+func local_deposit(item: String) -> Deposit:
+	if not on_foot or not near_site(NEAR) or (site.relay and site.relay.state == Relay.State.RUNNING):
+		return null
+	return site.closest_deposit(item, hero.position)
+
+func track(upgrade: String, item: String) -> void:
+	var deposit := local_deposit(item)
+	if not deposit:
+		return
+	var price: Dictionary = state.next_tier(upgrade).get("cost", {})
+	if state.count(item) >= int(price.get(item, 0)):
+		return
+	tracked_upgrade = upgrade
+	tracked = deposit
+
+func stop_tracking() -> void:
+	tracked = null
+	tracked_upgrade = ""
+
+func tracked_cost() -> int:
+	var cost: Dictionary = state.next_tier(tracked_upgrade).get("cost", {})
+	return int(cost.get(tracked.item, 0))
+
+func _update_tracking() -> void:
+	var item := tracked.item
+	if site.relay and site.relay.state == Relay.State.RUNNING:
+		stop_tracking()
+	elif state.count(item) >= tracked_cost():
+		toast.emit("info", str(Db.item(item)["name"]) + " collected", "Open the workshop to check the upgrade")
+		stop_tracking()
+	elif not tracked.alive():
+		# Keep the chosen rock until it runs out, even if another comes closer.
+		tracked = site.closest_deposit(item, hero.position)
+		if not tracked:
+			toast.emit("info", "No more " + str(Db.item(item)["name"]) + " nearby", "Deposits grow back over time")
+			stop_tracking()
+
 func near_deposit() -> Deposit:
 	if site == null or not on_foot:
 		return null
 	var best: Deposit = null
 	var score := INF
 	var fwd := cam.forward()
+	var goal := destination()
 	for d in site.deposits:
 		if not d.alive():
 			continue
-		var to := site.transform * d.target() - hero.position
+		var point := site.transform * d.target()
+		var to := point - hero.position
 		var l := to.length()
 		if l > MINE_RANGE:
 			continue
+		# Two deposits can be within reach. Prefer the one under the diamond.
+		if point == goal:
+			return d
 		var s := l * (1.7 - 0.7 * fwd.dot(to / maxf(l, 0.1)))
 		if s < score:
 			score = s
@@ -687,6 +737,8 @@ func _step_out() -> Vector3:
 
 func _set_foot(f: bool, softly := false) -> void:
 	on_foot = f
+	if not f:
+		stop_tracking()
 	hero.appear(f and playing, softly)
 	beam.hide_beam()
 	Sfx.loop("beam", 0.0)
@@ -874,6 +926,7 @@ func _on_reference(_id: String) -> void:
 	objective_changed.emit()
 
 func _drop_site() -> void:
+	stop_tracking()
 	_drop_run()
 	scanner.clear()
 	scatter.clear()
@@ -1186,7 +1239,7 @@ func markers() -> Array[Mark]:
 	if run and run.timed and run.running and run.current() != Vector3.INF:
 		out.append(_mark(run.current(), "ring", "", Color(1.0, 0.55, 0.16), me))
 		return out
-	var goal := story.marker()
+	var goal := destination()
 	if goal != Vector3.INF:
 		out.append(_mark(goal, "goal", "", Color(1.0, 0.55, 0.16), me))
 		_lift_over_horizon(out[-1], me)
@@ -1203,7 +1256,7 @@ func markers() -> Array[Mark]:
 			out.append(_mark(n.global_position, "node", "", Color(0.4, 0.9, 1.0), me))
 			out[-1].key = "node%d" % n.get_instance_id()
 	else:                                  # against the clock, ore can wait
-		var wanted: String = story.current().get("tag", "") if goal != Vector3.INF else ""
+		var wanted: String = story.current().get("tag", "") if goal != Vector3.INF and not tracked else ""
 		for t: Site.Thing in scanner.revealed:
 			var p := site.transform * t.pos if site else Vector3.INF
 			if p == Vector3.INF or (goal != Vector3.INF and p.distance_to(goal) < 4.0) or (wanted != "" and t.tag == wanted):

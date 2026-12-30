@@ -298,7 +298,22 @@ func _foot(s: Vector2) -> void:
 		if await tap_button(hud.tablet, t):
 			await seconds(0.4)
 			await shot("tab_" + t.to_lower(), false)
-	hud.back()
+	# Find an ingredient, then return to the same recipe to stop tracking it.
+	for button: String in ["WORKSHOP", "ENGINE", "FIND IRON"]:
+		if not await tap_button(hud.tablet, button):
+			break
+		await seconds(0.5)
+	check("Find Iron marks a deposit and closes the workshop", game.tracked != null and game.tracked.item == "iron" and not hud.paused())
+	if game.tracked and not hud.paused():
+		await tap_pad("menu")
+		await seconds(0.4)
+		await tap_button(hud.tablet, "WORKSHOP")
+		await seconds(0.4)
+		await tap_button(hud.tablet, "STOP TRACKING")
+		await seconds(0.5)
+		check("stop tracking restores the mission", game.tracked == null and not hud.paused())
+	if hud.tablet.visible:
+		hud.back()
 	await seconds(0.6)
 
 ## The orange mark has to be on the goal in the picture itself.

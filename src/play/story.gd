@@ -207,17 +207,8 @@ func place() -> String:
 func _deposit(item: String) -> Vector3:
 	if game.site == null:
 		return Vector3.INF
-	var best := Vector3.INF
-	var bd := INF
-	var me := game.player_position()
-	for d in game.site.deposits:
-		if d.item == item and d.alive():
-			var p := game.site.transform * d.target()
-			var l := p.distance_to(me)
-			if l < bd:
-				bd = l
-				best = p
-	return best
+	var d := game.site.closest_deposit(item, game.player_position())
+	return game.site.transform * d.target() if d else Vector3.INF
 
 ## What the player can do for it right now. A hint that has been followed goes away. back: the story waits on another world.
 func advice(back := false) -> String:

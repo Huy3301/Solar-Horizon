@@ -315,7 +315,9 @@ func _spot(m: Game.Mark) -> Spot:
 		if _clear(badge) != badge:
 			return null
 	else:
-		s.p = _clear(s.p)
+		# The objective stays on the object, even as a radio message fades over it.
+		if not (game.on_foot and m.kind == "goal"):
+			s.p = _clear(s.p)
 		s.a *= strength(m, s.p)
 		if s.a < 0.02:
 			return null

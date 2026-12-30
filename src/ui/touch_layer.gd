@@ -171,7 +171,7 @@ func _choose() -> void:
 		use.hot = near != null
 		use.ring = 1.0 - near.left if near and near.left < 1.0 else -1.0
 		use.ring_color = Look.INK
-		scan.hot = kind == "scan" and _scan_ready()
+		scan.hot = not game.tracked and kind == "scan" and _scan_ready()
 		var call_ := pad("call")
 		call_.shown = game.can_call()
 		go.shown = prompt != ""

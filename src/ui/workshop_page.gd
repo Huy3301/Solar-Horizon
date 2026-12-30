@@ -50,6 +50,8 @@ func _ready() -> void:
 	_info = Look.panel(Look.CARD, 24, Vector2(28, 22))
 	_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_info)
+	if picked == "" and game.tracked:
+		picked = game.tracked_upgrade
 	if picked == "":
 		var st := game.story.current()
 		picked = st["upgrade"] if st["kind"] == "craft" else "drive"
@@ -159,6 +161,20 @@ func _thing(id: String) -> Control:
 		v.add_child(h)
 	v.add_child(Look.spacer())
 	var ok := game.state.can_afford(next["cost"])
+	if not ok:
+		var actions := Look.row(8)
+		for item: String in next["cost"]:
+			var active := game.tracked and game.tracked.item == item and game.tracked_upgrade == id
+			if not active and (game.state.count(item) >= int(next["cost"][item]) or not game.local_deposit(item)):
+				continue
+			var find := Look.button("Stop tracking" if active else "Find " + str(Db.item(item)["name"]), "map-pin")
+			find.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			find.pressed.connect(_find.bind(id, item, active))
+			actions.add_child(find)
+		if actions.get_child_count() > 0:
+			v.add_child(actions)
+			return v
+		actions.free()
 	var b := Look.button("Build " + next["name"] if ok else "Not enough in the hold", "", ok)
 	b.disabled = not ok
 	b.pressed.connect(func() -> void:
@@ -167,6 +183,13 @@ func _thing(id: String) -> Control:
 			_fill.call_deferred())
 	v.add_child(b)
 	return v
+
+func _find(id: String, item: String, active: bool) -> void:
+	if active:
+		game.stop_tracking()
+	else:
+		game.track(id, item)
+	tablet.close()
 
 func _paint() -> Control:
 	var v := Look.column(8)

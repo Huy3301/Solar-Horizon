@@ -62,6 +62,9 @@ orange marker always shows where to go next, and if you wander off to other worl
 * **Seven waystones** on the worlds the story leaves out, each in a place worth seeing.
 * **Seven kinds of upgrade** in 20 steps, built from what you mine: drive, engines, shield, jetpack, oxygen, mining beam
   and scanner. The drive decides how far out you can go.
+* On foot, open **Workshop**, choose an upgrade and tap **Find** for a missing material available nearby.
+  The orange marker guides you to the deposit. It moves to the next one when the first runs out.
+  Your mission marker returns when you have enough, board the ship or tap **Stop tracking**.
 * **A codex** with 58 entries about real places, machines and minerals.
 * **Survey runs:** timed flights through rings on all 18 worlds. Fly through the blue ring to start.
   Guidance follows the orange rings, then returns to your plotted course. Each split shows how far ahead

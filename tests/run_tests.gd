@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -3099,6 +3099,13 @@ func test_ore() -> void:
 		var pixel := g.cam.unproject_position(centre)
 		var spot := h.marks._spot(goal)
 		check(spot != null and not spot.off and spot.p.distance_to(pixel) < 0.1, "%s: objective projects onto the ore" % id)
+		var message := Control.new()
+		message.position = pixel - Vector2(30, 20)
+		message.size = Vector2(60, 40)
+		h.marks.covered = [message]
+		check(h.marks._spot(goal).p.distance_to(pixel) < 0.1, "%s: a message cannot move the pin away from the ore" % id)
+		h.marks.covered.clear()
+		message.free()
 		g.scanner.tick(2.0)
 		g.scanner.start()
 		g.scanner.tick(0.25)
@@ -3125,6 +3132,89 @@ func test_ore() -> void:
 		g._mine(0.0)
 		g.scanner.tick(0.1)
 		check(not g.scanner.busy and not g.scanner.revealed.has(scan) and g.near_deposit() == null, "%s: no pin, scan or mining target after depletion" % id)
+	h.queue_free()
+	g.queue_free()
+	await process_frame
+
+## A Workshop detour leads to the same rock for the whole walk. It can finish
+## mid-mission without changing the story step or the next flight.
+func test_tracking() -> void:
+	root.size = Vector2i(1280, 576)
+	var g := Game.new()
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	g.new_game()
+	g.begin(false)
+	g.story.jump_to("dish")
+	g.story.forget()
+	g.course = "moon"
+	var mission := g.story.marker()
+	g.track("engine", "titanium")
+	check(g.tracked == null and g.destination() == mission, "no titanium on Earth to track")
+	g.track("engine", "iron")
+	var first := g.tracked
+	var rock := g.destination()
+	check(first == g.site.deposits[1] and g.tracked_cost() == 8, "the nearest iron for the next engine tier")
+	check(rock != mission and g.markers()[0].pos == rock, "the orange diamond follows the detour")
+	var to := rock - g.hero.position
+	var left := to.length() - Game.MINE_RANGE
+	check(left > 1.0 and h._gather_text().ends_with("m to mining range"), "distance to beam range when stopped")
+	g.hero.vel = to.normalized() * 3.0
+	check(h._gather_text().ends_with("Mining range in " + Db.eta_text(left / 3.0)), "ETA counts down to beam range")
+	g.hero.vel = -g.hero.vel
+	check(h._gather_text().ends_with("m to mining range"), "no false countdown walking away")
+	var other := g.site.transform * g.site.deposits[0].target()
+	var between := g.world.surface_point(rock.lerp(other, 0.62))
+	g.hero.place(between, (other - rock).normalized())
+	g.stop_tracking()
+	g.story.jump_to("iron")
+	g.cam.aim = (rock - between).normalized()
+	g.cam.snap()
+	g.cam.update(0.0, Vector2.ZERO)
+	check(g.destination() == other and g.near_deposit() == g.site.deposits[0], "mining follows the mission diamond even while facing a second deposit")
+	g.story.jump_to("dish")
+	g.story.forget()
+	g.hero.place(g.world.surface_point(rock), Vector3.FORWARD)
+	g.track("engine", "iron")
+	g.hero.place(between, (other - rock).normalized())
+	g._update_tracking()
+	check(g.local_deposit("iron") != first and g.tracked == first, "walking past other iron keeps the chosen rock")
+	check(g.near_deposit() == first and h._gather_text().ends_with("Ready to mine"), "in reach of two deposits, mine the marked one")
+	g.scanner.start()
+	check(g.scanner.target != null and g.scanner.target.node == first, "the scanner also picks the marked rock")
+	g.controls.use = true
+	g._mine(6.0)
+	g._update_tracking()
+	check(g.state.count("iron") == 4 and g.tracked == g.site.deposits[0], "another live deposit is marked after depletion")
+	g._mine(6.0)
+	g.controls.use = false
+	g.step(1.0 / 60.0)
+	check(g.state.count("iron") == 8 and not g.tracked and g.tracked_upgrade.is_empty(), "enough for the recipe ends the walk")
+	check(g.story.current()["id"] == "dish" and g.destination() == mission and g.course == "moon", "the story and planned flight are intact")
+	g.track("engine", "iron")
+	check(not g.tracked, "a full hold for this ingredient needs no detour")
+	g.track("shield", "carbon")
+	check(g.tracked != null and g.tracked.item == "carbon", "another recipe can be followed")
+	g._set_foot(false)
+	check(not g.tracked and not g.local_deposit("carbon"), "boarding ends the walk")
+	var moon := Db.site("moon")
+	g._enter("moon", moon["lon"], moon["lat"])
+	g._park_on_pad()
+	g._set_foot(true)
+	g.hero.place(g.site.point("pad"), Vector3.FORWARD)
+	g.track("drive", "titanium")
+	h.open("workshop")
+	await _settle(g, h)
+	_inspect(h, Vector2(1280, 576), "two ingredient actions at phone height")
+	check(h.tablet._page.picked == "drive" and g.tracked and g.local_deposit("helium") != null, "both lunar ingredients are available")
+	h.close()
+	g.site.relay.begin()
+	g._update_tracking()
+	check(not g.tracked and not g.local_deposit("helium"), "a timed relay takes priority")
 	h.queue_free()
 	g.queue_free()
 	await process_frame

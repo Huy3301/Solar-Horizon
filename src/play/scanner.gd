@@ -92,14 +92,18 @@ func _best_thing() -> Site.Thing:
 	var best: Site.Thing = null
 	var score := INF
 	var want := _wanted()
+	var goal := game.destination()
 	var fwd := game.cam.forward()
 	for t: Site.Thing in game.site.things + _around():
 		if t.node is Deposit and not (t.node as Deposit).alive():
 			continue
-		var to := game.site.transform * t.pos - origin
+		var point := game.site.transform * t.pos
+		var to := point - origin
 		var d := maxf(to.length() - t.radius, 0.0)
 		if d > 24.0:
 			continue
+		if t.node is Deposit and point == goal:
+			return t
 		var s := d * (1.6 - 0.6 * fwd.dot(to.normalized()))
 		if not game.state.codex.has(t.codex):
 			s -= 14.0

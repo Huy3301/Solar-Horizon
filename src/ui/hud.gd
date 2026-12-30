@@ -445,7 +445,7 @@ func tick(dt: float) -> void:
 func _tick_card(dt: float) -> void:
 	var s := game.story.current()
 	var racing := game.run and game.run.timed and game.run.running
-	var idle := game.story.waiting > 0.0 and not racing
+	var idle := game.story.waiting > 0.0 and not racing and not game.tracked
 	if not idle and _step_shown != s["id"]:
 		_on_objective()
 	var k := 1.0 - exp(-dt * 7.0)
@@ -466,6 +466,8 @@ func _tick_card(dt: float) -> void:
 		goal = "Return to " + game.course_name(game.way_back())
 	if racing:
 		goal = "Survey run"
+	elif game.tracked:
+		goal = "Gather " + str(Db.item(game.tracked.item)["name"])
 	_reword(_goal, goal, dt)
 	var pr := game.story.progress_text() if not away else ""
 	var t := pr if pr != "" else (hint if away or _hint_t > 0.0 or game.story.kind() in ["takeoff", "travel", "land", "board"] else "")
@@ -473,8 +475,21 @@ func _tick_card(dt: float) -> void:
 		t = "Ready to build. Open the workshop."
 	if racing:
 		t = "Ring %d of %d     %s\n%s" % [game.run.next + 1, game.run.points.size(), Look.time_text(game.run.clock), _survey_pace(game.run)]
+	elif game.tracked:
+		t = _gather_text()
 	_reword(_sub, t, dt)
 	_card.reset_size()
+
+func _gather_text() -> String:
+	var count := "%d of %d     " % [game.state.count(game.tracked.item), game.tracked_cost()]
+	var to := game.destination() - game.hero.position
+	var left := to.length() - Game.MINE_RANGE
+	if left <= 0.0:
+		return count + "Ready to mine"
+	var closing := game.hero.vel.dot(to.normalized())
+	if closing > 0.5:
+		return count + "Mining range in " + Db.eta_text(left / closing)
+	return count + Db.distance_text(maxf(1.0, left)) + " to mining range"
 
 ## Other words: the old ones go, then the new ones come. A number in them that has changed is simply the new one.
 func _reword(l: Label, t: String, dt: float) -> void:

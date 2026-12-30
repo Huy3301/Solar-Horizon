@@ -201,6 +201,18 @@ func _deposit(q: Array, key: String, state: GameState, dust: Vector3) -> void:
 		_harden(d)
 	_thing(Db.item(q[0])["codex"], "", d.position, 1.2, d, q[0])
 
+func closest_deposit(item: String, from: Vector3) -> Deposit:
+	var best: Deposit
+	var distance := INF
+	for d in deposits:
+		if d.item != item or not d.alive():
+			continue
+		var l := from.distance_squared_to(transform * d.target())
+		if l < distance:
+			best = d
+			distance = l
+	return best
+
 func _harden(d: Deposit) -> void:
 	d.shape = solids.drum(Transform3D(Basis.IDENTITY, d.position - Vector3(0, 0.5, 0)), 0.75 * d.size, 1.1 * d.size)
 	d.shape.natural = d.natural

@@ -445,7 +445,7 @@ func tick(dt: float) -> void:
 func _tick_card(dt: float) -> void:
 	var s := game.story.current()
 	var racing := game.run and game.run.timed and game.run.running
-	var idle := game.story.waiting > 0.0 and not racing and not game.tracked
+	var idle := game.story.waiting > 0.0 and not racing and not game.tracked and not game.signal_target
 	if not idle and _step_shown != s["id"]:
 		_on_objective()
 	var k := 1.0 - exp(-dt * 7.0)
@@ -466,6 +466,8 @@ func _tick_card(dt: float) -> void:
 		goal = "Return to " + game.course_name(game.way_back())
 	if racing:
 		goal = "Survey run"
+	elif game.signal_target:
+		goal = game.site.data["expedition"]["name"]
 	elif game.tracked:
 		goal = "Gather " + str(Db.item(game.tracked.item)["name"])
 	_reword(_goal, goal, dt)
@@ -475,6 +477,13 @@ func _tick_card(dt: float) -> void:
 		t = "Ready to build. Open the workshop."
 	if racing:
 		t = "Ring %d of %d     %s\n%s" % [game.run.next + 1, game.run.points.size(), Look.time_text(game.run.clock), _survey_pace(game.run)]
+	elif game.signal_target:
+		var to := game.destination() - game.hero.position
+		var left := to.length() - Scanner.CLOSE - game.signal_target.radius
+		var closing := game.hero.vel.dot(to.normalized())
+		var number := 3 - game.state.missing_signals(game.site.body_id).size()
+		var hint_text := "Tap Scan" if left <= 0.0 else (Db.eta_text(left / closing) + " to scan range" if closing > 0.5 else Db.distance_text(ceilf(left)) + " to scan range")
+		t = "Signal %d of 2     %s" % [number, hint_text]
 	elif game.tracked:
 		t = _gather_text()
 	_reword(_sub, t, dt)

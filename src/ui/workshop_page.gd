@@ -150,7 +150,7 @@ func _thing(id: String) -> Control:
 	v.add_child(Look.fact("Now", tiers[t]["text"]))
 	v.add_child(Look.fact(next["name"], next["text"]))
 	if next.has("fitting"):
-		v.add_child(Look.fact("Suit change", next["fitting"]))
+		v.add_child(Look.fact("Ship change" if u["group"] == "ship" else "Suit change", next["fitting"]))
 	v.add_child(Look.rule())
 	for k: String in next["cost"]:
 		var need := int(next["cost"][k])
@@ -198,15 +198,17 @@ func _paint() -> Control:
 	v.add_child(_title("palette", "Paint", "For the ship and the suit, free of charge."))
 	v.add_child(Look.spacer())
 	var g := GridContainer.new()
-	g.columns = 4
+	g.columns = 5
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	g.add_theme_constant_override("h_separation", 26)
 	g.add_theme_constant_override("v_separation", 22)
 	v.add_child(g)
 	var all := game.state.echoes.size() >= Db.waystones().size()
+	var done := game.state.expeditions_done()
+	var count := Db.expeditions().size()
 	for i in Game.ACCENTS.size():
 		var c: Color = Color(0.95, 0.42, 0.10) if i == 0 else Game.ACCENTS[i]
-		var open := i != Game.REWARD or all
+		var open := (i != Game.REWARD or all) and (i != Game.ROSE or done >= 1) and (i != Game.AURORA or done == count)
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(72, 72)
@@ -229,7 +231,7 @@ func _paint() -> Control:
 			_fill.call_deferred())
 		g.add_child(b)
 	v.add_child(Look.spacer())
-	var l := Look.label("The last one is yours." if all else "The last one is for whoever has read all %d waystones." % Db.waystones().size(), "text", 16, Look.DIM)
+	var l := Look.label("Turquoise   ·   %d / %d waystones\nRose   ·   1 expedition     Aurora   ·   %d / %d expeditions" % [game.state.echoes.size(), Db.waystones().size(), done, count], "text", 16, Look.DIM)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
 	return v

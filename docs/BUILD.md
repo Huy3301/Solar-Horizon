@@ -212,6 +212,7 @@ pip install numpy scipy numba opencv-python-headless pillow tifffile imagecodecs
 | Larger shapes: fins, basalt steps, slabs of ice | `python tools/models/outcrops.py assets/scatter work` |
 | Plants | `python tools/models/plants.py assets/scatter work` |
 | Ship, astronaut | `python tools/models/ship.py assets/models work bake`, the same with `astronaut.py` |
+| Cockpit and ship upgrades | `python tools/models/cockpit.py assets/models` and `python tools/models/fittings.py assets/models` |
 | Base, relics, relays, crystals | `python tools/models/props.py assets/models work all` |
 | Sounds and music | `python tools/audio/sfx.py`, `python tools/audio/music.py` |
 | App icon, shapes of the interface | `python tools/make_icon.py`, `python tools/make_shapes.py` |

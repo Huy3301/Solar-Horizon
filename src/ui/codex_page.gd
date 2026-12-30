@@ -86,7 +86,7 @@ func _fill() -> void:
 		_grid.add_child(b)
 
 func _color(id: String, e: Dictionary) -> Color:
-	return Db.item_color(id) if e["cat"] == "mineral" else {"world": Look.CYAN, "life": Look.GREEN, "relic": Color(0.72, 0.78, 1.0)}.get(e["cat"], Look.INK)
+	return Db.item_color(e.get("item", id)) if e["cat"] == "mineral" else {"world": Look.CYAN, "life": Look.GREEN, "relic": Color(0.72, 0.78, 1.0)}.get(e["cat"], Look.INK)
 
 func _show() -> void:
 	for c in _info.get_children():

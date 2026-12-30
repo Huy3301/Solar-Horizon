@@ -23,7 +23,7 @@ All pictures are from the running game, with the screen a player sees.
 
 ## Play it
 
-You need an Android phone with a 64-bit processor, Vulkan, and about 1 GB of free space (the file has 395 MB). Without
+You need an Android phone with a 64-bit ARM processor, Vulkan, and about 1 GB of free space (the APK is about 400 MB). Without
 Vulkan the game says so and closes.
 
 1. Get `SolarHorizon.apk`. Every run of the [CI workflow](.github/workflows/ci.yml) keeps one under *Artifacts*, or
@@ -69,14 +69,42 @@ orange marker always shows where to go next, and if you wander off to other worl
 * On foot, open **Workshop**, choose an upgrade and tap **Find** for a missing material available nearby.
   The orange marker guides you to the deposit. It moves to the next one when the first runs out.
   Your mission marker returns when you have enough, board the ship or tap **Stop tracking**.
-* **A codex** with 58 entries about real places, machines and minerals.
+* **A codex** with 70 entries, including the field logs from six optional expeditions.
 * **Survey runs:** timed flights through rings on all 18 worlds. Fly through the blue ring to start.
   Guidance follows the orange rings, then returns to your plotted course. Each split shows how far ahead
   or behind you are for the next medal. After gold, chase your personal best.
-* Seven colours for ship and suit.
+* Seven starting colours for ship and suit. Read all seven waystones for Turquoise. Expeditions unlock Rose and Aurora.
 
 You cannot lose what you have collected. Running out of oxygen or hitting a mountain takes you back to the ship or the
 pad, and that is all. The game saves by itself, and when a call or another app comes in between, it waits in its menu.
+
+## Frontiers · 1.2.0
+
+**Try Night shift at Adelaide Base.** On foot, open **Journey → Expeditions** or pick Earth on the map.
+Tap **Track signal**. Walk towards the orange diamond until the prompt says **Tap Scan**. The first
+reading leads to a second site. Scan both to earn four units of material and read the two logs in the Codex.
+
+| World | Expedition | Reward |
+|---|---|---|
+| Earth | Night shift | Carbon |
+| Moon | Quiet ground | Helium-3 |
+| Mars | Last descent | Iron |
+| Europa | Under the ice | Water ice |
+| Titan | Rain gauge | Tholin |
+| Pluto | Cold storage | Nitrogen ice |
+
+The radar symbol on the map marks unfinished expeditions. Each pair pays once, in either order.
+Board the ship or tap **Stop tracking** to resume your mission. Your readings stay in the Codex.
+The first completed pair unlocks **Rose** in **Workshop → Paint**. Collect all six pairs for **Aurora**.
+Each world's exploration percentage counts its world and landing site entries, local discoveries,
+survey run and any relay or waystone.
+
+Turn on **Settings → Cockpit in flight** to look around from the pilot's seat in manual flight and Drive.
+The camera moves outside for landing. The Workshop shows how each engine, Drive or shield upgrade
+changes the ship. Existing saves equip the parts automatically.
+
+On Mars and Titan the wind rises and falls with the drifting dust or haze. On the Moon, boot sprays fall
+back under gravity. **Low** graphics skips these extra particles.
 
 ## Controls
 

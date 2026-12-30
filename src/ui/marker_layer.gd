@@ -457,7 +457,7 @@ func _mark(s: Spot, a: float) -> void:
 			if m.dist > 9.0 and (off or m.kind != "ring"):
 				_text(p + Vector2(0, -21 if over else 31), Db.distance_text(m.dist), 16, Color(Look.INK, a), "num_s")
 		"offer":
-			_badge(p, 14.0, "compass" if m.key == "waystone" else "flag-3", m.color, a)
+			_badge(p, 14.0, "compass" if m.key == "waystone" else ("radar-2" if m.text == "Signal" else "flag-3"), m.color, a)
 			if gaze > 0.0:
 				_text(p + Vector2(0, 33), m.text, 15, Color(Look.INK, a * gaze))
 				_text(p + Vector2(0, 50), Db.distance_text(m.dist), 14, _fade(Look.DIM, a * gaze), "num")

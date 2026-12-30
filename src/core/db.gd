@@ -27,6 +27,9 @@ static func site(body: String) -> Dictionary:
 static func landings() -> Array:
 	return table("sites").keys()
 
+static func expeditions() -> Array:
+	return landings().filter(func(b: String) -> bool: return site(b).has("expedition"))
+
 static func runs() -> Array:
 	return landings().filter(func(b: String) -> bool: return site(b).has("run"))
 

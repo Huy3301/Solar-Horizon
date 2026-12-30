@@ -218,22 +218,24 @@ static func ambience(g: Game, _dt: float) -> void:
 	var air := w.air.density(maxf(w.camera_alt, 0.0)) if w.air else 0.0
 	air = clampf(air, 0.0, 1.0)
 	var e := g.ship.engine_level
+	var seated := g.cam.in_cockpit
 	var near := 1.0 if inside or not g.playing else clampf(1.0 - g.hero.position.distance_to(g.ship.position) / 160.0, 0.0, 1.0) * (0.25 + 0.75 * air)
 	loop("engine_low", clampf(e * 0.8, 0.0, 1.0) * near * 0.9 if e > 0.02 else 0.0, 0.7 + e * 0.35)
-	loop("engine_high", clampf(e - 0.4, 0.0, 1.0) * near * 0.55, 0.75 + e * 0.35)
+	loop("engine_high", clampf(e - 0.4, 0.0, 1.0) * near * (0.27 if seated else 0.55), 0.75 + e * 0.35)
 	var driving := g.ship.phase == Ship.Phase.DRIVE
 	loop("drive", 0.8 if driving and inside else 0.0, clampf(0.7 + log(maxf(g.ship.speed, 10.0)) * 0.035, 0.7, 1.5))
-	loop("cabin", 0.30 if inside and g.playing else 0.0)
+	loop("cabin", (0.68 if seated else 0.30) if inside and g.playing else 0.0, 1.0 + e * 0.055)
 	var rush := clampf(g.ship.speed / 420.0, 0.0, 1.3) * air if inside else clampf(g.hero.vel.length() / 26.0, 0.0, 0.6) * air
 	loop("rush", rush * 0.6, 0.8 + rush * 0.4)
 	var lift := g.on_foot and g.hero.jetting
 	var climb := clampf(g.hero.vel.dot(g.hero.basis.y) / 7.0, -1.0, 1.0) if lift else 0.0
 	loop("jet", 0.75 if lift else 0.0, 1.0 + climb * 0.12)
-	loop("breath", 0.32 if g.on_foot and g.playing and w.ref.id != "earth" else 0.0, 1.15 if g.hero.oxygen < 0.2 else 1.0)
+	var exertion := smoothstep(4.5, 11.0, g.hero.speed)
+	loop("breath", (0.32 + 0.16 * exertion) if g.on_foot and g.playing and w.ref.id != "earth" else 0.0, 1.0 + 0.1 * exertion + (0.15 if g.hero.oxygen < 0.2 else 0.0))
 	var low := clampf(1.0 - w.camera_alt / 1500.0, 0.0, 1.0)
 	var here: Dictionary = WEATHER.get(w.ref.id, {})
 	for n: String in WINDS:
-		loop(n, float(here.get(n, 0.0)) * low)
+		loop(n, float(here.get(n, 0.0)) * low * (1.0 + w.gust * 0.45) * (0.46 if seated else 1.0))
 	loop("lift", g.ship.jets * 0.8 * near, 0.85 + g.ship.jets * 0.25)
 	var relay := 0.0
 	if g.on_foot and g.site and g.site.relay:
@@ -249,6 +251,8 @@ static func note(i: int) -> void:
 static func _pick(g: Game) -> String:
 	if g.site and g.site.relay and g.on_foot and g.site.relay.state == Relay.State.RUNNING:
 		return "relay"
+	if g.on_foot and g.signal_target:
+		return "expedition"
 	if g.world.camera_alt > g.world.ref.radius * 0.06 or not HeightField.exists(g.world.ref.id):
 		return "space"
 	return TRACKS.get(g.world.ref.id, "space")

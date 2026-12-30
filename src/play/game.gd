@@ -20,8 +20,10 @@ const FAR := 15000.0                   ## and from here on it is out of sight
 const PAD_NEAR := 420.0                ## whoever would come to rest so close to the pad wants to land on it
 const PAD_REACH := 2600.0              ## and it can be reached from here
 const FALL := 150.0                    ## metres below a station: nobody comes back from there alone
-const ACCENTS: Array[Color] = [Color(1, 1, 1), Color(0.10, 0.50, 0.95), Color(0.80, 0.07, 0.09), Color(0.05, 0.62, 0.42), Color(0.95, 0.70, 0.05), Color(0.42, 0.22, 0.85), Color(0.09, 0.09, 0.10), Color(0.10, 0.78, 0.86)]
-const REWARD := 7                      ## the last of these paints is for those who have read all waystones
+const ACCENTS: Array[Color] = [Color(1, 1, 1), Color(0.10, 0.50, 0.95), Color(0.80, 0.07, 0.09), Color(0.05, 0.62, 0.42), Color(0.95, 0.70, 0.05), Color(0.42, 0.22, 0.85), Color(0.09, 0.09, 0.10), Color(0.10, 0.78, 0.86), Color(0.98, 0.20, 0.46), Color(0.46, 0.95, 0.54)]
+const REWARD := 7                      ## turquoise for reading all waystones
+const ROSE := 8
+const AURORA := 9
 
 var state := GameState.new()
 var controls := Controls.new()
@@ -39,6 +41,7 @@ var run: SurveyRun
 var scatter: Scatter
 var footing := Footing.new()           ## where the ship can stand, and people
 var prints: Footprints
+var drifting: SurfaceDust
 var vista := Vista.new()               ## the first look round on a new world
 
 var on_foot := true
@@ -50,6 +53,7 @@ var clock := 0.0
 var mining: Deposit
 var tracked: Deposit                   ## optional Workshop destination for this walk
 var tracked_upgrade := ""
+var signal_target: Site.Thing          ## temporary detour on the current world
 var ship_solids := Colliders.new()
 var dead := false
 
@@ -95,6 +99,8 @@ func _ready() -> void:
 	cam.add_child(warp)
 	wisps = Wisps.new()
 	add_child(wisps)
+	drifting = SurfaceDust.new()
+	add_child(drifting)
 	prints = Footprints.new()
 	add_child(prints)
 	scatter = Scatter.new()
@@ -290,6 +296,7 @@ func _apply_upgrades() -> void:
 	hero.jet_power = j["thrust"]
 	hero.oxygen_seconds = state.tier_data("oxygen")["seconds"]
 	hero.fit_suit(state)
+	ship.fit_hull(state)
 
 func _enter(id: String, lon: float, lat: float) -> void:
 	_drop_site()
@@ -375,6 +382,8 @@ func step(dt: float) -> void:
 	if playing:
 		scanner.tick(dt)
 		story.tick(dt)
+		if signal_target and site.relay and site.relay.state == Relay.State.RUNNING:
+			stop_tracking()
 		if tracked:
 			_update_tracking()
 		if course == world.ref.id and near_site(NEAR):
@@ -413,6 +422,8 @@ func _subject() -> Vector3:
 	return destination()
 
 func destination() -> Vector3:
+	if signal_target:
+		return site.transform * signal_target.pos
 	return site.transform * tracked.target() if tracked else story.marker()
 
 ## Boots and wheels take light from the ground they stand on (shaders/lib/contact.gdshaderinc).
@@ -498,7 +509,9 @@ func _mine(dt: float) -> void:
 	if got > 0:
 		state.add(mining.item, got)
 		gained.emit(mining.item, got, hit)
-		Sfx.play("pickup", 0.0, randf_range(0.95, 1.1))
+		var brittle := mining.item in ["helium", "sulfur", "ice", "nitrogen"]
+		Sfx.play("fracture", -4.0, (1.26 if brittle else 0.78) * randf_range(0.94, 1.06))
+		Sfx.play("pickup", -2.0, randf_range(0.95, 1.1))
 	if not mining.alive():
 		state.mined[mining.key] = state.play_time
 		site.solids.remove(mining.shape)
@@ -526,10 +539,27 @@ func track(upgrade: String, item: String) -> void:
 	var price: Dictionary = state.next_tier(upgrade).get("cost", {})
 	if state.count(item) >= int(price.get(item, 0)):
 		return
+	signal_target = null
 	tracked_upgrade = upgrade
 	tracked = deposit
 
+func can_explore() -> bool:
+	return on_foot and near_site(NEAR) and site.data.has("expedition") and not (site.relay and site.relay.state == Relay.State.RUNNING)
+
+func trace_signal() -> void:
+	if not can_explore():
+		return
+	var left := state.missing_signals(site.body_id)
+	if left.is_empty():
+		return
+	for thing in site.things:
+		if thing.codex == left[0]:
+			stop_tracking()
+			signal_target = thing
+			return
+
 func stop_tracking() -> void:
+	signal_target = null
 	tracked = null
 	tracked_upgrade = ""
 
@@ -630,6 +660,7 @@ func _atmospherics(dt: float) -> void:
 		warm = ship.heat
 	warp.set_level(k, warm, dt)
 	wisps.tick(world, cam.position)
+	drifting.tick(world, cam.position)
 	if ship.heat > 0.15 and not on_foot:
 		cam.shake(ship.heat * dt * 2.2)
 	Sfx.ambience(self, dt)
@@ -907,6 +938,7 @@ func _on_rebased(xf: Transform3D) -> void:
 	scanner.on_rebased(xf)
 	prints.on_rebased(xf)
 	wisps.on_rebased(xf)
+	drifting.reset()
 	_last_ship = xf * _last_ship
 	if site:
 		site.refresh()
@@ -919,6 +951,8 @@ func _on_printed(at: Vector3, side: float) -> void:
 	if site and at.distance_to(site.point("pad")) < site.pad_radius:
 		return
 	prints.add(world, at, hero.face, side)
+	if hero.surface == Astronaut.Surface.GROUND:
+		drifting.boot(world, at, hero.face, side)
 
 func _on_reference(_id: String) -> void:
 	prints.clear()
@@ -1079,7 +1113,25 @@ func _on_drive(on: bool) -> void:
 	mode_changed.emit()
 
 func _on_scan(id: String, tag: String, item: String, fresh: bool) -> void:
-	if fresh:
+	var field: Dictionary = site.data.get("expedition", {}) if site else {}
+	if fresh and id in field.get("sites", []):
+		var left := state.missing_signals(site.body_id)
+		if left.is_empty():
+			if signal_target:
+				stop_tracking()
+			var item_id: String = field["reward"]
+			state.add(item_id, 4)
+			var total := state.expeditions_done()
+			var paint := "   ·   Rose paint" if total == 1 else ("   ·   Aurora paint" if total == Db.expeditions().size() else "")
+			toast.emit("codex", field["name"] + " complete", "+4 " + str(Db.item(item_id)["name"]) + paint)
+			Sfx.play("upgrade")
+		else:
+			if signal_target:
+				trace_signal()
+			toast.emit("codex", Db.codex(id)["name"], "Second signal located" if signal_target else "Track the second signal on the map")
+			Sfx.play("discover")
+		save_soon()
+	elif fresh:
 		Sfx.play("discover")
 		toast.emit("codex", Db.codex(id)["name"], "Added to the codex")
 	else:
@@ -1262,7 +1314,10 @@ func markers() -> Array[Mark]:
 			var p := site.transform * t.pos if site else Vector3.INF
 			if p == Vector3.INF or (goal != Vector3.INF and p.distance_to(goal) < 4.0) or (wanted != "" and t.tag == wanted):
 				continue
-			if t.item != "":
+			if not state.codex.has(t.codex) and t.codex in site.data.get("expedition", {}).get("sites", []):
+				out.append(_mark(p, "offer", "Signal", Look.CYAN, me))
+				out[-1].key = t.codex
+			elif t.item != "":
 				out.append(_mark(p, "item", Db.item(t.item)["symbol"], Db.item_color(t.item), me))
 			else:
 				out.append(_mark(p, "thing", "" if state.codex.has(t.codex) else "?", Color(0.55, 0.9, 1.0), me))

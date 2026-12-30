@@ -19,6 +19,7 @@ func _ready() -> void:
 	_slide(b, "Look speed", "look", 0.4, 2.0)
 	_flip(b)
 	_flag(b, "Level the ship by itself", "auto_level")
+	_flag(b, "Cockpit in flight", "cockpit")
 	_flag(b, "Vibration", "haptics")
 	_flag(b, "Camera shake", "shake")
 	_speed(b)
@@ -27,14 +28,14 @@ func _section() -> VBoxContainer:
 	var p := Look.panel(Look.CARD, 24, Vector2(26, 14))
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(p)
-	var v := Look.column(6)
+	var v := Look.column(4)
 	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	p.add_child(Look.scroller(v))
 	return v
 
 func _line(v: VBoxContainer, text: String, more := "") -> HBoxContainer:
 	var h := Look.row(16)
-	h.custom_minimum_size.y = 62
+	h.custom_minimum_size.y = 54
 	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var t := Look.column(-3)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -36,6 +36,7 @@ var world: World
 var ship: Ship
 var hero: Astronaut
 var mode := Mode.FOOT
+var in_cockpit := false
 var aim := Vector3.FORWARD             ## where the player looks (render space)
 var dist := 4.1
 var trauma := 0.0
@@ -141,6 +142,15 @@ func update(dt: float, look: Vector2) -> void:
 	var l := look * Settings.look
 	if Settings.invert_look:
 		l.y = -l.y
+	# Keep the overhead landing view for the landing footprint and the boarding animation.
+	var inside := Settings.cockpit and mode == Mode.SHIP and _blend >= 1.0 and ship.phase in [Ship.Phase.FLY, Ship.Phase.DRIVE]
+	if inside != in_cockpit:
+		in_cockpit = inside
+		ship.console.visible = inside
+		set_cull_mask_value(Ship.EXTERIOR_LAYER, not inside)
+		_free = Vector2.ZERO
+		_free_speed = Vector2.ZERO
+		_fresh = true
 	var goal: Transform3D
 	var want_fov := 62.0
 	match mode:
@@ -157,6 +167,8 @@ func update(dt: float, look: Vector2) -> void:
 				want_fov = 58.0 + 8.0 * smoothstep(0.0, 1.2, ship.leaving.burn)
 			elif ship.phase == Ship.Phase.LANDED:
 				want_fov = 58.0
+			if in_cockpit:
+				want_fov = 71.0 + 5.0 * k + (4.0 if ship.boost else 0.0)
 		_:
 			goal = _turntable(dt)
 			want_fov = 50.0
@@ -186,6 +198,8 @@ func update(dt: float, look: Vector2) -> void:
 	hero.step_aside(position.distance_to(hero.position + world.up_at(hero.position) * 1.5) < 1.0)
 	near = clampf(world.camera_alt * 0.0002, 0.12, 4.0) if mode == Mode.SHIP else 0.12
 	far = clampf(near * 8.0e6, 9.0e5, 4.0e6)       # any further apart and 32-bit projection breaks
+	if in_cockpit:
+		near = 0.12
 	_focus_shadows(dt)
 
 ## From one view to the other the camera goes around a parked ship, never over it. The answer is how far, in radians, and
@@ -378,6 +392,11 @@ func _chase(dt: float, l: Vector2) -> Transform3D:
 		_free = (_free + c) * e
 	else:
 		_free_speed = Vector2.ZERO
+	if in_cockpit:
+		_free.x = clampf(_free.x, -1.22, 1.22)
+		_free.y = clampf(_free.y, -0.44, 0.78)
+		var turn := Basis.from_euler(Vector3(_free.y, _free.x, 0), EULER_ORDER_YXZ)
+		return ship.transform * Transform3D(turn, Ship.PILOT)
 	var up := world.up_at(ship.position)
 	# near the ground the view stays level while the ship leans and brakes: that is how one sees that it does
 	var steady := landed or ship.phase == Ship.Phase.LANDING or ship.phase == Ship.Phase.TAKEOFF

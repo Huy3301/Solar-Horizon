@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "suit", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -277,6 +277,174 @@ func test_suit() -> void:
 		g.load_game(saved)
 		check(mat.get_shader_parameter("suit_tiers") == levels, "an existing save restores its suit without another purchase")
 	GameState.erase()
+	g.queue_free()
+	await process_frame
+
+## Track the signals from the pad and scan both sites in each expedition.
+func test_frontiers() -> void:
+	root.size = Vector2i(1280, 576)
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	check(g.state.expeditions_done() == 0, "new journey starts with the field log empty")
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	h.open("map")
+	for body: String in Db.landings():
+		g.state.learn(body)
+		h.tablet.show_page("map", body)
+		await _settle(g, h)
+		_inspect(h, Vector2(1280, 576), "map of " + body)
+	h.tablet.show_page("workshop", "paint")
+	await _settle(g, h)
+	_inspect(h, Vector2(1280, 576), "expedition paints")
+	h.tablet.dismiss()
+	h.queue_free()
+	await process_frame
+	var completed := 0
+	for body: String in Db.expeditions():
+		var site := Db.site(body)
+		g._enter(body, site["lon"], site["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.hero.place(g.site.point("pad"), Vector3.FORWARD)
+		var reward: String = site["expedition"]["reward"]
+		var before := g.state.count(reward)
+		var step := g.state.step
+		var explored := g.state.explored(body)
+		g.trace_signal()
+		if not check(g.signal_target != null, "tracking starts on " + body):
+			continue
+		var first := g.signal_target
+		g.scanner.tick(2.0)
+		g.scanner.start()
+		g.scanner.tick(2.0)
+		check(g.scanner.revealed.has(first), "a stock scan reaches the first signal from the pad on " + body)
+		g._set_foot(false)
+		check(g.signal_target == null, "boarding ends the local route on " + body)
+		g._set_foot(true)
+		g.trace_signal()
+		var start := g.site.pad
+		for signal_id: String in site["expedition"]["sites"]:
+			var end: Vector3 = g.site.tags[signal_id]
+			var slope := 0.0
+			for sample in 48:
+				var q := start.lerp(end, (sample + 1.0) / 48.0)
+				slope = maxf(slope, g.site.normal_of(q.x, q.z, 2.0).angle_to(g.site.up_of(q.x, q.z)))
+			check(rad_to_deg(slope) < 32.0, "%s follows walkable terrain (%.1f degrees)" % [signal_id, rad_to_deg(slope)])
+			start = end
+			if not check(g.signal_target != null and signal_id == g.signal_target.codex, "signal order on " + body):
+				break
+			var pos := g.site.transform * g.signal_target.pos
+			check(g.destination() == pos and g.markers()[0].pos == pos, signal_id + " is marked at the actual model")
+			g.hero.place(g.world.surface_point(pos + g.site.basis.x * 8.0), Vector3.FORWARD)
+			g.scanner.tick(2.0)
+			check(g.scanner.start() and g.scanner.target == g.signal_target, "the scanner follows " + signal_id)
+			g.scanner.tick(2.0)
+			check(g.state.codex.has(signal_id), "new entry for " + signal_id)
+			check(g.state.explored(body) > explored, "each scan advances exploration on " + body)
+			explored = g.state.explored(body)
+		completed += 1
+		check(g.state.expeditions_done() == completed, "field log entry for " + body)
+		check(g.signal_target == null and g.state.step == step, "the original objective returns on " + body)
+		g.scanner.start()
+		g.scanner.tick(2.0)
+		check(g.state.count(reward) == before + 4, "a repeat scan cannot farm the reward on " + body)
+		await process_frame
+	g.save_now()
+	var loaded := GameState.read()
+	check(loaded != null and loaded.expeditions_done() == 6, "all six expeditions survive a reload")
+	GameState.erase()
+	g.queue_free()
+	await process_frame
+
+func test_fittings() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	var ship := g.ship
+	check(not ship._kit.visible, "the starter ship draws no extra geometry")
+	var parts := Props.meshes(ship._kit)
+	check(parts.size() == 1 and parts[0].mesh.get_surface_count() == 1, "a single surface for the hull fittings")
+	var arrays := parts[0].mesh.surface_get_arrays(0)
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var ids := {}
+	var split := 0
+	for i in range(0, indices.size(), 3):
+		var id := roundi(uv[indices[i]].x)
+		ids[id] = true
+		for j in [1, 2]:
+			split += int(roundi(uv[indices[i + j]].x) != id)
+	check(split == 0 and ids.size() == 9 and ids.has(1) and ids.has(9), "the imported ship retains all nine fittings")
+	for item: String in Db.table("items"):
+		g.state.add(item, 300)
+	var levels := Vector3.ZERO
+	for id: String in ["engine", "drive", "shield"]:
+		var next := g.state.next_tier(id)
+		while not next.is_empty():
+			check(next.has("fitting"), "Workshop describes " + next["name"])
+			if not check(g.state.buy(id), "install " + next["name"]):
+				break
+			levels[["drive", "engine", "shield"].find(id)] += 1.0
+			check(ship._kit.visible and ship._hardware.get_shader_parameter("installed") == levels, "correct ship equipment for " + next["name"])
+			next = g.state.next_tier(id)
+	g.new_game()
+	check(not ship._kit.visible, "new game removes the previous ship upgrades")
+	g.queue_free()
+	await process_frame
+
+func test_frontview() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	var was := Settings.cockpit
+	var quality := Quality.level
+	Settings.set_value("cockpit", true)
+	Quality.level = "high"
+	for body: String in ["mars", "titan", "moon"]:
+		var d := Db.site(body)
+		g._enter(body, d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.hero.place(g.site.point("pad"), Vector3.FORWARD)
+		g.cam.switch(CameraRig.Mode.FOOT, 0.0)
+		g.step(1.0 / 30.0)
+		check(not g.cam.in_cockpit and not g.ship.console.visible, "no cockpit on foot on " + body)
+		var windy := body != "moon"
+		check(g.drifting.wind.visible == windy and (g.world.gust > 0.0) == windy, "only a world with air has drifting dust on " + body)
+		Quality.level = "low"
+		g.drifting.tick(g.world, g.cam.position)
+		check(not g.drifting.wind.visible, "low graphics skip blowing dust on " + body)
+		Quality.level = "high"
+		g.trace_signal()
+		check(Sfx._pick(g) == "expedition", "tracking a signal changes the score on " + body)
+		g._set_foot(false)
+		check(Sfx._pick(g) != "expedition", "boarding restores the local score on " + body)
+		g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+		g.cam.update(0.1, Vector2.ZERO)
+		check(not g.cam.in_cockpit, "the landed view stays outside on " + body)
+		g.ship.place_flying(g.ship.position + g.ship.basis.y * 100.0, g.ship.basis, 100, 0.5)
+		g.cam.update(0.1, Vector2.ZERO)
+		check(g.cam.in_cockpit and g.ship.console.visible and not g.cam.get_cull_mask_value(Ship.EXTERIOR_LAYER), "the pilot sees the interior on " + body)
+		check(g.cam.position.distance_to(g.ship.transform * Ship.PILOT) < 0.001 and g.cam.forward().dot(g.ship.forward()) > 0.99, "eyes follow the nose of the ship on " + body)
+		g.cam.update(0.1, Vector2(3.1, 1.2))
+		check(g.cam.forward().dot(g.ship.forward()) > 0.0 and g.cam.forward().dot(g.ship.forward()) < 0.7, "the pilot can look through the side without looking backwards")
+		Settings.cockpit = false
+		g.cam.update(0.1, Vector2.ZERO)
+		check(not g.cam.in_cockpit and not g.ship.console.visible and g.cam.get_cull_mask_value(Ship.EXTERIOR_LAYER), "return to the exterior in flight on " + body)
+		Settings.cockpit = true
+		await process_frame
+	Quality.level = quality
+	Settings.cockpit = was
 	g.queue_free()
 	await process_frame
 

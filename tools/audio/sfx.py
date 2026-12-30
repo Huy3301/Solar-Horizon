@@ -60,6 +60,25 @@ def room(x, t60=0.9, amount=0.25, seed=3, damp=0.6):
 
 # ------------------------------------------------------------- interface
 
+@sfx()
+def fracture():
+    """A short granular split heard through the cutter handle."""
+    n = secs(.36)
+    parts = [(0, thump(.22, 222, 74, .055, 122, .2, 150, 1100), .75)]
+    for i, at in enumerate([0, .009, .032, .081, .136]):
+        parts.append((at, hiss(.08, 920+i*230, 4900, 310+i, .0007, .079), .32 / (1+i)))
+        parts.append((at, metal(.19, 491+i*119, 250+i, .05), .46 / (1+i)))
+    return peak(mixdown(n, *parts), .70)
+
+
+@sfx()
+def return_ping():
+    n = secs(.42)
+    t = tt(n)
+    echo = np.sin(2*np.pi*(865*t + 1.55*(1-np.exp(-37*t))))
+    return peak(echo * (1-np.exp(-420*t))*np.exp(-18*t), .31)
+
+
 @sfx(2)
 def tick():
     n = secs(0.06); t = tt(n)

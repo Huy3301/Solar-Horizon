@@ -4,10 +4,10 @@
     "desc": "How far from the Sun the ship can cross.",
     "tiers": [
       {"name": "Mk I", "text": "Earth and the Moon", "cost": {}},
-      {"name": "Mk II", "text": "Mercury, Venus and Mars", "cost": {"titanium": 12, "helium": 8}},
-      {"name": "Mk III", "text": "Jupiter and its moons", "cost": {"iron": 12, "carbon": 12}},
-      {"name": "Mk IV", "text": "Saturn, Titan and Uranus", "cost": {"sulfur": 12, "ice": 12}},
-      {"name": "Mk V", "text": "Neptune, Pluto and the dark beyond", "cost": {"tholin": 14, "ice": 6}}
+      {"name": "Mk II", "fitting": "Twin light rails", "text": "Mercury, Venus and Mars", "cost": {"titanium": 12, "helium": 8}},
+      {"name": "Mk III", "fitting": "Ceramic drive coils", "text": "Jupiter and its moons", "cost": {"iron": 12, "carbon": 12}},
+      {"name": "Mk IV", "fitting": "Power conduits", "text": "Saturn, Titan and Uranus", "cost": {"sulfur": 12, "ice": 12}},
+      {"name": "Mk V", "fitting": "Dorsal stabilisers", "text": "Neptune, Pluto and the dark beyond", "cost": {"tholin": 14, "ice": 6}}
     ]
   },
   "engine": {
@@ -15,9 +15,9 @@
     "desc": "Higher cruising and boosted speeds. Hold Boost for as long as you like.",
     "tiers": [
       {"name": "Stock", "text": "830 km/h", "cost": {}, "mult": 1.0},
-      {"name": "Tuned", "text": "+20% speed", "cost": {"iron": 8, "titanium": 6}, "mult": 1.2},
-      {"name": "Vectored", "text": "+45% speed", "cost": {"carbon": 10, "helium": 8}, "mult": 1.45},
-      {"name": "Plasma", "text": "+75% speed", "cost": {"sulfur": 10, "tholin": 8}, "mult": 1.75}
+      {"name": "Tuned", "fitting": "Lit engine collars", "text": "+20% speed", "cost": {"iron": 8, "titanium": 6}, "mult": 1.2},
+      {"name": "Vectored", "fitting": "Vectoring vanes", "text": "+45% speed", "cost": {"carbon": 10, "helium": 8}, "mult": 1.45},
+      {"name": "Plasma", "fitting": "Plasma rings and teal exhaust", "text": "+75% speed", "cost": {"sulfur": 10, "tholin": 8}, "mult": 1.75}
     ]
   },
   "shield": {
@@ -25,8 +25,8 @@
     "desc": "Shrugs off scrapes with hills, heat and hard landings.",
     "tiers": [
       {"name": "Stock", "text": "Basic tiles", "cost": {}, "mult": 1.0},
-      {"name": "Layered", "text": "Half the damage", "cost": {"titanium": 10, "carbon": 4}, "mult": 2.0},
-      {"name": "Woven", "text": "A third of the damage", "cost": {"carbon": 12, "sulfur": 8}, "mult": 3.0}
+      {"name": "Layered", "fitting": "Wing armour", "text": "Half the damage", "cost": {"titanium": 10, "carbon": 4}, "mult": 2.0},
+      {"name": "Woven", "fitting": "Striped heat tiles", "text": "A third of the damage", "cost": {"carbon": 12, "sulfur": 8}, "mult": 3.0}
     ]
   },
   "jet": {

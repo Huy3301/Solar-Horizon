@@ -205,6 +205,11 @@ func _clear_ways(site: Site) -> Keep:
 	var to: Array[Vector3] = []
 	for t in site.things:
 		to.append(t.pos)
+	if site.data.has("expedition"):
+		var pair: Array = site.data["expedition"]["sites"]
+		var a: Vector3 = site.tags[pair[0]]
+		var b: Vector3 = site.tags[pair[1]]
+		k.ways.append(Vector4(a.x, a.z, b.x, b.z))
 	if site.relay:
 		to.append(site.relay.position)
 	for p in to:
@@ -350,6 +355,7 @@ func _look_around(cam: Vector3) -> void:
 func _tend(cam: Vector3) -> void:
 	var over := world.camera_alt - world.camera_ground
 	solids = []
+	var fine := lerpf(0.32, 0.45, clampf((amount - 0.35) / 0.65, 0.0, 1.0))
 	for key: Vector4i in _cells.keys():
 		var c: Cell = _cells[key]
 		var y := _layers[c.layer]
@@ -361,7 +367,9 @@ func _tend(cam: Vector3) -> void:
 		if c.node.multimesh == null:
 			continue
 		var dist := c.node.position.distance_to(cam)
-		var near := dist < y.reach * 0.45
+		# Hysteresis keeps a whole cell from swapping meshes back and forth as
+		# the camera sways. Lower settings favour the simpler meshes earlier.
+		var near := dist < y.reach * (fine + (0.04 if c.near else -0.04))
 		if near != c.near:
 			c.near = near
 			c.node.multimesh.mesh = c.mesh[0 if near else 1]

@@ -78,6 +78,12 @@ var body_node: Node3D                  ## visual, banks and shakes
 var _gears: Array[Node3D] = []
 var _gear_rest: Array[Vector3] = []
 var _mat: ShaderMaterial
+const PILOT := Vector3(0, 0.72, -3.25)
+const EXTERIOR_LAYER := 2
+var console: Node3D
+var _panel: ShaderMaterial
+var _kit: Node3D
+var _hardware: ShaderMaterial
 var _lit := 1.0
 var _glow: ShaderMaterial
 var _share := 0.35                     # how much of the main engines' fire shows
@@ -101,9 +107,17 @@ func _ready() -> void:
 	_mat.set_shader_parameter("fill", 0.035)
 	for t: String in ["albedo", "orm", "normal"]:
 		_mat.set_shader_parameter("tex_" + t, load("res://assets/models/ship_%s.png" % t))
+	_hardware = ShaderMaterial.new()
+	_hardware.shader = load("res://shaders/fittings.gdshader")
+	_kit = Props.spawn("fittings", _hardware)
+	for mi in Props.meshes(_kit):
+		mi.layers = EXTERIOR_LAYER
+	_kit.visible = false
+	body_node.add_child(_kit)
 	_glow = ShaderMaterial.new()
 	_glow.shader = load("res://shaders/glowdisc.gdshader")
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		mi.layers = EXTERIOR_LAYER
 		if mi.name.begins_with("Glow"):
 			mi.material_override = _glow
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -118,6 +132,13 @@ func _ready() -> void:
 			var f := _flame(Vector3(sx * q[0], -0.72, q[1]), q[2], 3.0, Vector3(0, -1, 0))
 			_lift_nodes.append(f[0])
 			_lifts.append(f[1])
+	_panel = Props.own(Props.material(0.0, Vector3.ZERO, {"grime": 0.12}))
+	console = Props.spawn("cockpit", _panel)
+	for mi in Props.meshes(console):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	console.position = PILOT
+	console.visible = false
+	add_child(console)
 	_beam = SpotLight3D.new()
 	_beam.position = Vector3(0, -0.6, -6.5)
 	_beam.rotation.x = -0.16
@@ -796,6 +817,8 @@ func _visuals(dt: float) -> void:
 	for m in _flames:
 		m.set_shader_parameter("power", flame)
 	_glow.set_shader_parameter("power", flame)
+	if console.visible:
+		_panel.set_shader_parameter("lamp", 0.75 + flame * 0.32)
 	for i in _lifts.size():
 		_lifts[i].set_shader_parameter("power", jets * (0.9 + 0.1 * sin(Time.get_ticks_msec() * 0.031 + i)))
 		_lift_nodes[i].visible = jets > 0.02
@@ -808,6 +831,9 @@ func _visuals(dt: float) -> void:
 	_beam.visible = _beam.light_energy > 0.05
 	_flash = maxf(_flash - dt * 2.5, 0.0)
 	_mat.set_shader_parameter("flash", _flash)
+	if _kit.visible:
+		_hardware.set_shader_parameter("power", flame)
+		_hardware.set_shader_parameter("flash", _flash)
 	_mat.set_shader_parameter("heat", heat)
 	_mat.set_shader_parameter("heat_dir", (forward() - basis.y * 0.55).normalized())
 	_mat.set_shader_parameter("lamp", 0.55 + 0.45 * float(fmod(Time.get_ticks_msec() * 0.001, 1.6) < 0.8))
@@ -872,12 +898,23 @@ func _spring(dt: float) -> void:
 		_squat_v += ((goal - squat) * k - _squat_v * 8.5) * dt * 0.5
 		squat = clampf(squat + _squat_v * dt * 0.5, -0.55, 0.4)
 
+func fit_hull(state: GameState) -> void:
+	var levels := Vector3(state.tier("drive"), state.tier("engine"), state.tier("shield"))
+	_kit.visible = levels != Vector3.ZERO
+	_hardware.set_shader_parameter("installed", levels)
+	var plasma := levels.y >= 3.0
+	_glow.set_shader_parameter("tint", Color(0.3, 1.0, 0.91) if plasma else Color(0.35, 0.62, 1.0))
+	for m in _flames:
+		m.set_shader_parameter("tint", Color(0.08, 0.84, 0.85) if plasma else Color(0.16, 0.42, 1.0))
+
 func set_accent(c: Color) -> void:
 	accent = c
 	_mat.set_shader_parameter("accent", c)
+	_hardware.set_shader_parameter("accent", c)
 
 ## What hills and clouds leave of the sun here, 0..1.
 func sunlit(k: float) -> void:
 	if absf(k - _lit) > 0.002:
 		_lit = k
 		_mat.set_shader_parameter("lit", k)
+		_hardware.set_shader_parameter("lit", k)

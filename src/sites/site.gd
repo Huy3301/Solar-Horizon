@@ -125,6 +125,8 @@ func _prop(p: Dictionary, dust: Vector3) -> void:
 	var z := float(p["z"])
 	var s := float(p.get("s", 1.0))
 	var xf := Transform3D(_face(x, z, p.get("r", 0.0)), on_ground(x, z))
+	if p.has("tilt_z"):
+		xf.basis = xf.basis.rotated(xf.basis.z, deg_to_rad(p["tilt_z"]))
 	if m == "gate":
 		gate = Gate.new()
 		add_child(gate)
@@ -145,10 +147,16 @@ func _prop(p: Dictionary, dust: Vector3) -> void:
 			if dish:
 				dish.rotation.x = deg_to_rad(float(p.get("tilt", 30.0)))
 	Props.add_solids(solids, m, xf, s)
+	if m.begins_with("crystal_"):
+		solids.drum(xf, 0.8 * s, 1.4 * s).natural = true
+	elif m == "canister":
+		solids.drum(xf, 0.55 * s, 1.3 * s)
 	if p.has("tag"):
 		tags[p["tag"]] = xf.origin
 	if p.has("codex"):
 		var h := {"base_dish": 8.0, "gate": 6.0}.get(m, 1.2) as float
+		if m.begins_with("crystal_"):
+			h = 0.7 * s
 		_thing(p["codex"], p.get("tag", ""), xf.origin + xf.basis.y * h, {"base_dish": 16.0, "gate": 30.0, "apollo": 6.0}.get(m, 3.0), get_child(-1))
 
 ## Rock or ice that stands here for good, from tools/models/outcrops.py. r: where its long side points, in degrees.

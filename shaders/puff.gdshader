@@ -4,6 +4,7 @@ render_mode unshaded, depth_draw_never, blend_mix, cull_disabled, fog_disabled, 
 #include "res://shaders/lib/lit.gdshaderinc"
 #include "res://shaders/lib/sunmap.gdshaderinc"
 uniform vec3 color = vec3(0.33, 0.22, 0.13);
+uniform vec2 near_fade = vec2(1.5, 8.0);
 uniform float dense = 0.38;
 uniform float rise = 0.0;              // lifts the picture by this part of its size, so that it stands on the ground
 uniform vec4 ground = vec4(0.0);       // a plane in which it fades out, instead of being cut off by the ground
@@ -24,7 +25,7 @@ void vertex() {
 	mw[3].xyz += wp / r * rise * size;
 	mw = mw * mat4(vec4(cos(a), -sin(a), 0.0, 0.0), vec4(sin(a), cos(a), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
 	MODELVIEW_MATRIX = VIEW_MATRIX * mw * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, size, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
-	v_near = smoothstep(1.5, 8.0, -MODELVIEW_MATRIX[3].z);
+	v_near = smoothstep(near_fade.x, near_fade.y, -MODELVIEW_MATRIX[3].z);
 	v_high = 10.0;
 	if (ground != vec4(0.0)) {
 		v_high = dot(ground, INV_VIEW_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0));

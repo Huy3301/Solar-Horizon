@@ -4,6 +4,7 @@
     "pad": [0, 0], "heading": 20, "spawn": [37, -13, 262],
     "flats": [[0, 0, 120, 230]],
     "paint": {"at": [0, 0], "size": 230, "a": [0.285, 0.205, 0.13, 0.95, 0], "b": [0.15, 0.112, 0.075, 0.9, 0], "bare": "a"},
+    "expedition": {"name": "Night shift", "sites": ["earth_signal", "earth_find"], "reward": "carbon"},
     "props": [
       {"m": "base_pad", "x": 0, "z": 0, "on": "pad"},
       {"m": "base_hangar", "x": -62, "z": -26, "r": 250, "dust": 0.1},
@@ -17,7 +18,11 @@
       {"m": "container", "x": -43, "z": -45, "r": 24}, {"m": "container", "x": -40.5, "z": -51.5, "r": 20}, {"m": "container", "x": -32, "z": -46, "r": 74},
       {"m": "container", "x": 24, "z": 40, "r": 85},
       {"m": "light_mast", "x": 21, "z": -13, "r": 120}, {"m": "light_mast", "x": -21, "z": -13, "r": 240}, {"m": "light_mast", "x": 0, "z": 25, "r": 0},
-      {"m": "light_mast", "x": -30, "z": 38, "r": 200}, {"m": "light_mast", "x": 44, "z": -30, "r": 60}
+      {"m": "light_mast", "x": -30, "z": 38, "r": 200}, {"m": "light_mast", "x": 44, "z": -30, "r": 60},
+      {"m": "beacon", "x": -13, "z": -77, "r": 14, "tag": "earth_signal", "codex": "earth_signal", "edge": 1.35},
+      {"m": "container", "x": -108, "z": -107, "r": 50, "tag": "earth_find", "codex": "earth_find", "edge": 1.35},
+      {"m": "solar_array", "x": -102, "z": -103, "r": 42, "dust": 0.4},
+      {"m": "light_mast", "x": -111, "z": -101, "r": 5, "dust": 0.4}
     ],
     "deposits": [["iron", 24, -34], ["iron", 33, -27], ["iron", -60, 78], ["carbon", 92, -70]],
     "run": {"start": [0, -320], "dir": -10, "n": 10, "alt": 70, "gap": 300, "turn": 17}
@@ -27,10 +32,15 @@
     "pad": [70, 40], "heading": 300,
     "flats": [[0, 0, 16, 40], [70, 40, 20, 44], [-190, -150, 24, 60]],
     "paint": {"at": [18, 10], "size": 230, "a": [0.042, 0.041, 0.039, 0.95, 0], "b": [0.092, 0.091, 0.087, 0.95, 0], "bare": "a"},
+    "expedition": {"name": "Quiet ground", "sites": ["moon_signal", "moon_find"], "reward": "helium"},
     "props": [
       {"m": "apollo", "x": 0, "z": 0, "r": 20, "codex": "apollo11", "tag": "relic"},
       {"m": "beacon", "x": 54, "z": 40, "r": 0}, {"m": "beacon", "x": 86, "z": 40, "r": 0},
-      {"m": "drill", "x": 104, "z": 88, "r": 15, "dust": 0.4}, {"m": "container", "x": 93, "z": 98, "r": 70, "dust": 0.4}
+      {"m": "drill", "x": 104, "z": 88, "r": 15, "dust": 0.4}, {"m": "container", "x": 93, "z": 98, "r": 70, "dust": 0.4},
+      {"m": "drill", "x": 12, "z": 120, "r": 23, "tag": "moon_signal", "codex": "moon_signal", "edge": 1.35},
+      {"m": "canister", "x": -143, "z": 96, "r": 27, "tag": "moon_find", "codex": "moon_find", "edge": 1.35, "s": 1.7},
+      {"m": "solar_array", "x": -148, "z": 95, "r": 80, "dust": 0.4},
+      {"m": "container", "x": -149, "z": 89, "r": 60, "dust": 0.4}
     ],
     "relay": [-190, -150], "nodes": 3,
     "deposits": [["titanium", 34, -26], ["titanium", 58, -60], ["titanium", -52, -30], ["titanium", 118, 30], ["helium", 22, 52], ["helium", -36, 34], ["helium", 96, -18], ["helium", -110, -70], ["titanium", -140, -118]],
@@ -42,10 +52,15 @@
     "flats": [[0, 0, 12, 40], [60, 60, 20, 48], [-220, 130, 24, 64]],
     "paint": {"at": [-12, 8], "size": 240, "a": [0.08, 0.038, 0.024, 0.92, 0], "b": [0.062, 0.047, 0.04, 0.9, 0], "bare": "ab"},
     "rocks": [{"m": "fin1", "x": -13, "z": -11, "r": 62, "s": 1.0}, {"m": "fin0", "x": -42, "z": -26, "r": 70, "s": 1.25}, {"m": "fin2", "x": 22, "z": -46, "r": 74, "s": 1.1}],
+    "expedition": {"name": "Last descent", "sites": ["mars_signal", "mars_find"], "reward": "iron"},
     "props": [
       {"m": "perseverance", "x": 0, "z": 0, "r": 60, "codex": "perseverance", "tag": "relic", "dust": 0.75},
       {"m": "beacon", "x": 44, "z": 60, "r": 0}, {"m": "beacon", "x": 76, "z": 60, "r": 0},
-      {"m": "solar_array", "x": 96, "z": 34, "r": 10, "dust": 0.8}, {"m": "container", "x": 98, "z": 44, "r": 100, "dust": 0.6}
+      {"m": "solar_array", "x": 96, "z": 34, "r": 10, "dust": 0.8}, {"m": "container", "x": 98, "z": 44, "r": 100, "dust": 0.6},
+      {"m": "beacon", "x": 82, "z": -42, "r": -20, "tag": "mars_signal", "codex": "mars_signal", "edge": 1.35},
+      {"m": "newhorizons", "x": 212, "z": -112, "r": 128, "tag": "mars_find", "codex": "mars_find", "edge": 1.35, "dust": 0.65, "tilt_z": 64},
+      {"m": "solar_array", "x": 217, "z": -116, "r": 116, "dust": 0.4, "tilt_z": 66},
+      {"m": "canister", "x": 209, "z": -109, "r": 20, "dust": 0.4, "tilt_z": 29}
     ],
     "relay": [-220, 130], "nodes": 4,
     "deposits": [["iron", 24, 30], ["iron", -34, 52], ["iron", 90, 100], ["carbon", 40, -30], ["carbon", -60, 10], ["carbon", -90, 88], ["carbon", 120, 40], ["iron", -150, 96]],
@@ -71,8 +86,13 @@
     "flats": [[40, 40, 20, 50], [180, -170, 24, 64]],
     "paint": {"at": [96, -50], "size": 350, "a": [0.165, 0.08, 0.045, 0.8, 0.05], "b": [0.4, 0.62, 0.8, 0.26, 1.0], "bare": "a"},
     "rocks": [{"m": "slab0", "x": 128, "z": -66, "r": 30, "s": 1.2}, {"m": "slab1", "x": 76, "z": -34, "r": 200, "s": 1.1}, {"m": "slab2", "x": 146, "z": -142, "r": 60, "s": 1.2}, {"m": "slab0", "x": 196, "z": -196, "r": 130, "s": 1.5}, {"m": "slab1", "x": -8, "z": -18, "r": 300, "s": 1.4}],
+    "expedition": {"name": "Under the ice", "sites": ["europa_signal", "europa_find"], "reward": "ice"},
     "props": [
-      {"m": "beacon", "x": 24, "z": 40, "r": 0}, {"m": "beacon", "x": 56, "z": 40, "r": 0}, {"m": "drill", "x": 78, "z": 70, "r": 30}
+      {"m": "beacon", "x": 24, "z": 40, "r": 0}, {"m": "beacon", "x": 56, "z": 40, "r": 0}, {"m": "drill", "x": 78, "z": 70, "r": 30},
+      {"m": "drill", "x": -57, "z": 74, "r": 82, "tag": "europa_signal", "codex": "europa_signal", "edge": 1.35},
+      {"m": "crystal_ice", "x": -167, "z": -47, "r": 12, "tag": "europa_find", "codex": "europa_find", "edge": 1.35, "s": 2.4},
+      {"m": "crystal_ice", "x": -165, "z": -44, "r": 65, "dust": 0.4, "s": 1.6},
+      {"m": "crystal_ice", "x": -170, "z": -48, "r": 130, "dust": 0.4, "s": 1.6}
     ],
     "relay": [180, -170], "nodes": 5,
     "deposits": [["ice", 10, 10], ["ice", 74, 20], ["ice", -10, 60], ["ice", 100, -60], ["ice", 60, 96], ["ice", 140, -110], ["carbon", -50, 20]],
@@ -83,9 +103,14 @@
     "pad": [50, 40], "heading": 300,
     "flats": [[0, 0, 18, 56, -15.5], [50, 40, 20, 50], [-160, 190, 24, 64], [-30, -24, 3, 20, 0.0], [-17, -40, 3, 18, 0.5], [-43, -8, 3, 20, 7.0]],
     "paint": {"at": [2, 2], "size": 260, "a": [0.05, 0.034, 0.02, 0.8, 0.02], "b": [0.33, 0.205, 0.105, 0.92, 0], "bare": "a"},
+    "expedition": {"name": "Rain gauge", "sites": ["titan_signal", "titan_find"], "reward": "tholin"},
     "props": [
       {"m": "huygens", "x": 0, "z": 0, "r": 30, "codex": "huygens", "tag": "relic", "dust": 0.3, "edge": 1.0},
-      {"m": "beacon", "x": 34, "z": 40, "r": 0}, {"m": "beacon", "x": 66, "z": 40, "r": 0}
+      {"m": "beacon", "x": 34, "z": 40, "r": 0}, {"m": "beacon", "x": 66, "z": 40, "r": 0},
+      {"m": "beacon", "x": 23, "z": 127, "r": 17, "tag": "titan_signal", "codex": "titan_signal", "edge": 1.35},
+      {"m": "crystal_tholin", "x": -46, "z": 175, "r": 39, "tag": "titan_find", "codex": "titan_find", "edge": 1.35, "s": 2.4},
+      {"m": "crystal_tholin", "x": -42, "z": 175, "r": 76, "dust": 0.4, "s": 1.6},
+      {"m": "drill", "x": -51, "z": 178, "r": 112, "dust": 0.4}
     ],
     "relay": [-160, 190], "nodes": 5,
     "deposits": [["tholin", 16, 34], ["tholin", -30, 20], ["tholin", 80, 0], ["ice", 30, -30], ["tholin", -60, 80], ["ice", 90, 70], ["tholin", -110, 140], ["tholin", 100, 40]],
@@ -96,10 +121,15 @@
     "pad": [0, 150], "heading": 0,
     "flats": [[0, 150, 22, 60], [0, 0, 46, 110], [48, 96, 10, 30]],
     "paint": {"at": [0, 66], "size": 330, "a": [0.22, 0.095, 0.05, 0.9, 0], "b": [0.95, 0.95, 0.93, 0.6, 0.2], "bare": "ab"},
+    "expedition": {"name": "Cold storage", "sites": ["pluto_signal", "pluto_find"], "reward": "nitrogen"},
     "props": [
       {"m": "gate", "x": 0, "z": 0, "r": 0, "tag": "gate", "codex": "gate"},
       {"m": "newhorizons", "x": 48, "z": 96, "r": 200, "codex": "newhorizons", "tag": "relic"},
-      {"m": "beacon", "x": -16, "z": 150, "r": 0}, {"m": "beacon", "x": 16, "z": 150, "r": 0}
+      {"m": "beacon", "x": -16, "z": 150, "r": 0}, {"m": "beacon", "x": 16, "z": 150, "r": 0},
+      {"m": "container", "x": -96, "z": 203, "r": 22, "tag": "pluto_signal", "codex": "pluto_signal", "edge": 1.35},
+      {"m": "crystal_nitrogen", "x": -226, "z": 109, "r": 53, "tag": "pluto_find", "codex": "pluto_find", "edge": 1.35, "s": 2.4},
+      {"m": "crystal_nitrogen", "x": -223, "z": 106, "r": 74, "dust": 0.4, "s": 1.6},
+      {"m": "beacon", "x": -228, "z": 110, "r": 25, "dust": 0.4}
     ],
     "deposits": [["nitrogen", 30, 130], ["nitrogen", -44, 120], ["nitrogen", 70, 170], ["ice", -70, 160], ["nitrogen", -60, 60], ["ice", 90, 60]],
     "run": {"start": [320, 260], "dir": 26, "n": 12, "alt": 70, "gap": 260, "turn": 28}

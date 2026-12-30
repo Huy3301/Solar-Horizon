@@ -2486,6 +2486,26 @@ func test_gait() -> void:
 	g.queue_free()
 	await process_frame
 
+## The player can turn either way as the view closes in on the door,
+## even past the point where the shorter route around the ship changes.
+func _turn_at_door(g: Game) -> void:
+	var up := g.world.up_at(g.ship.position)
+	var way := g.world.north_at(g.ship.position)
+	var start := g.ship.position + way * 18.5 + up * 4.3
+	for side: float in [-1.0, 1.0]:
+		var goal := g.ship.position + way.rotated(up, side * 2.85) * 5.0
+		g.cam._arc = g.cam._around_ship(start, goal)
+		g.cam._arc_change = 0.0
+		var last := start
+		var most := 0.0
+		for i in 151:
+			var turn := side * (2.85 + 0.9 * smoothstep(0.0, 32.0, i))
+			goal = g.ship.position + way.rotated(up, turn) * 5.0
+			var eye := g.cam._between(start, goal, smoothstep(0.0, 150.0, i))
+			most = maxf(most, eye.distance_to(last))
+			last = eye
+		check(most < 0.9 and last.distance_to(goal) < 0.001, "turning past half a circle keeps the same arc and reaches the door (%.2f m per frame)" % most)
+
 ## What the eye follows must never leap, and nothing may stutter or blink: a whole outing at 60 frames a second.
 func test_smooth() -> void:
 	var g := Game.new()
@@ -2499,6 +2519,7 @@ func test_smooth() -> void:
 	g.new_game()
 	g.begin(false)
 	g.state.tiers["drive"] = 4
+	_turn_at_door(g)
 	var c := g.controls
 	var eye := Steady.new(g, h)
 	# plays on for a while and checks how steady it was

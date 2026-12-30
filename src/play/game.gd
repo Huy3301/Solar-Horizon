@@ -20,8 +20,10 @@ const FAR := 15000.0                   ## and from here on it is out of sight
 const PAD_NEAR := 420.0                ## whoever would come to rest so close to the pad wants to land on it
 const PAD_REACH := 2600.0              ## and it can be reached from here
 const FALL := 150.0                    ## metres below a station: nobody comes back from there alone
-const ACCENTS: Array[Color] = [Color(1, 1, 1), Color(0.10, 0.50, 0.95), Color(0.80, 0.07, 0.09), Color(0.05, 0.62, 0.42), Color(0.95, 0.70, 0.05), Color(0.42, 0.22, 0.85), Color(0.09, 0.09, 0.10), Color(0.10, 0.78, 0.86)]
-const REWARD := 7                      ## the last of these paints is for those who have read all waystones
+const ACCENTS: Array[Color] = [Color(1, 1, 1), Color(0.10, 0.50, 0.95), Color(0.80, 0.07, 0.09), Color(0.05, 0.62, 0.42), Color(0.95, 0.70, 0.05), Color(0.42, 0.22, 0.85), Color(0.09, 0.09, 0.10), Color(0.10, 0.78, 0.86), Color(0.98, 0.20, 0.46), Color(0.46, 0.95, 0.54)]
+const REWARD := 7                      ## turquoise for reading all waystones
+const ROSE := 8
+const AURORA := 9
 
 var state := GameState.new()
 var controls := Controls.new()
@@ -39,6 +41,7 @@ var run: SurveyRun
 var scatter: Scatter
 var footing := Footing.new()           ## where the ship can stand, and people
 var prints: Footprints
+var drifting: SurfaceDust
 var vista := Vista.new()               ## the first look round on a new world
 
 var on_foot := true
@@ -48,6 +51,9 @@ var arrived_at := ""
 var course := ""
 var clock := 0.0
 var mining: Deposit
+var tracked: Deposit                   ## optional Workshop destination for this walk
+var tracked_upgrade := ""
+var signal_target: Site.Thing          ## temporary detour on the current world
 var ship_solids := Colliders.new()
 var dead := false
 
@@ -93,6 +99,8 @@ func _ready() -> void:
 	cam.add_child(warp)
 	wisps = Wisps.new()
 	add_child(wisps)
+	drifting = SurfaceDust.new()
+	add_child(drifting)
 	prints = Footprints.new()
 	add_child(prints)
 	scatter = Scatter.new()
@@ -107,8 +115,19 @@ func _ready() -> void:
 	scanner.game = self
 	vista.game = self
 	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(0, 0.6, -0.4)), Vector3(1.5, 1.35, 7.6))
-	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(2.62, 0.2, 3.6)), Vector3(1.0, 0.95, 3.6))
-	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(-2.62, 0.2, 3.6)), Vector3(1.0, 0.95, 3.6))
+	# Each cross-section runs through the hull. A player starting inside can step clear
+	# without one engine pushing them straight into the other side of the ship.
+	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(0, 0.2, 3.6)), Vector3(3.62, 0.95, 3.6))
+	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(0, -0.44, 3.95)), Vector3(4.8, 0.14, 2.38))
+	ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(0, -0.51, 5.0)), Vector3(6.54, 0.10, 1.62))
+	# At helmet height the tips turn up and back. Leave the space below them open.
+	for side: float in [-1.0, 1.0]:
+		var inner := ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(side * 6.71, -0.40, 5.68)), Vector3(0.17, 0.11, 1.14))
+		var outer := ship_solids.box(Transform3D(Basis.IDENTITY, Vector3(side * 7.06, -0.22, 6.0)), Vector3(0.18, 0.11, 1.0))
+		# The two narrow pieces are part of one wing. The camera must pull in
+		# immediately, just as it does for the rest of the hull.
+		inner.core = inner.half
+		outer.core = outer.half
 	world.rebased.connect(_on_rebased)
 	world.reference_changed.connect(_on_reference)
 	world.surface_ready.connect(func(_id: String) -> void: _ensure_site())
@@ -136,10 +155,12 @@ func _ready() -> void:
 	ship.message.connect(func(t: String, hint: String) -> void: toast.emit("info", t, hint))
 	hero.touched.connect(func(v: float) -> void:
 		Sfx.play("land_foot", linear_to_db(clampf(v / 9.0, 0.15, 1.0)))
+		if v > 2.0:
+			Sfx.step(_underfoot(), v / 9.0, -7.0)
 		if v > 5.0:
 			cam.shake(clampf(v / 40.0, 0.05, 0.5))
 			Settings.buzz(25, 0.5))
-	hero.footstep.connect(func(k: float) -> void: Sfx.step(world.ref.id, k, hero.on_metal()))
+	hero.footstep.connect(func(k: float) -> void: Sfx.step(_underfoot(), k))
 	hero.printed.connect(_on_printed)
 	hero.hurt.connect(func(a: float) -> void:
 		if a > 0.03:
@@ -169,7 +190,6 @@ func _forget() -> void:
 	hero.fuel = 1.0
 	ship.hull = 1.0
 	ship.shield = 1.0
-	ship.boost_energy = 1.0
 	story.forget()
 	vista.end()
 	_new_ground = ""
@@ -270,12 +290,13 @@ func _wire_state() -> void:
 func _apply_upgrades() -> void:
 	var e := state.tier_data("engine")
 	ship.engine_mult = e["mult"]
-	ship.boost_drain = e["drain"]
 	ship.shield_mult = state.tier_data("shield")["mult"]
 	var j := state.tier_data("jet")
 	hero.fuel_seconds = j["fuel"]
 	hero.jet_power = j["thrust"]
 	hero.oxygen_seconds = state.tier_data("oxygen")["seconds"]
+	hero.fit_suit(state)
+	ship.fit_hull(state)
 
 func _enter(id: String, lon: float, lat: float) -> void:
 	_drop_site()
@@ -361,12 +382,19 @@ func step(dt: float) -> void:
 	if playing:
 		scanner.tick(dt)
 		story.tick(dt)
+		if signal_target and site.relay and site.relay.state == Relay.State.RUNNING:
+			stop_tracking()
+		if tracked:
+			_update_tracking()
 		if course == world.ref.id and near_site(NEAR):
 			course = ""
 		if course == "":
 			course = way_back()
 		if run:
-			run.tick(_last_ship, ship.position, dt)
+			if not run.timed or (not on_foot and ship.phase == Ship.Phase.FLY):
+				run.tick(_last_ship, ship.position, dt)
+			elif run.running:
+				run.cancel()
 		_low_supplies()
 		_regrow(dt)
 		_saving(dt)
@@ -391,7 +419,12 @@ func _subject() -> Vector3:
 		return hero.aim
 	if scanner.busy and scanner.target and site:
 		return site.transform * scanner.target.pos
-	return story.marker()
+	return destination()
+
+func destination() -> Vector3:
+	if signal_target:
+		return site.transform * signal_target.pos
+	return site.transform * tracked.target() if tracked else story.marker()
 
 ## Boots and wheels take light from the ground they stand on (shaders/lib/contact.gdshaderinc).
 func _contact() -> void:
@@ -462,7 +495,7 @@ func _mine(dt: float) -> void:
 		hero.aim = Vector3.INF
 		return
 	var up := world.up_at(hero.position)
-	var hit := site.transform * mining.position + up * 0.45 * mining.size * maxf(mining.left, 0.3)
+	var hit := site.transform * mining.target()
 	hero.aim = hit
 	var c := Db.item_color(mining.item)
 	beam.show_beam(hero.muzzle(), hit, up, hero.feel(0), Color(1.0, 0.75, 0.4).lerp(c, 0.4).srgb_to_linear(), Vector3(c.r, c.g, c.b) * 0.5, dt)
@@ -476,7 +509,9 @@ func _mine(dt: float) -> void:
 	if got > 0:
 		state.add(mining.item, got)
 		gained.emit(mining.item, got, hit)
-		Sfx.play("pickup", 0.0, randf_range(0.95, 1.1))
+		var brittle := mining.item in ["helium", "sulfur", "ice", "nitrogen"]
+		Sfx.play("fracture", -4.0, (1.26 if brittle else 0.78) * randf_range(0.94, 1.06))
+		Sfx.play("pickup", -2.0, randf_range(0.95, 1.1))
 	if not mining.alive():
 		state.mined[mining.key] = state.play_time
 		site.solids.remove(mining.shape)
@@ -491,19 +526,79 @@ func _regrow(dt: float) -> void:
 		_regrow_in = 1.0
 		site.regrow(state, story.lacking(), player_position())
 
+## The workshop can guide a walk without changing story progress or the ship's course.
+func local_deposit(item: String) -> Deposit:
+	if not on_foot or not near_site(NEAR) or (site.relay and site.relay.state == Relay.State.RUNNING):
+		return null
+	return site.closest_deposit(item, hero.position)
+
+func track(upgrade: String, item: String) -> void:
+	var deposit := local_deposit(item)
+	if not deposit:
+		return
+	var price: Dictionary = state.next_tier(upgrade).get("cost", {})
+	if state.count(item) >= int(price.get(item, 0)):
+		return
+	signal_target = null
+	tracked_upgrade = upgrade
+	tracked = deposit
+
+func can_explore() -> bool:
+	return on_foot and near_site(NEAR) and site.data.has("expedition") and not (site.relay and site.relay.state == Relay.State.RUNNING)
+
+func trace_signal() -> void:
+	if not can_explore():
+		return
+	var left := state.missing_signals(site.body_id)
+	if left.is_empty():
+		return
+	for thing in site.things:
+		if thing.codex == left[0]:
+			stop_tracking()
+			signal_target = thing
+			return
+
+func stop_tracking() -> void:
+	signal_target = null
+	tracked = null
+	tracked_upgrade = ""
+
+func tracked_cost() -> int:
+	var cost: Dictionary = state.next_tier(tracked_upgrade).get("cost", {})
+	return int(cost.get(tracked.item, 0))
+
+func _update_tracking() -> void:
+	var item := tracked.item
+	if site.relay and site.relay.state == Relay.State.RUNNING:
+		stop_tracking()
+	elif state.count(item) >= tracked_cost():
+		toast.emit("info", str(Db.item(item)["name"]) + " collected", "Open the workshop to check the upgrade")
+		stop_tracking()
+	elif not tracked.alive():
+		# Keep the chosen rock until it runs out, even if another comes closer.
+		tracked = site.closest_deposit(item, hero.position)
+		if not tracked:
+			toast.emit("info", "No more " + str(Db.item(item)["name"]) + " nearby", "Deposits grow back over time")
+			stop_tracking()
+
 func near_deposit() -> Deposit:
 	if site == null or not on_foot:
 		return null
 	var best: Deposit = null
 	var score := INF
 	var fwd := cam.forward()
+	var goal := destination()
 	for d in site.deposits:
 		if not d.alive():
 			continue
-		var to := site.transform * d.position - hero.position
+		var point := site.transform * d.target()
+		var to := point - hero.position
 		var l := to.length()
 		if l > MINE_RANGE:
 			continue
+		# Two deposits can be within reach. Prefer the one under the diamond.
+		if point == goal:
+			return d
 		var s := l * (1.7 - 0.7 * fwd.dot(to / maxf(l, 0.1)))
 		if s < score:
 			score = s
@@ -513,7 +608,7 @@ func near_deposit() -> Deposit:
 func _fly(dt: float) -> void:
 	if controls.take("interact"):
 		interact()
-	if controls.take("land") and ship.phase != Ship.Phase.DRIVE:
+	if ship.phase != Ship.Phase.DRIVE and controls.take("land"):
 		land_or_launch()
 	if controls.take("drive"):
 		drive()
@@ -565,6 +660,7 @@ func _atmospherics(dt: float) -> void:
 		warm = ship.heat
 	warp.set_level(k, warm, dt)
 	wisps.tick(world, cam.position)
+	drifting.tick(world, cam.position)
 	if ship.heat > 0.15 and not on_foot:
 		cam.shake(ship.heat * dt * 2.2)
 	Sfx.ambience(self, dt)
@@ -673,6 +769,8 @@ func _step_out() -> Vector3:
 
 func _set_foot(f: bool, softly := false) -> void:
 	on_foot = f
+	if not f:
+		stop_tracking()
 	hero.appear(f and playing, softly)
 	beam.hide_beam()
 	Sfx.loop("beam", 0.0)
@@ -840,15 +938,21 @@ func _on_rebased(xf: Transform3D) -> void:
 	scanner.on_rebased(xf)
 	prints.on_rebased(xf)
 	wisps.on_rebased(xf)
+	drifting.reset()
 	_last_ship = xf * _last_ship
 	if site:
 		site.refresh()
 	scatter.refresh()
 
+func _underfoot() -> String:
+	return Sfx.ground_sound(world.ref.id, hero.surface)
+
 func _on_printed(at: Vector3, side: float) -> void:
 	if site and at.distance_to(site.point("pad")) < site.pad_radius:
 		return
 	prints.add(world, at, hero.face, side)
+	if hero.surface == Astronaut.Surface.GROUND:
+		drifting.boot(world, at, hero.face, side)
 
 func _on_reference(_id: String) -> void:
 	prints.clear()
@@ -857,6 +961,7 @@ func _on_reference(_id: String) -> void:
 	objective_changed.emit()
 
 func _drop_site() -> void:
+	stop_tracking()
 	_drop_run()
 	scanner.clear()
 	scatter.clear()
@@ -1008,7 +1113,25 @@ func _on_drive(on: bool) -> void:
 	mode_changed.emit()
 
 func _on_scan(id: String, tag: String, item: String, fresh: bool) -> void:
-	if fresh:
+	var field: Dictionary = site.data.get("expedition", {}) if site else {}
+	if fresh and id in field.get("sites", []):
+		var left := state.missing_signals(site.body_id)
+		if left.is_empty():
+			if signal_target:
+				stop_tracking()
+			var item_id: String = field["reward"]
+			state.add(item_id, 4)
+			var total := state.expeditions_done()
+			var paint := "   ·   Rose paint" if total == 1 else ("   ·   Aurora paint" if total == Db.expeditions().size() else "")
+			toast.emit("codex", field["name"] + " complete", "+4 " + str(Db.item(item_id)["name"]) + paint)
+			Sfx.play("upgrade")
+		else:
+			if signal_target:
+				trace_signal()
+			toast.emit("codex", Db.codex(id)["name"], "Second signal located" if signal_target else "Track the second signal on the map")
+			Sfx.play("discover")
+		save_soon()
+	elif fresh:
 		Sfx.play("discover")
 		toast.emit("codex", Db.codex(id)["name"], "Added to the codex")
 	else:
@@ -1155,6 +1278,7 @@ class Mark:
 	var pos: Vector3
 	var text := ""
 	var dist := 0.0
+	var space := false             ## distances between worlds use the solar system scale
 	var kind := ""                     ## goal, ship, item, thing, node, body, ring, offer
 	var color := Color.WHITE
 	var key := ""                      ## the same in every picture; without one it never stands at the edge
@@ -1164,18 +1288,19 @@ func markers() -> Array[Mark]:
 	if not playing:
 		return out
 	var me := player_position()
-	var goal := story.marker()
+	# While racing, steer to the next ring. The plotted course is still there on exit.
+	if run and run.timed and run.running and run.current() != Vector3.INF:
+		out.append(_mark(run.current(), "ring", "", Color(1.0, 0.55, 0.16), me))
+		return out
+	var goal := destination()
 	if goal != Vector3.INF:
 		out.append(_mark(goal, "goal", "", Color(1.0, 0.55, 0.16), me))
 		_lift_over_horizon(out[-1], me)
 	if on_foot:
 		if ship.position.distance_to(me) > 14.0:
 			out.append(_mark(ship.position + world.up_at(ship.position) * 3.2, "ship", "HORIZON", Color(0.85, 0.93, 1.0), me))
-	elif run and run.timed and run.current() != Vector3.INF and (run.running or (ship.phase != Ship.Phase.DRIVE and run.current().distance_to(me) < 1500.0)):
-		if run.running:
-			out.append(_mark(run.current(), "ring", "", Color(1.0, 0.55, 0.16), me))
-		else:                              # orange is only for the way on; this is for those who like
-			out.append(_mark(run.current(), "offer", "Survey run", Look.CYAN, me))
+	elif run and run.timed and ship.phase == Ship.Phase.FLY and run.current().distance_to(me) < 1500.0:
+		out.append(_mark(run.current(), "offer", "Survey run", Look.CYAN, me))
 	if site and site.relay and site.relay.waystone and site.relay.state == Relay.State.ASLEEP and me.distance_to(site.point("relay")) < 1200.0 and ship.phase != Ship.Phase.DRIVE:
 		out.append(_mark(site.point("relay") + world.up_at(site.point("relay")) * 6.0, "offer", "Waystone", Look.CYAN, me))
 		out[-1].key = "waystone"
@@ -1184,12 +1309,15 @@ func markers() -> Array[Mark]:
 			out.append(_mark(n.global_position, "node", "", Color(0.4, 0.9, 1.0), me))
 			out[-1].key = "node%d" % n.get_instance_id()
 	else:                                  # against the clock, ore can wait
-		var wanted: String = story.current().get("tag", "") if goal != Vector3.INF else ""
+		var wanted: String = story.current().get("tag", "") if goal != Vector3.INF and not tracked else ""
 		for t: Site.Thing in scanner.revealed:
 			var p := site.transform * t.pos if site else Vector3.INF
 			if p == Vector3.INF or (goal != Vector3.INF and p.distance_to(goal) < 4.0) or (wanted != "" and t.tag == wanted):
 				continue
-			if t.item != "":
+			if not state.codex.has(t.codex) and t.codex in site.data.get("expedition", {}).get("sites", []):
+				out.append(_mark(p, "offer", "Signal", Look.CYAN, me))
+				out[-1].key = t.codex
+			elif t.item != "":
 				out.append(_mark(p, "item", Db.item(t.item)["symbol"], Db.item_color(t.item), me))
 			else:
 				out.append(_mark(p, "thing", "" if state.codex.has(t.codex) else "?", Color(0.55, 0.9, 1.0), me))
@@ -1199,7 +1327,12 @@ func markers() -> Array[Mark]:
 
 ## Something on the other side of a world: its mark stands on the horizon, where the way there begins.
 func _lift_over_horizon(m: Mark, me: Vector3) -> void:
-	if world.field == null or world.altitude((m.pos + me) * 0.5) > -60.0:
+	if world.field == null:
+		return
+	# A deep basin can be hundreds of metres below the reference sphere.
+	# Only lift a chord that dips below both ends as well as the sphere.
+	var floor_alt := minf(0.0, minf(world.altitude(me), world.altitude(m.pos)))
+	if world.altitude((m.pos + me) * 0.5) >= floor_alt - 60.0:
 		return
 	var up := world.up_at(me)
 	var way := m.pos - me
@@ -1220,7 +1353,8 @@ func course_mark(id: String) -> Mark:
 	var m := body_mark(id)
 	if to_pad(id):
 		m.pos = site.point("pad")
-		m.dist = m.pos.distance_to(cam.position)
+		m.space = false
+		m.dist = m.pos.distance_to(player_position())
 		m.text = course_name(id)
 		_lift_over_horizon(m, cam.position)
 	return m
@@ -1241,6 +1375,7 @@ func body_mark(id: String) -> Mark:
 	var d := D3.length(o)
 	var m := Mark.new()
 	m.kind = "body"
+	m.space = true
 	m.key = "body " + id
 	m.text = Db.codex(id).get("name", b.name)
 	m.color = Color(1.0, 0.55, 0.16)

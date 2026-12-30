@@ -6,6 +6,7 @@ signal result(codex: String, tag: String, item: String, fresh: bool)
 signal nothing
 
 const ANALYSE := 1.25
+const CLOSE := 24.0
 
 var game: Game
 var radius := -1.0
@@ -57,6 +58,8 @@ func tick(dt: float) -> void:
 				var d := (game.site.transform * t.pos).distance_to(origin)
 				if d >= before - 0.01 and d < radius and d < reach:
 					revealed[t] = 40.0
+					if game.on_foot and not game.state.codex.has(t.codex) and t.codex in game.site.data.get("expedition", {}).get("sites", []):
+						Sfx.play("return_ping", -3.0, 1.3 - 0.6 * d / reach)
 		if radius > maxf(reach, 200.0):
 			radius = -1.0
 	var gone: Array = []
@@ -66,6 +69,9 @@ func tick(dt: float) -> void:
 			gone.append(t)
 	for t: Site.Thing in gone:
 		revealed.erase(t)
+	if busy and target and target.node is Deposit and not (target.node as Deposit).alive():
+		busy = false
+		target = null
 	if busy:
 		progress += dt / ANALYSE
 		if progress >= 1.0:
@@ -89,14 +95,18 @@ func _best_thing() -> Site.Thing:
 	var best: Site.Thing = null
 	var score := INF
 	var want := _wanted()
+	var goal := game.destination()
 	var fwd := game.cam.forward()
 	for t: Site.Thing in game.site.things + _around():
 		if t.node is Deposit and not (t.node as Deposit).alive():
 			continue
-		var to := game.site.transform * t.pos - origin
+		var point := game.site.transform * t.pos
+		var to := point - origin
 		var d := maxf(to.length() - t.radius, 0.0)
-		if d > 24.0:
+		if d > CLOSE:
 			continue
+		if t == game.signal_target or (t.node is Deposit and point == goal):
+			return t
 		var s := d * (1.6 - 0.6 * fwd.dot(to.normalized()))
 		if not game.state.codex.has(t.codex):
 			s -= 14.0

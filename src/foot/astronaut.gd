@@ -11,12 +11,15 @@ signal hurt(amount: float)
 signal fainted
 signal jet_changed(on: bool)
 
+enum Surface { GROUND, WATER, METAL, ROCK }
+
 const HEIGHT := 1.9
 const RADIUS := 0.36
 const WALK := 2.4
 const RUN := 6.2
 const AIR_SPEED := 8.5
 const STEP := 0.55
+const LEDGE_GRACE := 0.10              ## seconds to finish a jump started at the edge of a drop
 const SOFT := 5.0                      ## landing speed the jetpack aims for
 const CATCH := 24.0                    ## how hard it brakes to get there
 const COMES := 0.3                     ## seconds until it has gone aboard or come out
@@ -52,8 +55,16 @@ var there := 1.0                       ## 0 while on board. In between the body 
 var body: Array[MeshInstance3D] = []
 
 var _air := 0.0
-var _phase := 0.0
-var _hold := 0.0
+var _phase := 0.25                     # one cycle per pair of steps, left contact at 0
+var _step_w := 0.0
+var _pace := 0.0
+var _stride_dir := Vector3.FORWARD
+var _aim_dir := Vector3.FORWARD
+var _lead := 0
+var _ankles: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _boots: Array[Basis] = [Basis.IDENTITY, Basis.IDENTITY]
+var _land_time := 1.0
+var _walked_off := false
 var _was_jump := false
 var _catching := false                 # the jetpack is breaking a fall by itself
 var _land_squash := 0.0
@@ -78,7 +89,7 @@ var _aim_w := 0.0
 var _scan_w := 0.0
 var scanning := false
 var _lean := Vector2.ZERO
-var _on_solid := false                  ## on a floor or a rock, not on the ground
+var surface := Surface.GROUND
 
 func _ready() -> void:
 	_model = (load("res://assets/models/astronaut.glb") as PackedScene).instantiate()
@@ -154,8 +165,9 @@ func fade(dt: float) -> void:
 		return
 	there = move_toward(there, 1.0 if _out else 0.0, dt / COMES)
 	if not _out:                       # nobody stops dead at the door
-		position += vel.slide(basis.y) * dt
-		_animate(dt, basis.y, 0.0)
+		var travel := vel.slide(basis.y) * dt
+		position += travel
+		_animate(dt, basis.y, travel)
 	_show()
 
 func _show() -> void:
@@ -193,6 +205,14 @@ func place(p: Vector3, facing: Vector3) -> void:
 	vel = Vector3.ZERO
 	grounded = false
 	_air = 0.0
+	_walked_off = false
+	_phase = 0.25
+	_step_w = 0.0
+	_pace = 0.0
+	_stride_dir = Vector3.FORWARD
+	_land_time = 1.0
+	_lean = Vector2.ZERO
+	ground_normal = up
 	settle()
 
 ## Drops straight onto whatever is below.
@@ -214,6 +234,9 @@ func muzzle() -> Vector3:
 ## Altitude of the floor below p. Clouds are none.
 func _floor_under(p: Vector3) -> float:
 	return world.ground_height(p) if world.firm(p) else -1.0e6
+
+func can_jump() -> bool:
+	return grounded or (_walked_off and _air < LEDGE_GRACE)
 
 func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 	var up := world.up_at(position)
@@ -247,18 +270,19 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 		# the suit steadies itself when the thumb lets go
 		vh = vh.move_toward(wish * AIR_SPEED, ctrl * dt * maxf(mag, 0.6 if jetting else 0.22))
 	# ---- jump, then jet
-	var pressed := c.jump and not _was_jump
-	var again := pressed and not grounded                # a second press in the air lights the jet at once
+	# A quick tap may have ended before the frame. Only the held state sustains thrust.
+	var pressed := c.take("jump") or (c.jump and not _was_jump)
+	var again := pressed and not can_jump()
 	_was_jump = c.jump
-	_hold = _hold + dt if c.jump else 0.0
-	if pressed and grounded and in_water < 0.8:
+	if pressed and not again and in_water < 0.8:
 		vs = sqrt(2.0 * g * feel(1))
 		grounded = false
+		_walked_off = false
 		_air = 0.0
-		_land_squash = -0.4
+		_land_squash = 0.0
 		position += up * 0.06
 		footstep.emit(1.0)
-	var jet := c.jump and not grounded and fuel > 0.0 and (_air > 0.22 or again)
+	var jet := not grounded and fuel > 0.0 and (again or (c.jump and _air > 0.22))
 	if jet:
 		fuel = maxf(fuel - dt / fuel_seconds, 0.0)
 		var lift := g + (7.5 + g * 0.25) * jet_power
@@ -302,6 +326,9 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 	else:
 		in_water = 0.0
 	# buildings and rocks
+	surface = Surface.WATER if in_water > 0.0 else Surface.GROUND
+	if world.field and world.field.gas:
+		surface = Surface.METAL
 	var on_solid := false
 	for s: Array in solids:
 		var inv: Transform3D = (s[0] as Transform3D).affine_inverse()
@@ -318,17 +345,19 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 			if a > floor_alt:
 				floor_alt = a
 				on_solid = true
+				surface = Surface.ROCK if res["natural"] else Surface.METAL
 	var gap := alt - floor_alt
 	_gap = gap
-	_on_solid = on_solid
 	var snap := 0.45 if grounded else 0.0
 	if gap <= snap and vs <= 0.5:
 		if not grounded:
 			_touchdown(-vs)
 		grounded = true
+		_walked_off = false
 		position += up * (floor_alt - alt) * (1.0 if gap < 0.0 else minf(dt * 18.0, 1.0))
 	elif gap > snap:
 		if grounded:
+			_walked_off = true
 			vel += up * minf((position - before).dot(up) / maxf(dt, 0.001), 3.0)
 		grounded = false
 	if grounded:
@@ -344,7 +373,7 @@ func simulate(dt: float, c: Controls, cam_fwd: Vector3) -> void:
 	_orient(up)
 	speed = (vel - up * vel.dot(up)).length()
 	_survive(dt)
-	_animate(dt, up, mag)
+	_animate(dt, up, (position - before).slide(up))
 
 func _turn_to(d: Vector3, up: Vector3, dt: float, rate: float) -> void:
 	var a := face.signed_angle_to(d, up)
@@ -356,21 +385,22 @@ func _orient(up: Vector3) -> void:
 	basis = Basis.looking_at(face, up)
 
 func _touchdown(v: float) -> void:
+	_land_time = 0.0
 	_land_squash = clampf(v / 9.0, 0.1, 1.0)
 	touched.emit(v)
-	_print(-1.0)
-	_print(1.0)
+	_print(-1.0, position - basis.x * 0.12)
+	_print(1.0, position + basis.x * 0.12)
 	var safe := 13.0
 	if v > safe:
 		damage(clampf((v - safe) / 16.0, 0.05, 0.7))
 
 ## Metal under the boots, and not the ground.
 func on_metal() -> bool:
-	return _on_solid or (world.field != null and world.field.gas)
+	return surface == Surface.METAL
 
-func _print(side: float) -> void:
-	if not on_metal() and in_water <= 0.0:
-		printed.emit(position + basis.x * side * 0.11, side)
+func _print(side: float, at: Vector3) -> void:
+	if surface == Surface.GROUND:
+		printed.emit(at, side)
 
 func damage(a: float) -> void:
 	if a <= 0.0 or health <= 0.0:
@@ -409,86 +439,153 @@ func _survive(dt: float) -> void:
 const LAMP := 5.0
 const THIGH := 0.43
 const SHIN := 0.39
+const SOLE := 0.125
+const SIDES := ["L", "R"]
 
-func _animate(dt: float, up: Vector3, _mag: float) -> void:
-	var v := speed
-	var g := feel(0)
-	var light := clampf(1.0 - g / 12.0, 0.0, 1.0)       # 0 on Earth, near 1 on small worlds
-	var run := smoothstep(2.0, 5.5, v)
-	var move := clampf(v / 1.2, 0.0, 1.0) if grounded else 0.0
-	var stride := lerpf(1.45, 3.1, run) * lerpf(1.0, 1.35, light)
+## Each boot travels backwards at ground speed while planted. A smooth recovery arc
+## returns it to the front with matching speed at both ends. Low gravity lengthens flight,
+## keeping the same reach. Local targets survive a change of world origin.
+func _stride(i: int, stride: float, run: float, floor_n: Vector3, air: float, rise: float) -> void:
+	var side := -1.0 if i == 0 else 1.0
+	var t := fposmod(_phase + i * 0.5, 1.0)
+	var reach := minf(0.25 * stride, 0.355)
+	var plant := 2.0 * reach / stride
+	var along := reach - stride * t
+	var lift := 0.0
+	var roll := lerpf(0.30, 0.58, run)
+	var pitch := 0.14 * (1.0 - smoothstep(0.0, 0.25, t / plant)) - roll * smoothstep(0.64, 1.0, t / plant)
+	if t > plant:
+		var u := (t - plant) / (1.0 - plant)
+		var arc := sin(PI * u)
+		arc *= arc
+		along = lerpf(-reach, reach, smoothstep(0.0, 1.0, u))
+		# Round off the longer strides before the leg can overextend.
+		along += (stride - 2.0 * reach) * u * (1.0 - u) * (2.0 * u - 1.0) / (1.0 + 18.0 * u * u * (1.0 - u))
+		lift = lerpf(0.085, 0.235, run) * arc * (1.2 - u * 0.4)
+		pitch = lerpf(-roll, 0.14, smoothstep(0.15, 0.87, u)) - 0.42 * arc * run
+	pitch *= _step_w
+	var stance := 0.12 + absf(_stride_dir.x) * 0.27 * _step_w
+	var p := Vector3(side * stance, 0.0, 0.0) + _stride_dir * along * _step_w
+	p.y = -p.dot(floor_n) / floor_n.y + lift * _step_w
+	# Rotate about the toe at push-off and the heel at contact. The ankle goes
+	# round the pivot while the point that bears the weight stays planted.
+	var flat := Basis(Quaternion(Vector3.UP, floor_n)) * Basis(Vector3.UP, -side * 0.08)
+	var foot := flat * Basis(Vector3.RIGHT, pitch)
+	var pivot := Vector3(0.0, 0.0, -0.21 if pitch < 0.0 else 0.11)
+	p += flat * pivot - foot * (pivot + Vector3.DOWN * SOLE)
+	if air > 0.0:
+		var lead := i == _lead
+		var hang := Vector3(side * (0.16 + 0.06 * _jet), SOLE + (0.21 if lead else 0.14) + rise * 0.05,
+				(-0.12 if lead else 0.23) + 0.17 * _jet)
+		p = p.lerp(hang, air)
+		foot = foot.slerp(Basis(Vector3.RIGHT, -0.42 - 0.33 * _jet), air)
+	_ankles[i] = p
+	_boots[i] = foot
+
+## Two rigid links with a hinge at the knee. The hip rolls out to reach the boot, then
+## pitches forward by the angle to the boot plus the bend from the law of cosines.
+func _leg(i: int, hips: Node3D) -> void:
+	var thigh := _part("LegU" + SIDES[i])
+	var shin := _part("LegL" + SIDES[i])
+	var boot := _part("Foot" + SIDES[i])
+	var v := hips.basis.transposed() * (_ankles[i] - hips.position) - thigh.position
+	var spread := shin.position.x + boot.position.x
+	var down := sqrt(maxf(0.001, v.x * v.x + v.y * v.y - spread * spread))
+	var roll := atan2(v.x, -v.y) - atan2(spread, down)
+	var cosine := (down * down + v.z * v.z - THIGH * THIGH - SHIN * SHIN) / (2.0 * THIGH * SHIN)
+	var knee := acos(clampf(cosine, -1.0, 0.999))
+	var hip := atan2(-v.z, down) + atan2(SHIN * sin(knee), THIGH + SHIN * cos(knee))
+	thigh.basis = Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, hip)
+	shin.rotation.x = -knee
+	boot.basis = (hips.basis * thigh.basis * shin.basis).transposed() * _boots[i]
+
+func _animate(dt: float, up: Vector3, travel: Vector3) -> void:
+	var light := clampf(1.0 - feel(0) / 12.0, 0.0, 1.0)
+	# Use actual motion after collisions. Pushing on a wall should not make prints.
+	var v := minf(speed, travel.length() / maxf(dt, 0.001))
+	_pace = move_toward(_pace, v, 36.0 * dt)
+	var run := smoothstep(2.0, 5.5, _pace)
+	if v > 0.05:
+		var direction := basis.transposed() * travel.normalized()
+		direction.x *= 0.22                       # shorten lateral steps when mining or turning
+		_stride_dir = _stride_dir.lerp(direction, 1.0 - exp(-dt * 16.0))
+	var stride := lerpf(1.42, 3.18, run) * lerpf(1.0, 1.32, light * run)
 	var old := _phase
-	_phase += v * dt * TAU / stride if grounded else 0.0
-	if grounded and v > 0.5 and floorf(old / PI) != floorf(_phase / PI):
-		footstep.emit(run * 0.7 + 0.2)
-		_print(1.0 if posmod(floori(_phase / PI), 2) == 0 else -1.0)      # the leg that is straight right now
+	if grounded:
+		_step_w = move_toward(_step_w, minf(v / 1.5, 1.0), dt * 7.5)
+		_phase = fposmod(_phase + v * dt / (stride * maxf(_step_w, 0.35)), 1.0)
+		_lead = 0 if cos(TAU * _phase) > 0.0 else 1
 	_idle += dt
-	_land_squash = lerpf(_land_squash, 0.0, 1.0 - exp(-dt * 7.0))
+	_land_time += dt
+	var squash := _land_squash * smoothstep(0.0, 0.085, _land_time) * (1.0 - smoothstep(0.085, 0.34, _land_time))
 	_jet = lerpf(_jet, 1.0 if jetting else 0.0, 1.0 - exp(-dt * 12.0))
-	var air := clampf(_air * 5.0, 0.0, 1.0) if not grounded else 0.0
 	_aim_w = lerpf(_aim_w, 1.0 if aim != Vector3.INF else 0.0, 1.0 - exp(-dt * 14.0))
 	_scan_w = lerpf(_scan_w, 1.0 if scanning else 0.0, 1.0 - exp(-dt * 9.0))
 	var vs := vel.dot(up)
-	var hip_a := lerpf(0.42, 0.78, run)
-	var knee_a := lerpf(0.62, 1.45, run)
-	var foot_y := [0.0, 0.0]
-	for i in 2:
-		var s: String = ["L", "R"][i]
-		var p := _phase + PI * i
-		var hip := sin(p) * hip_a * move + 0.06 * run
-		var knee := 0.10 + (pow(maxf(cos(p), 0.0), 0.8) * knee_a + maxf(-sin(p), 0.0) * 0.25 * run) * move
-		# in the air: tucked on the way up, reaching for the ground on the way down
-		var tuck := clampf(vs / 5.0, -1.0, 1.0)
-		var ah := (0.55 if i == 0 else 0.10) + tuck * 0.10 - _jet * 0.42
-		var ak := (0.95 if i == 0 else 0.55) + tuck * 0.22 - _jet * 0.10
-		hip = lerpf(hip, ah, air)
-		knee = lerpf(knee, ak, air)
-		var sq := maxf(_land_squash, 0.0)
-		hip += sq * 0.75
-		knee += sq * 1.45
-		var hipb := Vector3(hip, 0, (0.035 if i == 1 else -0.035) * (1.0 + air))
-		_part("LegU" + s).rotation = hipb
-		_part("LegL" + s).rotation = Vector3(-knee, 0, 0)
-		var stance := 1.0 - maxf(cos(p), 0.0) * move
-		_part("Foot" + s).rotation = Vector3(-(hip - knee) * lerpf(0.55, 0.96, stance) * (1.0 - air) - air * 0.45, 0, 0)
-		foot_y[i] = THIGH * cos(hip) + SHIN * cos(hip - knee) + 0.12
-	var hips := _part("Hips")
-	var h: float = maxf(foot_y[0], foot_y[1]) + 0.015
-	var bounce := absf(sin(_phase)) * run * lerpf(0.03, 0.13, light) * move
-	hips.position.y = lerpf(h, 0.94, air) + bounce
-	hips.position.x = sin(_phase) * 0.02 * move
-	var pitch := -(0.05 + 0.20 * run) * move - air * (0.10 + 0.22 * _jet * clampf(v / 5.0, 0.0, 1.0)) + maxf(_land_squash, 0.0) * -0.35
-	hips.rotation = Vector3(pitch, sin(_phase) * 0.10 * move, -_lean.x * 0.16)
+	# Extend the legs just before contact, then absorb the impact over several frames.
+	var air := 0.0 if grounded else smoothstep(0.0, 0.18, _air)
+	if vs < 0.0:
+		air *= smoothstep(0.0, maxf(0.5, -vs * 0.18), _gap)
+	var move := _step_w * (1.0 - air)
+	var beat := cos(TAU * _phase) * move
+	var sway := sin(TAU * _phase) * move
+	var rest := (1.0 - move) * (1.0 - air) * (1.0 - _aim_w)
+	var breathe := sin(_idle * 1.65) * rest
+	var bank := _lean.x * 0.15
+	var pitch := -(0.05 + 0.20 * run) * move - air * (0.10 + 0.22 * _jet * clampf(v / 5.0, 0.0, 1.0)) - squash * 0.35
 	_lean.x = lerpf(_lean.x, 0.0, 1.0 - exp(-dt * 3.0))
-	# slope: stand upright, but let the feet follow the hill a little
-	var breathe := sin(_idle * 1.6) * 0.012
-	var chest_n := _part("Chest")
-	chest_n.rotation = Vector3(-pitch * 0.35 + breathe, -sin(_phase) * 0.20 * move, 0)
-	var head := _part("Head")
-	head.rotation = Vector3(-(pitch + chest_n.rotation.x) * 0.8, sin(_idle * 0.37) * 0.18 * (1.0 - move) * (1.0 - _aim_w), 0)
+	var hips := _part("Hips")
+	hips.rotation = Vector3(0.0, -beat * 0.11, -sway * 0.035)
+	hips.position = Vector3(-sway * 0.023 + sin(_idle * 0.85) * rest * 0.017, 0.0, 0.0)
+	var floor_n := basis.transposed() * ground_normal
+	floor_n.y = maxf(floor_n.y, 0.8)
+	floor_n = floor_n.normalized()
+	var bounce := cos(TAU * 2.0 * _phase)
+	var height := lerpf(0.922 - 0.027 * bounce, 0.90 - 0.035 * sin(TAU * 2.0 * _phase) + 0.04 * light, run)
+	hips.position.y = lerpf(0.953 + 0.003 * breathe, height, move) - 0.16 * squash
 	for i in 2:
-		var s2: String = ["L", "R"][i]
+		_stride(i, stride, run, floor_n, air, clampf(vs / 5.0, -1.0, 1.0))
+		# Lower the pelvis for the downhill leg rather than stretching the suit.
+		var socket := hips.basis * _part("LegU" + SIDES[i]).position
+		socket.x += hips.position.x
+		var d := _ankles[i] - socket
+		var reach := THIGH + SHIN - 0.002
+		var limit := d.y + sqrt(maxf(0.01, reach * reach - d.x * d.x - d.z * d.z))
+		hips.position.y = minf(hips.position.y, limit)
+	for i in 2:
+		_leg(i, hips)
+	if _out and grounded and v > 0.5 and (old < 0.5) != (_phase < 0.5):
+		var left := _phase < 0.5
+		footstep.emit(run * 0.7 + 0.2)
+		_print(-1.0 if left else 1.0, transform * _ankles[0 if left else 1])
+	var chest_n := _part("Chest")
+	chest_n.rotation = Vector3(pitch + breathe * 0.022, beat * 0.25, bank + sway * 0.06)
+	var head := _part("Head")
+	head.rotation = Vector3(-pitch * 0.80 + sin(_idle * 0.74) * 0.045 * rest,
+			-beat * 0.115 + sin(_idle * 0.37) * 0.18 * rest + bank, -bank * 0.63)
+	for i in 2:
+		var s2: String = SIDES[i]
 		var sg := -1.0 if i == 0 else 1.0
-		var p2 := _phase + PI * (i + 1)
-		var sw := sin(p2) * lerpf(0.36, 0.72, run) * move
-		var eb := lerpf(0.28, 1.25, run) * move + 0.22 + maxf(sin(p2), 0.0) * 0.3 * move
-		var out := 0.12 + 0.05 * run
+		var sw := sg * (beat + 0.14 * sway) * lerpf(0.39, 0.70, run) - 0.18 * run * move + 0.20 * squash + breathe * 0.03
+		var eb := 0.23 + lerpf(0.26, 0.97, run) * move + 0.23 * sg * beat + 0.25 * squash
+		var out := 0.12 + 0.08 * run + 0.15 * squash
 		sw = lerpf(sw, 0.25 - _jet * 0.35, air)
 		eb = lerpf(eb, 0.65, air)
 		out = lerpf(out, 0.62 + 0.10 * sin(_idle * 3.0 + i), air * lerpf(1.0, 0.8, _jet))
 		var ub := Basis.from_euler(Vector3(sw, 0, sg * out))
 		var lb := Basis.from_euler(Vector3(eb, 0, 0))
-		if i == 1 and _aim_w > 0.01 and aim != Vector3.INF:
-			var inv := (chest_n.global_transform * Transform3D(Basis.IDENTITY, _part("ArmUR").position)).affine_inverse()
-			var dir := (inv * aim).normalized()
-			ub = Basis(Quaternion(ub.orthonormalized()).slerp(Quaternion(Vector3.DOWN, dir), _aim_w))
+		if i == 1 and _aim_w > 0.01:
+			# Keep the last aim in shoulder space as the tool returns to rest.
+			if aim != Vector3.INF:
+				_aim_dir = (chest_n.to_local(aim) - _part("ArmUR").position).normalized()
+			ub = Basis(Quaternion(ub).slerp(Quaternion(Vector3.DOWN, _aim_dir), _aim_w))
 			lb = lb.slerp(Basis.from_euler(Vector3(0.06, 0, 0)), _aim_w)
 		if i == 0 and _scan_w > 0.01:
 			ub = ub.slerp(Basis.from_euler(Vector3(1.15, -0.35, 0.10)), _scan_w)
 			lb = lb.slerp(Basis.from_euler(Vector3(0.95, 0, 0)), _scan_w)
 		_part("ArmU" + s2).basis = ub
 		_part("ArmL" + s2).basis = lb
-	_part("Tool").rotation.x = lerpf(-0.35, -PI * 0.5, _aim_w)
+	_part("Tool").rotation.x = lerpf(-0.35 - 0.5 * run * move, -PI * 0.5, _aim_w)
 	# ---- effects
 	_fmat.set_shader_parameter("power", _jet * 1.1)
 	for f in _flames:
@@ -497,6 +594,10 @@ func _animate(dt: float, up: Vector3, _mag: float) -> void:
 	_wash.light_energy = _jet * 1.6
 	_lamp.light_energy = move_toward(_lamp.light_energy, LAMP if lamp_on else 0.0, dt * 12.0)
 	_lamp.visible = _lamp.light_energy > 0.02
+
+## Same rig and paint at every tier. The save already owns the four levels.
+func fit_suit(state: GameState) -> void:
+	_mat.set_shader_parameter("suit_tiers", Vector4(state.tier("jet"), state.tier("oxygen"), state.tier("laser"), state.tier("scanner")))
 
 func set_accent(c: Color) -> void:
 	_mat.set_shader_parameter("accent", c)

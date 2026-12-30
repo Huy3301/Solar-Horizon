@@ -67,9 +67,15 @@ against a few dozen boxes is all the collision this game needs. (`src/world/heig
 
 **Close-up texture.** Triplanar mapping is the usual cure for stretched cliffs and costs three texture reads per map.
 Inigo Quilez shows that [two are enough][iq]. The game uses that thought: the ground from above plus one side
-projection, and the second one only where the ground is steep enough. Repetition is hidden by reading every scan at two
-scales 6.7 times apart, the larger one turned by a quarter, and by large patches of noise. I found nothing published
-on the cost of these tricks on phones.
+projection, and the second one only where the ground is steep enough. The shader reads each scan at two scales
+6.7 times apart, the larger one turned by a quarter.
+
+**Corner Wang tiles.** Each corner on a tilted grid has one of sixteen colour codes. The code selects a small shift
+in the scan. Adjacent tiles share both codes on their common edge, so the shifts meet. Smooth interpolation also
+keeps their first derivatives continuous. The ground and outcrops use the same coordinates for colour, height,
+roughness, occlusion and normals. The shader adjusts the mip footprint and the direction of the slopes together.
+This adds arithmetic without additional texture reads. The elevation and collision maps stay unchanged.
+See `shaders/lib/material.gdshaderinc` and the rendering test in `tests/ground.gd`.
 
 **Numbers that big.** A 32-bit float cannot hold "two metres from the ship" and "two hundred thousand kilometres from
 the sun" together. Positions are doubles (`src/astro/d3.gd`), and what is drawn is always measured from a point near
@@ -216,8 +222,8 @@ These are guides by platform and engine companies. I found no independent study 
   with every metre less, the engines burn low close to the ground, and the camera turns to a level view from the side, where
   the height that is left can be judged.
 * Continuous also means that nothing leaps. The camera eases into every new distance and direction, rises before a ridge
-  gets in its way, and a boost tank that ran dry fills up to 30 % before the burner lights again. Without that last
-  rule a held button switched the burner, and with it the camera, 364 times in 14 seconds.
+  gets in its way, and holds a steady field of view throughout a long boost. The old tank made the camera switch
+  364 times in 14 seconds when held at empty. Boost now runs continuously for as long as the pilot holds it.
 * Easing has two ends. The usual one-line lag filter arrives gently and starts at full speed: at take-off the view turned
   at 71° a second from one frame to the next. Now it follows like a weight on a damped spring, and the same step is 9°.
   The tests watch every frame of a flight for such jerks. (`CameraRig.Soft`)

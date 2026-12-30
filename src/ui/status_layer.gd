@@ -2,7 +2,6 @@ class_name StatusLayer
 extends Control
 ## Bottom centre: two numbers in flight, air and suit on foot. What is well stays quiet.
 
-const NEAR := 20000.0                  ## metres from a world at which the drive begins to grow, about
 const HIGH := 0.06                     ## so far up, in radii of the world, it is space, and the numbers are in km/s
 
 var game: Game
@@ -16,8 +15,6 @@ var _suit_a := 0.0
 var _hull_a := 0.0
 var _heat_a := 0.0
 var _way := 0.0                        ## how much of the trip is done, in time
-var _from := ""
-var _far := 0.0
 var _t := 0.0
 
 func _ready() -> void:
@@ -33,8 +30,6 @@ func tick(dt: float) -> void:
 	_suit_a = move_toward(_suit_a, 1.0 if game.on_foot and game.hero.health < 0.995 else 0.0, dt * 3.0)
 	_hull_a = move_toward(_hull_a, 1.0 if pilot and (s.hull < 0.995 or s.shield < 0.995) else 0.0, dt * 3.0)
 	_heat_a = move_toward(_heat_a, clampf(s.heat * 1.6, 0.0, 1.0) if pilot and s.heat > 0.1 else 0.0, dt * 3.0)
-	if game.on_foot or s.phase != Ship.Phase.DRIVE:
-		_from = ""
 	# first the old goes, then the new comes, so there are never two things in one place. What goes keeps its words
 	var want := _wanted()
 	if want != what and seen > 0.0:
@@ -79,21 +74,16 @@ func height() -> float:
 	return maxf(s.ground - Ship.GEAR_HEIGHT, 0.0)
 
 func _follow(id: String, dt: float) -> void:
-	var d := game.course_mark(id).dist
-	if id != _from:                                # a new trip
-		_from = id
-		_far = maxf(d, 1.0)
-	_far = maxf(_far, d)
-	# the ship doubles its speed again and again, and halves it again on the other side: so do the distances
-	var all := log(1.0 + _far / NEAR)
-	_way = clampf(0.5 + 0.5 * (log(1.0 + (_far - d) / NEAR) - log(1.0 + d / NEAR)) / all, 0.0, 1.0)
+	var mark := game.course_mark(id)
+	var s := game.ship
+	_way = s.drive_elapsed / maxf(s.drive_elapsed + s.drive_eta, 0.001)
 	var to := game.course_name(id)
-	if seen > 0.1 and words.size() == 3 and words[0] != to and name_seen > 0.0:
+	if seen > 0.1 and words.size() == 4 and words[0] != to and name_seen > 0.0:
 		name_seen = move_toward(name_seen, 0.0, dt * 8.0)
 		to = words[0]
 	else:
 		name_seen = move_toward(name_seen, 1.0, dt * 5.0)
-	words = [to, Db.distance_text(d, true), _pace(game.ship.speed)]
+	words = [to, Db.distance_text(mark.dist, mark.space), _pace(s.speed), "ETA " + Db.eta_text(s.drive_eta)]
 
 func _draw() -> void:
 	if game == null or not game.playing or opacity <= 0.01:
@@ -141,7 +131,8 @@ func _bar(c: Vector2, v: float, col: Color, a: float, icon: String, said := "") 
 		Look.write(self, Vector2(r.end.x + 11.0, c.y + 6.0), said, 16, Color(Look.INK, a), "num_s", 0.0)
 
 func _drive(cx: float, y: float, a: float) -> void:
-	const W := 250.0
+	const W := 282.0
+	Look.write(self, Vector2(cx, y + 2.0), words[3], 16, Color(Look.CYAN, a), "num_s")
 	Look.write(self, Vector2(cx, y - 32.0), words[0], 24, Color(Look.INK, a * name_seen))
 	Look.write(self, Vector2(cx - W * 0.5, y + 2.0), words[1], 15, Look.fade(Look.DIM, a), "num", 0.0)
 	Look.write(self, Vector2(cx + W * 0.5, y + 2.0), words[2], 15, Look.fade(Look.DIM, a), "num", 1.0)

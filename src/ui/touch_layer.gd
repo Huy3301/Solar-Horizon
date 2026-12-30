@@ -164,14 +164,14 @@ func _choose() -> void:
 		jump.ring = h.fuel
 		jump.ring_color = Look.CYAN if h.fuel > 0.25 else Look.RED
 		jump.hot = kind == "jet"
-		jump.text = "Jump" if h.grounded else "Jetpack"
+		jump.text = "Jump" if h.can_jump() else "Jetpack"
 		var near := game.near_deposit()
 		var use := pad("use")
 		use.shown = near != null
 		use.hot = near != null
 		use.ring = 1.0 - near.left if near and near.left < 1.0 else -1.0
 		use.ring_color = Look.INK
-		scan.hot = kind == "scan" and _scan_ready()
+		scan.hot = not game.tracked and kind == "scan" and _scan_ready()
 		var call_ := pad("call")
 		call_.shown = game.can_call()
 		go.shown = prompt != ""
@@ -185,8 +185,7 @@ func _choose() -> void:
 		var flying := sh.phase == Ship.Phase.FLY
 		var boost := pad("boost")
 		boost.shown = flying
-		boost.ring = sh.boost_energy
-		boost.ring_color = Look.RED if sh.boost_dry or sh.boost_energy < 0.25 else Look.CYAN
+		boost.hot = sh.boost
 		scan.shown = flying and _new_world
 		scan.hot = false
 		var land := pad("land")
@@ -253,7 +252,7 @@ func press(i: int, p: Vector2) -> bool:
 			game.call_ship()
 		elif best.id == "drive":
 			game.drive()
-		elif not best.hold:
+		elif best.id == "jump" or not best.hold:
 			game.controls.tap("interact" if best.id == "go" else best.id)
 		return true
 	if not game.playing:

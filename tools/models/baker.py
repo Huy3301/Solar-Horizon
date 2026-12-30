@@ -128,6 +128,11 @@ class Kit:
         bpy.ops.uv.select_all(action='SELECT')
         bpy.ops.uv.average_islands_scale()
         bpy.ops.uv.pack_islands(margin=margin, rotate=True)
+        # Blender cannot export a tangent basis if even a single cap has >4 sides.
+        # Split those after packing so the bake and the GLB agree on their diagonals.
+        bpy.ops.mesh.select_all(action='DESELECT')
+        bpy.ops.mesh.select_face_by_sides(number=4, type='GREATER')
+        bpy.ops.mesh.quads_convert_to_tris(ngon_method='BEAUTY')
         bpy.ops.object.mode_set(mode='OBJECT')
 
     def _bake(self, obs, size, kind, fname, samples, route=None):

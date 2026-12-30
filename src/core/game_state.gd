@@ -73,6 +73,36 @@ func learn(id: String) -> bool:
 	discovered.emit(id)
 	return true
 
+## The codex is the single record of expedition progress, including in older saves.
+func missing_signals(body_id: String) -> Array:
+	var field: Dictionary = Db.site(body_id).get("expedition", {})
+	var signals: Array = field.get("sites", [])
+	return signals.filter(func(id: String) -> bool: return not codex.has(id))
+
+func expeditions_done() -> int:
+	return Db.expeditions().filter(func(id: String) -> bool: return missing_signals(id).is_empty()).size()
+
+## Count local discoveries only. A mineral scanned elsewhere cannot finish a world.
+func explored(body_id: String) -> int:
+	var site := Db.site(body_id)
+	if site.is_empty():
+		return 0
+	var goals := {body_id: true, site["codex"]: true}
+	for p: Dictionary in site["props"]:
+		if p.has("codex"):
+			goals[p["codex"]] = true
+	var total := goals.size()
+	var done := 0
+	for id: String in goals:
+		done += int(codex.has(id))
+	if site.has("run"):
+		total += 1
+		done += int(runs.has(body_id))
+	if site.has("relay"):
+		total += 1
+		done += int(body_id in (echoes if site.has("echo") else shards))
+	return roundi(100.0 * done / total)
+
 static func path() -> String:
 	return folder + "save.json"
 

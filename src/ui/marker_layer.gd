@@ -5,6 +5,8 @@ extends Control
 const TAPE := 270.0                ## compass width
 const TAPE_DEG := 110.0
 const PLATE := Color(0.030, 0.045, 0.075, 0.62)
+const PIN_RADIUS := 13.0
+const PIN_TIP := Vector2(0, PIN_RADIUS + 6.0)
 const GAZE := 190.0                ## so near to the middle of the picture, things say what they are
 
 class Note:
@@ -37,6 +39,10 @@ var _was := {}                        # the marks of the last picture
 var _shift := {}                      # how far those that have leapt still are from their new place
 var _seen := {}                       # how far they have come up, by key
 var _gone: Array[Spot] = []           # those that are fading away, at their last place
+var _route: Game.Mark
+var _route_a := 0.0
+var _estimate := ""
+var _next_estimate := 0.0
 var _compass_a := 0.0
 var _sight_a := 0.0
 var _name_a := 1.0                    # under way the read-out below says where to, and how far it is
@@ -68,6 +74,7 @@ func tick(dt: float) -> void:
 		n.t += dt
 	_notes = _notes.filter(func(n: Note) -> bool: return n.t < 1.6)
 	_marks = game.markers() if game.playing else ([] as Array[Game.Mark])
+	_track_course(dt)
 	_spots = spots() if opacity > 0.01 else ([] as Array[Spot])
 	_come_and_go(dt)
 	_glide(dt)
@@ -95,6 +102,8 @@ func _draw() -> void:
 		return
 	if _compass_a > 0.0:
 		_compass(opacity * _compass_a)
+	if _route_a > 0.0 and _route:
+		_guidance(opacity * _route_a)
 	if _sight_a > 0.0:
 		_sight(opacity * _sight_a)
 	drawn.clear()
@@ -111,6 +120,82 @@ func _draw() -> void:
 		if not game.cam.is_position_behind(n.pos):
 			var p := game.cam.unproject_position(n.pos) - Vector2(0, 30.0 + 46.0 * (1.0 - pow(1.0 - minf(n.t / 1.6, 1.0), 2.0)))
 			_text(p, n.text, 22, _fade(n.color.lerp(Look.INK, 0.35), clampf(1.6 - n.t, 0.0, 1.0) * opacity))
+
+## Follow the course the pilot picked. On arrival, hand off to the next ring,
+## mission objective or landing pad. Turning the camera never changes the steering cue.
+func _destination() -> Game.Mark:
+	if not game.playing or game.on_foot or game.ship.phase != Ship.Phase.FLY:
+		return null
+	var next: Game.Mark
+	for m in _marks:
+		if m.kind in ["body", "ring"]:
+			return m
+		if m.kind == "goal" and m.dist > 10.0:
+			next = m
+	if next:
+		return next
+	if game.near_site(Game.NEAR):
+		var pad := game.course_mark(game.world.ref.id)
+		if pad.dist > 30.0:
+			return pad
+	return null
+
+func _track_course(dt: float) -> void:
+	var next := _destination()
+	if next == null:
+		_route_a = move_toward(_route_a, 0.0, dt * 8.0)
+		if _route_a <= 0.0:
+			_route = null
+		return
+	if next.space and (_t >= _next_estimate or not _route or _route.key != next.key):
+		# Use the Drive speed profile for distant worlds. Refresh at most once a second.
+		_estimate = "Drive " + Db.eta_text(game.ship.drive_time(game.course))
+		_next_estimate = _t + 1.0
+	_route = next
+	_route_a = move_toward(_route_a, 1.0, dt * 5.0)
+
+func _approach(dist: float, direction: Vector3) -> String:
+	var text := Db.distance_text(dist)
+	var velocity := game.ship.flight_velocity()
+	var closing := direction.dot(velocity)
+	if closing > 5.0 and closing > 0.94 * velocity.length():
+		var seconds := dist / closing
+		text += "   ETA " + ("%.1f s" % maxf(0.1, seconds) if seconds < 10.0 else Db.eta_text(seconds))
+	return text
+
+func _guidance(a: float) -> void:
+	var s := game.ship
+	var target := _route.pos - (game.cam.position if _route.space else s.position)
+	var direction := target.normalized()
+	var local := s.basis.transposed() * direction
+	var yaw := rad_to_deg(atan2(local.x, -local.z))
+	var pitch := rad_to_deg(asin(clampf(local.y, -1.0, 1.0)))
+	var turn := "On course"
+	var arrow := Vector2.ZERO
+	if absf(yaw) > maxf(5.0, absf(pitch)):
+		turn = "%d° %s" % [roundi(absf(yaw)), "right" if yaw > 0.0 else "left"]
+		arrow = Vector2.RIGHT if yaw > 0.0 else Vector2.LEFT
+	elif absf(pitch) > 5.0:
+		turn = "%d° %s" % [roundi(absf(pitch)), "up" if pitch > 0.0 else "down"]
+		arrow = Vector2.UP if pitch > 0.0 else Vector2.DOWN
+	var title := _route.text if _route.space else "Landing pad"
+	if _route.kind != "body":
+		title = "Survey ring" if _route.kind == "ring" else "Objective"
+	var readout := _estimate if _route.space else _approach(_route.dist, direction)
+	var w := Look.width(title, 16) + 154.0 + Look.width(readout, 15, "num_s")
+	var c := Vector2(size.x * 0.5, margins.y + 21.0 + 35.0 * _compass_a)
+	var start := c - Vector2(w * 0.5, 0)
+	draw_style_box(Look.box(_fade(PLATE, a), 16), Rect2(start - Vector2(0, 16), Vector2(w, 32)))
+	var x := start + Vector2(15, 5)
+	x.x += Look.write(self, x, title, 16, Color(Look.INK, a), "semi", 0.0, false) + 21.0
+	if arrow == Vector2.ZERO:
+		_diamond(x - Vector2(0, 5), 5.0, Color(Look.CYAN, a), true)
+	else:
+		var side := arrow.orthogonal()
+		var tip := x - Vector2(0, 5) + arrow * 5.0
+		draw_polyline(PackedVector2Array([tip - arrow * 7.0 + side * 5.0, tip, tip - arrow * 7.0 - side * 5.0]), Color(Look.ORANGE, a), 2.5, true)
+	Look.write(self, x + Vector2(13, 0), turn, 15, Color(Look.INK, a), "medium", 0.0, false)
+	Look.write(self, start + Vector2(w - 15.0, 5), readout, 15, Color(Look.CYAN, a), "num_s", 1.0, false)
 
 # ---------------------------------------------------------------- compass
 
@@ -213,7 +298,7 @@ func _spot(m: Game.Mark) -> Spot:
 	var s := Spot.new()
 	s.mark = m
 	s.a = opacity
-	s.p = cam.unproject_position(m.pos + game.world.up_at(m.pos) * 1.1 if small else m.pos)
+	s.p = cam.unproject_position(m.pos)
 	s.off = cam.is_position_behind(m.pos) or not _inner().has_point(s.p)
 	if s.off:
 		if small or offer or (_named(m) and (has_compass() or game.ship.phase != Ship.Phase.FLY)):
@@ -226,11 +311,13 @@ func _spot(m: Game.Mark) -> Spot:
 			s.room = _pill_half(m) + Vector2(18, 10)
 		s.p = _edge(s.d, s)
 	elif small:
-		s.p.y -= 24.0
-		if _clear(s.p) != s.p:
+		var badge := s.p - PIN_TIP
+		if _clear(badge) != badge:
 			return null
 	else:
-		s.p = _clear(s.p)
+		# The objective stays on the object, even as a radio message fades over it.
+		if not (game.on_foot and m.kind == "goal"):
+			s.p = _clear(s.p)
 		s.a *= strength(m, s.p)
 		if s.a < 0.02:
 			return null
@@ -334,7 +421,9 @@ func _glide(dt: float) -> void:
 			continue
 		var by: Vector2 = _shift.get(s.mark.key, Vector2.ZERO)
 		var old: Spot = _was.get(s.mark.key)
-		if old and (s.off != old.off or (s.off and s.p.distance_to(old.p) > 40.0)):
+		if not s.off and s.mark.kind == "goal" and game.on_foot:
+			by = Vector2.ZERO
+		elif old and (s.off != old.off or (s.off and s.p.distance_to(old.p) > 40.0)):
 			by += old.p - s.p
 		by *= exp(-dt * 14.0)
 		if by.length() > 1.0:
@@ -365,10 +454,10 @@ func _mark(s: Spot, a: float) -> void:
 			if not off:
 				_diamond(p, 11.0 + 15.0 * pulse, _fade(m.color, a * pow(1.0 - pulse, 1.5) * 0.7 * near), false)
 			_diamond(p, 9.0, _fade(m.color, a * lerpf(0.55, 1.0, near)), true)
-			if m.dist > 9.0:
+			if m.dist > 9.0 and (off or m.kind != "ring"):
 				_text(p + Vector2(0, -21 if over else 31), Db.distance_text(m.dist), 16, Color(Look.INK, a), "num_s")
 		"offer":
-			_badge(p, 14.0, "compass" if m.key == "waystone" else "flag-3", m.color, a)
+			_badge(p, 14.0, "compass" if m.key == "waystone" else ("radar-2" if m.text == "Signal" else "flag-3"), m.color, a)
 			if gaze > 0.0:
 				_text(p + Vector2(0, 33), m.text, 15, Color(Look.INK, a * gaze))
 				_text(p + Vector2(0, 50), Db.distance_text(m.dist), 14, _fade(Look.DIM, a * gaze), "num")
@@ -378,16 +467,18 @@ func _mark(s: Spot, a: float) -> void:
 				_text(p + Vector2(0, -21 if over else 32), Db.distance_text(m.dist), 14, _fade(Look.DIM, a), "num_s")
 		"item":
 			var fade := a * clampf(remap(m.dist, 120.0, 400.0, 1.0, 0.5), 0.5, 1.0)
-			_pin(p, 13.0, fade)
-			_text(p + Vector2(0, 5), m.text, 14 if m.text.length() < 3 else 11, _fade(m.color, fade), "bold")
+			var badge := p - PIN_TIP
+			_pin(badge, fade)
+			_text(badge + Vector2(0, 5), m.text, 14 if m.text.length() < 3 else 11, _fade(m.color, fade), "bold")
 			if m.dist > 12.0 and gaze > 0.0:
-				_text(p + Vector2(0, -19), "%d m" % roundi(m.dist), 14, Color(Look.INK, fade * 0.9 * gaze), "num_s")
+				_text(badge + Vector2(0, -19), "%d m" % roundi(m.dist), 14, Color(Look.INK, fade * 0.9 * gaze), "num_s")
 		"thing":
 			if m.text == "":
-				draw_circle(p + Vector2(0, 14), 3.5, _fade(m.color, a * 0.7), true, -1.0, true)
+				draw_circle(p, 3.5, _fade(m.color, a * 0.7), true, -1.0, true)
 			else:
-				_pin(p, 13.0, a)
-				_text(p + Vector2(0, 6), "?", 17, _fade(m.color, a), "bold")
+				var badge := p - PIN_TIP
+				_pin(badge, a)
+				_text(badge + Vector2(0, 6), "?", 17, _fade(m.color, a), "bold")
 		"node":
 			var r := 14.0 + 2.5 * sin(_t * 6.0)
 			draw_arc(p, r, 0, TAU, 48, Color(0.0, 0.012, 0.03, 0.25 * a), 6.0, true)
@@ -402,17 +493,17 @@ func _mark(s: Spot, a: float) -> void:
 			if _name_a > 0.0:
 				var ty := -r - 24.0 if over else r + 21.0
 				_text(p + Vector2(0, ty), m.text, 17, Color(Look.INK, a * _name_a))
-				_text(p + Vector2(0, ty + 17.0), Db.distance_text(m.dist, true), 14, _fade(Look.DIM, a * _name_a), "num")
+				_text(p + Vector2(0, ty + 17.0), Db.distance_text(m.dist, m.space), 14, _fade(Look.DIM, a * _name_a), "num")
 
 func _pill_half(m: Game.Mark) -> Vector2:
-	return Vector2((Look.width(m.text, 17) + Look.width(Db.distance_text(m.dist, m.kind == "body"), 15, "num") + 9.0) * 0.5 + 17.0, 17.0)
+	return Vector2((Look.width(m.text, 17) + Look.width(Db.distance_text(m.dist, m.space), 15, "num") + 9.0) * 0.5 + 17.0, 17.0)
 
 ## Something out of sight: name, distance and direction in one line, readable in front of the ship, too.
 func _pill(m: Game.Mark, p: Vector2, d: Vector2, a: float) -> void:
 	var half := _pill_half(m)
 	Look.pill(self, "glass", Rect2(p - half, half * 2.0), Color(1, 1, 1, a))
 	Look.write(self, p + Vector2(-half.x + 17.0, 6.0), m.text, 17, Color(Look.INK, a), "semi", 0.0, false)
-	Look.write(self, p + Vector2(half.x - 17.0, 5.5), Db.distance_text(m.dist, m.kind == "body"), 15, _fade(Look.DIM, a), "num", 1.0, false)
+	Look.write(self, p + Vector2(half.x - 17.0, 5.5), Db.distance_text(m.dist, m.space), 15, _fade(Look.DIM, a), "num", 1.0, false)
 	var rim := p + d * minf(half.x / maxf(absf(d.x), 1e-3), half.y / maxf(absf(d.y), 1e-3))
 	var s := d.orthogonal()
 	draw_polyline(PackedVector2Array([rim + d * 6.0 + s * 7.0, rim + d * 13.0, rim + d * 6.0 - s * 7.0]), _fade(m.color, a), 2.6, true)
@@ -423,8 +514,9 @@ func _badge(p: Vector2, r: float, icon: String, col: Color, a: float) -> void:
 	Look.draw_icon(self, icon, p, r * 1.25, _fade(col, a))
 
 ## A round badge with a point below it, so that it stands above the thing instead of on it.
-func _pin(p: Vector2, r: float, a: float) -> void:
-	draw_colored_polygon(PackedVector2Array([p + Vector2(-5, r - 1.5), p + Vector2(5, r - 1.5), p + Vector2(0, r + 6.0)]), _fade(PLATE, a))
+func _pin(p: Vector2, a: float) -> void:
+	var r := PIN_RADIUS
+	draw_colored_polygon(PackedVector2Array([p + Vector2(-5, r - 1.5), p + Vector2(5, r - 1.5), p + PIN_TIP]), _fade(PLATE, a))
 	draw_circle(p, r, _fade(PLATE, a), true, -1.0, true)
 
 func _scan_box(pos: Vector3, radius: float) -> void:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The score. Every piece is a loop, in D, built around the five notes of the Signal (D A E C# F#).
-usage: music.py [title earth space ice dust clouds relay ending]"""
+usage: music.py [title earth space ice dust clouds relay expedition ending]"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
@@ -206,6 +206,28 @@ def relay():
             s.add(i * bar + (k + .5) * beat, x * decay(len(x), .013, .002), .030, .3, .2)
     s.delay(beat * .75, .4, 3000)
     return s.mix(2.2, .32, rms=-19)
+
+
+@track
+def expedition():
+    """A quiet 5/4 loop for following a transmission on foot."""
+    s = Song(40)
+    prog = [[40, 47, 54, 62, 67], [43, 50, 59, 64, 69],
+            [35, 47, 54, 61, 62], [38, 45, 52, 59, 64]]
+    chords(s, prog, 10, .11, .58, 3.7, cents=13, bright=.45, top=2700)
+    for bar, note in enumerate([28, 31, 35, 26]):
+        bass(s, bar * 10 + .32, note, 8.4, .15)
+        for j, at in enumerate([0, 3, 5.5, 8]):
+            s.add(bar*10 + at, thump(.7, 102, 54, .11, 180+bar*4+j, .065, 80, 310),
+                  .09 if j == 0 else .045, 0, .26)
+    melody(s, 1, .5, [(0, 71), (1.75, 66), (2.5, 67), (5.5, 62), (7, 64),
+                      (10.5, 69), (12, 67), (15.25, 59), (16, 64)], soft, .32, -.22, .54, .24, 4, .66, 12)
+    melody(s, 1, 8, [(0, 78), (3.25, 76), (6, 74), (12, 73), (14.5, 78),
+                     (16, 71), (23, 76), (26, 74)], glass, .125, .33, .75, .39, 4.9, .52, 13)
+    melody(s, 1, 21, [(0, 54), (1, 59), (1.5, 62), (3.25, 66), (6.75, 61),
+                      (10, 57), (13, 64), (14.25, 62), (16.5, 59)], nylon, .18, -.12, .48, .22, 3.1, .61, 14)
+    s.delay(.75, .40, 2800)
+    return s.mix(5.8, .58, damp=.46, rms=-22)
 
 
 @track

@@ -49,7 +49,7 @@ func poll_devices(flying: bool, dt: float) -> void:
 		var t := Input.get_axis("sh_throttle_down", "sh_throttle_up")
 		if absf(t) > 0.05:
 			throttle_delta = t * dt * 0.8
-	for a: String in ["interact", "scan", "map", "menu", "land", "drive"]:
+	for a: String in ["interact", "scan", "map", "menu", "land", "drive", "jump"]:
 		if Input.is_action_just_pressed("sh_" + a):
 			tap(a)
 

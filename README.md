@@ -23,15 +23,16 @@ All pictures are from the running game, with the screen a player sees.
 
 ## Play it
 
-You need an Android phone with a 64-bit processor, Vulkan, and about 1 GB of free space (the file has 395 MB). Without
+You need an Android phone with a 64-bit ARM processor, Vulkan, and about 1 GB of free space (the APK is about 400 MB). Without
 Vulkan the game says so and closes.
 
 1. Get `SolarHorizon.apk`. Every run of the [CI workflow](.github/workflows/ci.yml) keeps one under *Artifacts*, or
    [build it yourself](docs/BUILD.md).
-2. If there is a Solar Horizon on the phone and Android refuses to update it, that one has another signature, such as all
-   builds of version 0.1 and those GitHub made before version 1.1. Uninstall it first. Its progress is lost with it. Later
-   test builds install over each other, and the journey goes on.
-3. Open the file on the phone and allow the installation.
+2. Open the APK on your phone. If you already play, choose **Update** to keep your journey.
+   The GitHub test builds from 1.1 onward share a [signing key](docs/BUILD.md#signing).
+3. If Android refuses the update, **keep the existing app installed**. Uninstalling erases the local save.
+   Check the version and signing key. An older test build or a separately signed release needs an update
+   from the same signer.
 
 If the phone refuses:
 
@@ -62,12 +63,48 @@ orange marker always shows where to go next, and if you wander off to other worl
 * **Seven waystones** on the worlds the story leaves out, each in a place worth seeing.
 * **Seven kinds of upgrade** in 20 steps, built from what you mine: drive, engines, shield, jetpack, oxygen, mining beam
   and scanner. The drive decides how far out you can go.
-* **A codex** with 58 entries about real places, machines and minerals.
-* **Survey runs:** timed flights through rings on all 18 worlds, with medals.
-* Seven colours for ship and suit.
+* The starter suit has a compact pack and a plain helmet. Each jetpack, oxygen, mining beam or scanner
+  upgrade adds visible gear. **Suit change** in the Workshop shows what the next tier adds.
+  Existing saves equip their upgrades automatically and keep the chosen paint.
+* On foot, open **Workshop**, choose an upgrade and tap **Find** for a missing material available nearby.
+  The orange marker guides you to the deposit. It moves to the next one when the first runs out.
+  Your mission marker returns when you have enough, board the ship or tap **Stop tracking**.
+* **A codex** with 70 entries, including the field logs from six optional expeditions.
+* **Survey runs:** timed flights through rings on all 18 worlds. Fly through the blue ring to start.
+  Guidance follows the orange rings, then returns to your plotted course. Each split shows how far ahead
+  or behind you are for the next medal. After gold, chase your personal best.
+* Seven starting colours for ship and suit. Read all seven waystones for Turquoise. Expeditions unlock Rose and Aurora.
 
 You cannot lose what you have collected. Running out of oxygen or hitting a mountain takes you back to the ship or the
 pad, and that is all. The game saves by itself, and when a call or another app comes in between, it waits in its menu.
+
+## Frontiers · 1.2.0
+
+**Try Night shift at Adelaide Base.** On foot, open **Journey → Expeditions** or pick Earth on the map.
+Tap **Track signal**. Walk towards the orange diamond until the prompt says **Tap Scan**. The first
+reading leads to a second site. Scan both to earn four units of material and read the two logs in the Codex.
+
+| World | Expedition | Reward |
+|---|---|---|
+| Earth | Night shift | Carbon |
+| Moon | Quiet ground | Helium-3 |
+| Mars | Last descent | Iron |
+| Europa | Under the ice | Water ice |
+| Titan | Rain gauge | Tholin |
+| Pluto | Cold storage | Nitrogen ice |
+
+The radar symbol on the map marks unfinished expeditions. Each pair pays once, in either order.
+Board the ship or tap **Stop tracking** to resume your mission. Your readings stay in the Codex.
+The first completed pair unlocks **Rose** in **Workshop → Paint**. Collect all six pairs for **Aurora**.
+Each world's exploration percentage counts its world and landing site entries, local discoveries,
+survey run and any relay or waystone.
+
+Turn on **Settings → Cockpit in flight** to look around from the pilot's seat in manual flight and Drive.
+The camera moves outside for landing. The Workshop shows how each engine, Drive or shield upgrade
+changes the ship. Existing saves equip the parts automatically.
+
+On Mars and Titan the wind rises and falls with the drifting dust or haze. On the Moon, boot sprays fall
+back under gravity. **Low** graphics skips these extra particles.
 
 ## Controls
 
@@ -98,10 +135,10 @@ Three things worth knowing:
 * **Land does the landing.** Tap it and take your hands off. The ship finds the pad by itself, or level ground if there
   is no pad around. A ring shows where it will stand. If you like another spot better, push the stick and the ring moves;
   over rocks, water, lava or a slope the ship waits.
-* **Drive does the travelling.** Pick a world on the map, take off, tap once. The map says how long it takes: from half a
-  minute to a little over one.
-* **Boost has a tank,** the ring around the button. If you empty it, the ring turns red and the burner needs three seconds
-  before it lights again.
+* **Plot a course** on the map. The cue below the compass shows how to steer and how long Drive would take.
+  Tap Drive to fly the route automatically. The ETA counts down to the approach. Stop here returns control and
+  keeps the course plotted. Near the pad, the cue shows local distance and an ETA when closing on the target.
+* **Hold Boost** with the throttle up for as long as you like. Release it to cruise and press it again at any time.
 
 ## Graphics settings
 
@@ -159,6 +196,7 @@ tools/      checks, APK build, and everything that made the assets
 
 ```bash
 GODOT=/path/to/godot tools/check.sh       # import, test suite, and the whole story played by two bots
+godot --path . --script res://tests/ground.gd  # ground shader checks with a display and the Mobile renderer
 GODOT=/path/to/godot tools/build_apk.sh   # makes and checks build/SolarHorizon.apk
 ```
 

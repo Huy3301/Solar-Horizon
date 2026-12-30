@@ -5,6 +5,7 @@ render_mode unshaded, skip_vertex_transform, cull_disabled, depth_draw_never, bl
 // The same mesh draws the blue sky from the ground and the glowing limb from orbit.
 #include "res://shaders/lib/atmo.gdshaderinc"
 
+uniform vec4 polar = vec4(0.0, 0.0, 0.0, 1.0);  // spin axis and polar radius in equatorial radii
 uniform float overlap = 0.12;          // how far the limb reaches in over the disc
 uniform float drop = 0.0;              // how far the ground in view lies below the datum
 
@@ -17,6 +18,9 @@ varying float v_t;
 void vertex() {
 	// UV.x = azimuth 0..1, UV.y = elevation row 0..1
 	vec3 ro = CAMERA_POSITION_WORLD - sh_center;
+	// March in the spherical coordinates of the air tables. Flatten the rays
+	// again for projection so the limb stays on the cloud tops at both poles.
+	ro += polar.xyz * dot(ro, polar.xyz) * (1.0 / polar.w - 1.0);
 	float gr = sh_radius - drop;
 	float r = max(length(ro), gr + 0.5);
 	vec3 up = ro / r;
@@ -52,6 +56,7 @@ void vertex() {
 	v_r = lr;
 	v_m = lm;
 	v_ms = lms;
+	rd += polar.xyz * dot(rd, polar.xyz) * (polar.w - 1.0);
 	v_rd = rd;
 	v_t = dot(tr, vec3(0.33333));
 	vec4 cp = PROJECTION_MATRIX * vec4((VIEW_MATRIX * vec4(rd, 0.0)).xyz * 100.0, 1.0);
@@ -62,6 +67,12 @@ void vertex() {
 void fragment() {
 	float c = dot(normalize(v_rd), sh_sun_dir);
 	float k = exp(-3000.0 * sh_mist.w);                        // nothing of the sky is left inside a cloud
-	ALBEDO = (v_r * phase_r(c) + v_m * phase_m(c, sh_atm_g) + v_ms) * sh_sun_e * k + sh_mist.rgb * (1.0 - k);
+	// Boost the forward aerosol lobe only at grazing light. The transmittance
+	// tables still determine the colour, including the blue near a Martian sunset.
+	vec3 up = normalize(CAMERA_POSITION_WORLD - sh_center);
+	float low_sun = 1.0 - smoothstep(0.03, 0.29, abs(dot(up, sh_sun_dir)));
+	float rim = 1.0 - smoothstep(0.0, 0.24, abs(dot(up, normalize(v_rd))));
+	float glow = low_sun * rim * smoothstep(0.12, 1.0, c);
+	ALBEDO = (v_r * phase_r(c) + v_m * phase_m(c, sh_atm_g) * (1.0 + 0.38 * glow) + v_ms) * sh_sun_e * k + sh_mist.rgb * (1.0 - k);
 	ALPHA = clamp(1.0 - v_t * k, 0.0, 1.0);
 }

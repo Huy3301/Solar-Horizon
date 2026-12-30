@@ -8,7 +8,9 @@ class Thing:                           ## something the scanner can recognise
 	var codex := ""
 	var tag := ""
 	var item := ""
-	var pos := Vector3.ZERO            ## local
+	var pos: Vector3 = Vector3.ZERO:    ## local
+		get:
+			return (node as Deposit).target() if node is Deposit else pos
 	var radius := 1.0
 	var node: Node3D
 
@@ -123,6 +125,8 @@ func _prop(p: Dictionary, dust: Vector3) -> void:
 	var z := float(p["z"])
 	var s := float(p.get("s", 1.0))
 	var xf := Transform3D(_face(x, z, p.get("r", 0.0)), on_ground(x, z))
+	if p.has("tilt_z"):
+		xf.basis = xf.basis.rotated(xf.basis.z, deg_to_rad(p["tilt_z"]))
 	if m == "gate":
 		gate = Gate.new()
 		add_child(gate)
@@ -143,10 +147,16 @@ func _prop(p: Dictionary, dust: Vector3) -> void:
 			if dish:
 				dish.rotation.x = deg_to_rad(float(p.get("tilt", 30.0)))
 	Props.add_solids(solids, m, xf, s)
+	if m.begins_with("crystal_"):
+		solids.drum(xf, 0.8 * s, 1.4 * s).natural = true
+	elif m == "canister":
+		solids.drum(xf, 0.55 * s, 1.3 * s)
 	if p.has("tag"):
 		tags[p["tag"]] = xf.origin
 	if p.has("codex"):
 		var h := {"base_dish": 8.0, "gate": 6.0}.get(m, 1.2) as float
+		if m.begins_with("crystal_"):
+			h = 0.7 * s
 		_thing(p["codex"], p.get("tag", ""), xf.origin + xf.basis.y * h, {"base_dish": 16.0, "gate": 30.0, "apollo": 6.0}.get(m, 3.0), get_child(-1))
 
 ## Rock or ice that stands here for good, from tools/models/outcrops.py. r: where its long side points, in degrees.
@@ -163,7 +173,7 @@ func _outcrop(p: Dictionary) -> void:
 	mi.transform = Transform3D(b.scaled_local(Vector3.ONE * s), at)
 	add_child(mi)
 	for k: Array in it["solid"]:
-		solids.box(Transform3D(b, at + b * Vector3(k[0], k[1], k[2]) * s), Vector3(k[3], k[4], k[5]) * s)
+		solids.box(Transform3D(b, at + b * Vector3(k[0], k[1], k[2]) * s), Vector3(k[3], k[4], k[5]) * s).natural = true
 
 ## The rail around the deck.
 func _fence(xf: Transform3D) -> void:
@@ -197,10 +207,23 @@ func _deposit(q: Array, key: String, state: GameState, dust: Vector3) -> void:
 		d.vanish()
 	else:
 		_harden(d)
-	_thing(Db.item(q[0])["codex"], "", d.position + Vector3(0, 0.6, 0), 1.2, d, q[0])
+	_thing(Db.item(q[0])["codex"], "", d.position, 1.2, d, q[0])
+
+func closest_deposit(item: String, from: Vector3) -> Deposit:
+	var best: Deposit
+	var distance := INF
+	for d in deposits:
+		if d.item != item or not d.alive():
+			continue
+		var l := from.distance_squared_to(transform * d.target())
+		if l < distance:
+			best = d
+			distance = l
+	return best
 
 func _harden(d: Deposit) -> void:
 	d.shape = solids.drum(Transform3D(Basis.IDENTITY, d.position - Vector3(0, 0.5, 0)), 0.75 * d.size, 1.1 * d.size)
+	d.shape.natural = d.natural
 
 ## Emptied deposits fill up again, though never under the player's feet. What the story needs is there
 ## again soon: whoever spends it on something else must not be left waiting.
@@ -262,6 +285,9 @@ func point(tag: String) -> Vector3:
 ## Where to go to see it. A marker in the middle of the lava would lead right in, so there it is the nearest shore.
 func way_to(tag: String, from: Vector3) -> Vector3:
 	if tag != "lava":
+		for t in things:
+			if t.tag == tag:
+				return transform * t.pos
 		return point(tag)
 	var l := transform.affine_inverse() * from - lava
 	var out := Vector2(l.x, l.z).normalized() * (lava_radius + 3.0)

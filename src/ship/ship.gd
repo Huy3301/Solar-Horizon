@@ -18,8 +18,8 @@ enum Phase { LANDED, TAKEOFF, FLY, LANDING, DRIVE }
 
 const GEAR_HEIGHT := 2.05
 const LOCAL_SPEED := 230.0
+const SHIFT_SPEED := 4000.0             ## above this speed the world moves around the ship
 const BY_HAND := 2.0e6 * SolarSystem.KM  ## further than this from every world the ship gets no faster: by hand one flies around a planet and its moons, the rest is for the drive
-const BOOST_AGAIN := 0.3               ## an empty boost tank must fill up this far before it can be used again
 const ARRIVE_HEIGHT := 460.0               ## the drive ends this high above the ground ...
 const ARRIVE_SHORT := 1250.0               ## ... and this far before the landing site
 const DEEP := 900.0                    ## metres under the cloud tops of a giant where the hull begins to creak ...
@@ -32,8 +32,6 @@ var throttle := 0.0
 var speed := 0.0                       ## forward, m/s; can be astronomically large
 var vel := Vector3.ZERO                ## actual velocity while below ~10 km/s
 var boost := false
-var boost_energy := 1.0
-var boost_dry := false                 ## ran empty, and has not filled up to BOOST_AGAIN yet
 var hull := 1.0
 var shield := 1.0
 var altitude := 0.0                    ## over the datum
@@ -51,11 +49,12 @@ var accent := Color(1, 1, 1)
 
 # upgrades
 var engine_mult := 1.0
-var boost_drain := 0.16
 var shield_mult := 1.0
 var drive_k := 1.05
 
 # autopilot
+var drive_eta := 0.0                   ## estimated seconds to the approach, before landing
+var drive_elapsed := 0.0
 var auto_target := ""                  ## body id
 var _view := PackedFloat64Array()      ## where the drive stops when there is no site
 var auto_site := PackedFloat64Array()  ## optional direction on that body
@@ -79,6 +78,12 @@ var body_node: Node3D                  ## visual, banks and shakes
 var _gears: Array[Node3D] = []
 var _gear_rest: Array[Vector3] = []
 var _mat: ShaderMaterial
+const PILOT := Vector3(0, 0.72, -3.25)
+const EXTERIOR_LAYER := 2
+var console: Node3D
+var _panel: ShaderMaterial
+var _kit: Node3D
+var _hardware: ShaderMaterial
 var _lit := 1.0
 var _glow: ShaderMaterial
 var _share := 0.35                     # how much of the main engines' fire shows
@@ -102,9 +107,17 @@ func _ready() -> void:
 	_mat.set_shader_parameter("fill", 0.035)
 	for t: String in ["albedo", "orm", "normal"]:
 		_mat.set_shader_parameter("tex_" + t, load("res://assets/models/ship_%s.png" % t))
+	_hardware = ShaderMaterial.new()
+	_hardware.shader = load("res://shaders/fittings.gdshader")
+	_kit = Props.spawn("fittings", _hardware)
+	for mi in Props.meshes(_kit):
+		mi.layers = EXTERIOR_LAYER
+	_kit.visible = false
+	body_node.add_child(_kit)
 	_glow = ShaderMaterial.new()
 	_glow.shader = load("res://shaders/glowdisc.gdshader")
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		mi.layers = EXTERIOR_LAYER
 		if mi.name.begins_with("Glow"):
 			mi.material_override = _glow
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -119,6 +132,13 @@ func _ready() -> void:
 			var f := _flame(Vector3(sx * q[0], -0.72, q[1]), q[2], 3.0, Vector3(0, -1, 0))
 			_lift_nodes.append(f[0])
 			_lifts.append(f[1])
+	_panel = Props.own(Props.material(0.0, Vector3.ZERO, {"grime": 0.12}))
+	console = Props.spawn("cockpit", _panel)
+	for mi in Props.meshes(console):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	console.position = PILOT
+	console.visible = false
+	add_child(console)
 	_beam = SpotLight3D.new()
 	_beam.position = Vector3(0, -0.6, -6.5)
 	_beam.rotation.x = -0.16
@@ -337,6 +357,9 @@ func _touch() -> void:
 
 func engage_drive(target: String, site := PackedFloat64Array()) -> void:
 	auto_target = target
+	drive_elapsed = 0.0
+	drive_eta = drive_time(target)
+	_hover = 0.0
 	auto_site = site
 	_view = PackedFloat64Array() if site.size() == 3 else _viewpoint(world.sol.get_body(target))
 	phase = Phase.DRIVE
@@ -374,6 +397,10 @@ func trip_time(id: String) -> float:
 		t += DT
 	return t * 2.0 + b.radius / 140000.0
 
+## The estimate from the pad includes lift-off. In the air that part is done.
+func drive_time(id: String) -> float:
+	return maxf(trip_time(id) - 6.0, 1.0)
+
 func disengage(quiet := false) -> void:
 	if phase == Phase.DRIVE:
 		phase = Phase.FLY
@@ -382,6 +409,7 @@ func disengage(quiet := false) -> void:
 		if not quiet:
 			drive_changed.emit(false)
 	auto_target = ""
+	drive_eta = 0.0
 	auto_site = PackedFloat64Array()
 
 func damage(amount: float) -> void:
@@ -416,11 +444,6 @@ func simulate(dt: float, c: Controls) -> void:
 			_sim_drive(dt, c)
 		_:
 			_sim_fly(dt, c)
-	# without this a held button would light the burner for one frame in every three
-	if boost_energy <= 0.0:
-		boost_dry = true
-	elif boost_energy >= BOOST_AGAIN:
-		boost_dry = false
 	_hurt_wait -= dt
 	if _hurt_wait <= 0.0:
 		shield = minf(shield + dt * 0.12, 1.0)
@@ -435,7 +458,6 @@ func _sim_landed(dt: float) -> void:
 		basis = basis.slerp(stand.basis(), k).orthonormalized()
 	_bank = lerpf(_bank, 0.0, 1.0 - exp(-dt * 6.0))
 	engine_level = move_toward(engine_level, 0.0, dt * 0.45)
-	boost_energy = minf(boost_energy + dt * 0.3, 1.0)
 
 func _sim_takeoff(dt: float, c: Controls) -> void:
 	var done := leaving.step(dt, c)
@@ -483,8 +505,7 @@ func _local_limit() -> float:
 func _sim_fly(dt: float, c: Controls) -> void:
 	if c.throttle >= 0.0:
 		throttle = c.throttle
-	boost = c.boost and throttle > 0.05 and not boost_dry
-	boost_energy = clampf(boost_energy + (-boost_drain if boost else 0.10) * dt, 0.0, 1.0)
+	boost = c.boost and throttle > 0.05
 	var others := world.nearest_other(position)
 	var h := minf(minf(_near, others), BY_HAND)
 	var limit := _local_limit()
@@ -561,10 +582,14 @@ func _in_clouds(dt: float) -> void:
 	if deep > TOO_DEEP * 0.85:
 		damage(dt * 0.12 * clampf(deep / TOO_DEEP, 0.5, 2.0))
 
+## Local velocity trails the nose through a turn. At high speed it is capped for rendering.
+func flight_velocity() -> Vector3:
+	return vel if speed < SHIFT_SPEED else forward() * speed
+
 func _advance(dt: float) -> void:
 	var f := forward()
 	var want := f * speed
-	if speed < 4000.0:
+	if speed < SHIFT_SPEED:
 		var before := vel
 		vel = vel.lerp(want, 1.0 - exp(-dt * 3.2)) if speed < 700.0 else want
 		g_load = lerpf(g_load, (vel - before).length() / maxf(dt, 0.001) / 9.8, 0.1)
@@ -572,7 +597,7 @@ func _advance(dt: float) -> void:
 		position += vel * dt
 		carry(up0)
 	else:
-		vel = f * 4000.0
+		vel = f * SHIFT_SPEED
 		world.shift_origin(position, f, speed * dt)
 
 ## Rounds the planet: what was level stays level.
@@ -617,9 +642,12 @@ func _avoid_ground(dt: float) -> void:
 			rotate_basis(basis.x, 1.2 * dt)
 
 func _sim_drive(dt: float, c: Controls) -> void:
-	if c.take("land") or c.steer.length() > 0.9:
+	if c.take("land"):
+		disengage()
+		return
+	if c.steer.length() > 0.9:
 		_hover += dt
-		if _hover > 0.35 or c.steer.length() <= 0.9:
+		if _hover > 0.35:
 			_hover = 0.0
 			disengage()
 			return
@@ -702,16 +730,28 @@ func _sim_drive(dt: float, c: Controls) -> void:
 		if world.field and altitude < 9000.0 and not world.field.gas:
 			_avoid_ground(dt)
 	else:
-		vel = go * 4000.0
+		vel = go * SHIFT_SPEED
 		world.shift_origin(position, go, step)
 	heat = lerpf(heat, clampf(in_atmosphere() * pow(speed / 2600.0, 2.0), 0.0, 1.0), 1.0 - exp(-dt * 1.5))
-	var done := dist < 260.0 if on_site else dist < b.radius * 0.02 and ang < 0.02
+	# Speed falls roughly in proportion to distance on approach. Use the actual
+	# steering goal here, including the path over the horizon and the final offset.
+	var stop := 260.0 if on_site else b.radius * 0.02
+	var approach := log(maxf(dist / stop, 1.0)) / (0.64 if on_site else 0.82)
+	if drive_elapsed == 0.0 and b == world.ref:
+		drive_eta = approach + log(1.0 + dist / maxf(near, 500.0)) / 0.7 + ang
+	drive_elapsed += dt
+	drive_eta = maxf(0.1, drive_eta - dt)
+	if b == world.ref and (near > dist * 0.25 or dist < 5000.0):
+		# Converge gradually as the drive slows or takes a longer path around a world.
+		drive_eta = move_toward(drive_eta, maxf(approach, 0.1), dt * 0.65)
+	var done := dist < stop and (on_site or ang < 0.02)
 	if done:
 		var t := auto_target
 		throttle = 0.12 if on_site else 0.0
 		speed = minf(speed, vmax) if on_site else 0.0
 		phase = Phase.FLY
 		auto_target = ""
+		drive_eta = 0.0
 		drive_changed.emit(false)
 		arrived.emit(t)
 
@@ -777,6 +817,8 @@ func _visuals(dt: float) -> void:
 	for m in _flames:
 		m.set_shader_parameter("power", flame)
 	_glow.set_shader_parameter("power", flame)
+	if console.visible:
+		_panel.set_shader_parameter("lamp", 0.75 + flame * 0.32)
 	for i in _lifts.size():
 		_lifts[i].set_shader_parameter("power", jets * (0.9 + 0.1 * sin(Time.get_ticks_msec() * 0.031 + i)))
 		_lift_nodes[i].visible = jets > 0.02
@@ -789,6 +831,9 @@ func _visuals(dt: float) -> void:
 	_beam.visible = _beam.light_energy > 0.05
 	_flash = maxf(_flash - dt * 2.5, 0.0)
 	_mat.set_shader_parameter("flash", _flash)
+	if _kit.visible:
+		_hardware.set_shader_parameter("power", flame)
+		_hardware.set_shader_parameter("flash", _flash)
 	_mat.set_shader_parameter("heat", heat)
 	_mat.set_shader_parameter("heat_dir", (forward() - basis.y * 0.55).normalized())
 	_mat.set_shader_parameter("lamp", 0.55 + 0.45 * float(fmod(Time.get_ticks_msec() * 0.001, 1.6) < 0.8))
@@ -853,12 +898,23 @@ func _spring(dt: float) -> void:
 		_squat_v += ((goal - squat) * k - _squat_v * 8.5) * dt * 0.5
 		squat = clampf(squat + _squat_v * dt * 0.5, -0.55, 0.4)
 
+func fit_hull(state: GameState) -> void:
+	var levels := Vector3(state.tier("drive"), state.tier("engine"), state.tier("shield"))
+	_kit.visible = levels != Vector3.ZERO
+	_hardware.set_shader_parameter("installed", levels)
+	var plasma := levels.y >= 3.0
+	_glow.set_shader_parameter("tint", Color(0.3, 1.0, 0.91) if plasma else Color(0.35, 0.62, 1.0))
+	for m in _flames:
+		m.set_shader_parameter("tint", Color(0.08, 0.84, 0.85) if plasma else Color(0.16, 0.42, 1.0))
+
 func set_accent(c: Color) -> void:
 	accent = c
 	_mat.set_shader_parameter("accent", c)
+	_hardware.set_shader_parameter("accent", c)
 
 ## What hills and clouds leave of the sun here, 0..1.
 func sunlit(k: float) -> void:
 	if absf(k - _lit) > 0.002:
 		_lit = k
 		_mat.set_shader_parameter("lit", k)
+		_hardware.set_shader_parameter("lit", k)

@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "smooth", "ahead", "sound", "trial", "layout", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -212,6 +212,241 @@ func test_upgrades() -> void:
 	st.add("iron", -100000)
 	check(st.count("iron") == 0, "the hold never goes negative")
 	check(st.learn("moon") and not st.learn("moon") and not st.learn("no such thing"), "codex entries are learnt once")
+
+## Fittings use one code per triangle, so hiding one cannot pull its neighbour
+## out of shape. Check the imported model, including vertex colour compression.
+func test_suit() -> void:
+	root.size = Vector2i(1280, 576)
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	var mat := g.hero._mat
+	var codes := {}
+	var split := 0
+	for part in g.hero.body:
+		var arrays := part.mesh.surface_get_arrays(0)
+		var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for i in range(0, indices.size(), 3):
+			var code := roundi(colours[indices[i]].b * 16.0)
+			codes[code] = true
+			for k in [1, 2]:
+				split += int(roundi(colours[indices[i + k]].b * 16.0) != code)
+	check(split == 0 and codes.size() == 13 and codes.has(0) and codes.has(12), "each fitting is independent and all tiers survive import: %s" % [codes.keys()])
+	check(mat.get_shader_parameter("suit_tiers") == Vector4.ZERO, "a new journey starts in the light suit")
+	for item: String in Db.table("items"):
+		g.state.add(item, 200)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	h.open("workshop")
+	var levels := Vector4.ZERO
+	for id: String in ["scanner", "oxygen", "laser", "jet"]:
+		var slot := ["jet", "oxygen", "laser", "scanner"].find(id)
+		var next := g.state.next_tier(id)
+		while not next.is_empty():
+			h.tablet.show_page("workshop", id)
+			await _settle(g, h)
+			_inspect(h, Vector2(1280, 576), "%s fitting at phone height" % next["name"])
+			var shown := false
+			for label: Label in h.tablet._page.find_children("*", "Label", true, false):
+				if label.text == next.get("fitting", "") and label.text != "" and label.is_visible_in_tree():
+					shown = true
+			check(shown, "%s lists the new fitting" % next["name"])
+			if not check(g.state.buy(id), "%s can be bought" % next["name"]):
+				break
+			levels[slot] += 1.0
+			check(mat.get_shader_parameter("suit_tiers") == levels, "%s changes only its own fittings" % id)
+			next = g.state.next_tier(id)
+	h.tablet.dismiss()
+	h.queue_free()
+	await process_frame
+	check(levels == Vector4(3, 3, 3, 2), "all suit upgrades restore the full model")
+	g.hero.appear(false, true)
+	g.hero.fade(0.05)
+	check(mat.shader == g.hero._grains and mat.get_shader_parameter("suit_tiers") == levels, "the fittings stay on while boarding")
+	g.save_now()
+	var saved := GameState.read()
+	g.new_game()
+	check(mat.get_shader_parameter("suit_tiers") == Vector4.ZERO, "new game resets a previously upgraded suit")
+	if check(saved != null, "the equipped suit saves"):
+		g.load_game(saved)
+		check(mat.get_shader_parameter("suit_tiers") == levels, "an existing save restores its suit without another purchase")
+	GameState.erase()
+	g.queue_free()
+	await process_frame
+
+## Track the signals from the pad and scan both sites in each expedition.
+func test_frontiers() -> void:
+	root.size = Vector2i(1280, 576)
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	check(g.state.expeditions_done() == 0, "new journey starts with the field log empty")
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	h.open("map")
+	for body: String in Db.landings():
+		g.state.learn(body)
+		h.tablet.show_page("map", body)
+		await _settle(g, h)
+		_inspect(h, Vector2(1280, 576), "map of " + body)
+	h.tablet.show_page("workshop", "paint")
+	await _settle(g, h)
+	_inspect(h, Vector2(1280, 576), "expedition paints")
+	h.tablet.dismiss()
+	h.queue_free()
+	await process_frame
+	var completed := 0
+	for body: String in Db.expeditions():
+		var site := Db.site(body)
+		g._enter(body, site["lon"], site["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.hero.place(g.site.point("pad"), Vector3.FORWARD)
+		var reward: String = site["expedition"]["reward"]
+		var before := g.state.count(reward)
+		var step := g.state.step
+		var explored := g.state.explored(body)
+		g.trace_signal()
+		if not check(g.signal_target != null, "tracking starts on " + body):
+			continue
+		var first := g.signal_target
+		g.scanner.tick(2.0)
+		g.scanner.start()
+		g.scanner.tick(2.0)
+		check(g.scanner.revealed.has(first), "a stock scan reaches the first signal from the pad on " + body)
+		g._set_foot(false)
+		check(g.signal_target == null, "boarding ends the local route on " + body)
+		g._set_foot(true)
+		g.trace_signal()
+		var start := g.site.pad
+		for signal_id: String in site["expedition"]["sites"]:
+			var end: Vector3 = g.site.tags[signal_id]
+			var slope := 0.0
+			for sample in 48:
+				var q := start.lerp(end, (sample + 1.0) / 48.0)
+				slope = maxf(slope, g.site.normal_of(q.x, q.z, 2.0).angle_to(g.site.up_of(q.x, q.z)))
+			check(rad_to_deg(slope) < 32.0, "%s follows walkable terrain (%.1f degrees)" % [signal_id, rad_to_deg(slope)])
+			start = end
+			if not check(g.signal_target != null and signal_id == g.signal_target.codex, "signal order on " + body):
+				break
+			var pos := g.site.transform * g.signal_target.pos
+			check(g.destination() == pos and g.markers()[0].pos == pos, signal_id + " is marked at the actual model")
+			g.hero.place(g.world.surface_point(pos + g.site.basis.x * 8.0), Vector3.FORWARD)
+			g.scanner.tick(2.0)
+			check(g.scanner.start() and g.scanner.target == g.signal_target, "the scanner follows " + signal_id)
+			g.scanner.tick(2.0)
+			check(g.state.codex.has(signal_id), "new entry for " + signal_id)
+			check(g.state.explored(body) > explored, "each scan advances exploration on " + body)
+			explored = g.state.explored(body)
+		completed += 1
+		check(g.state.expeditions_done() == completed, "field log entry for " + body)
+		check(g.signal_target == null and g.state.step == step, "the original objective returns on " + body)
+		g.scanner.start()
+		g.scanner.tick(2.0)
+		check(g.state.count(reward) == before + 4, "a repeat scan cannot farm the reward on " + body)
+		await process_frame
+	g.save_now()
+	var loaded := GameState.read()
+	check(loaded != null and loaded.expeditions_done() == 6, "all six expeditions survive a reload")
+	GameState.erase()
+	g.queue_free()
+	await process_frame
+
+func test_fittings() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	var ship := g.ship
+	check(not ship._kit.visible, "the starter ship draws no extra geometry")
+	var parts := Props.meshes(ship._kit)
+	check(parts.size() == 1 and parts[0].mesh.get_surface_count() == 1, "a single surface for the hull fittings")
+	var arrays := parts[0].mesh.surface_get_arrays(0)
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var ids := {}
+	var split := 0
+	for i in range(0, indices.size(), 3):
+		var id := roundi(uv[indices[i]].x)
+		ids[id] = true
+		for j in [1, 2]:
+			split += int(roundi(uv[indices[i + j]].x) != id)
+	check(split == 0 and ids.size() == 9 and ids.has(1) and ids.has(9), "the imported ship retains all nine fittings")
+	for item: String in Db.table("items"):
+		g.state.add(item, 300)
+	var levels := Vector3.ZERO
+	for id: String in ["engine", "drive", "shield"]:
+		var next := g.state.next_tier(id)
+		while not next.is_empty():
+			check(next.has("fitting"), "Workshop describes " + next["name"])
+			if not check(g.state.buy(id), "install " + next["name"]):
+				break
+			levels[["drive", "engine", "shield"].find(id)] += 1.0
+			check(ship._kit.visible and ship._hardware.get_shader_parameter("installed") == levels, "correct ship equipment for " + next["name"])
+			next = g.state.next_tier(id)
+	g.new_game()
+	check(not ship._kit.visible, "new game removes the previous ship upgrades")
+	g.queue_free()
+	await process_frame
+
+func test_frontview() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	var was := Settings.cockpit
+	var quality := Quality.level
+	Settings.set_value("cockpit", true)
+	Quality.level = "high"
+	for body: String in ["mars", "titan", "moon"]:
+		var d := Db.site(body)
+		g._enter(body, d["lon"], d["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.hero.place(g.site.point("pad"), Vector3.FORWARD)
+		g.cam.switch(CameraRig.Mode.FOOT, 0.0)
+		g.step(1.0 / 30.0)
+		check(not g.cam.in_cockpit and not g.ship.console.visible, "no cockpit on foot on " + body)
+		var windy := body != "moon"
+		check(g.drifting.wind.visible == windy and (g.world.gust > 0.0) == windy, "only a world with air has drifting dust on " + body)
+		Quality.level = "low"
+		g.drifting.tick(g.world, g.cam.position)
+		check(not g.drifting.wind.visible, "low graphics skip blowing dust on " + body)
+		Quality.level = "high"
+		g.trace_signal()
+		check(Sfx._pick(g) == "expedition", "tracking a signal changes the score on " + body)
+		g._set_foot(false)
+		check(Sfx._pick(g) != "expedition", "boarding restores the local score on " + body)
+		g.cam.switch(CameraRig.Mode.SHIP, 0.0)
+		g.cam.update(0.1, Vector2.ZERO)
+		check(not g.cam.in_cockpit, "the landed view stays outside on " + body)
+		g.ship.place_flying(g.ship.position + g.ship.basis.y * 100.0, g.ship.basis, 100, 0.5)
+		g.cam.update(0.1, Vector2.ZERO)
+		check(g.cam.in_cockpit and g.ship.console.visible and not g.cam.get_cull_mask_value(Ship.EXTERIOR_LAYER), "the pilot sees the interior on " + body)
+		check(g.cam.position.distance_to(g.ship.transform * Ship.PILOT) < 0.001 and g.cam.forward().dot(g.ship.forward()) > 0.99, "eyes follow the nose of the ship on " + body)
+		g.cam.update(0.1, Vector2(3.1, 1.2))
+		check(g.cam.forward().dot(g.ship.forward()) > 0.0 and g.cam.forward().dot(g.ship.forward()) < 0.7, "the pilot can look through the side without looking backwards")
+		Settings.cockpit = false
+		g.cam.update(0.1, Vector2.ZERO)
+		check(not g.cam.in_cockpit and not g.ship.console.visible and g.cam.get_cull_mask_value(Ship.EXTERIOR_LAYER), "return to the exterior in flight on " + body)
+		Settings.cockpit = true
+		await process_frame
+	Quality.level = quality
+	Settings.cockpit = was
+	g.queue_free()
+	await process_frame
 
 func test_saves() -> void:
 	GameState.erase()
@@ -454,6 +689,19 @@ func test_controls() -> void:
 	var t := TouchLayer.new()
 	t.game = g
 	root.add_child(t)
+	# Both touch events can arrive before the next game frame.
+	g.locked = 0.0
+	t.active = true
+	t.tick(0.03)
+	var button := t.pad("jump")
+	t.press(2, button.c)
+	t.release(2)
+	t.feed(0.03)
+	g.step(0.03)
+	check(not g.hero.grounded and not g.hero.jetting and not g.controls.jump, "a tap shorter than a frame jumps without holding thrust")
+	t.feed(0.03)
+	g.step(0.03)
+	check(not g.hero.jetting and g.hero.fuel == 1.0, "the same tap is consumed only once")
 	var fly := func(seconds: float, hz := 30.0) -> void:
 		for i in roundi(seconds * hz):
 			t.feed(1.0 / hz)
@@ -466,6 +714,60 @@ func test_controls() -> void:
 		g.ship.place_flying(g.world.surface_point(g.site.point("pad")) + g.world.up_at(g.site.point("pad")) * 900.0, look, speed, throttle)
 		t.active = true
 		t.tick(0.03)
+	# Boost stays on through a long burn and restarts at the very next press.
+	up_there.call(1.0)
+	var burn := Controls.new()
+	burn.boost = true
+	var gaps := 0
+	for tick in 600:
+		g.ship.simulate(1.0 / 30.0, burn)
+		gaps += int(not g.ship.boost)
+	check(gaps == 0, "twenty seconds at full boost without a single cutout")
+	burn.boost = false
+	g.ship.simulate(1.0 / 30.0, burn)
+	check(not g.ship.boost, "releasing boost returns to cruise")
+	burn.boost = true
+	g.ship.simulate(1.0 / 30.0, burn)
+	check(g.ship.boost, "boost resumes immediately")
+	g.set_course("moon")
+	var guide := MarkerLayer.new()
+	guide.game = g
+	guide._marks = g.markers()
+	guide._track_course(0.25)
+	check(guide._route != null and guide._route.space and guide._estimate.begins_with("Drive "), "in manual flight the course takes priority over a local objective")
+	g.drive()
+	guide._track_course(0.25)
+	check(guide._route == null, "Drive takes over from the manual flight guide")
+	guide.free()
+	g.step(1.0 / 30.0)
+	var eta := g.ship.drive_eta
+	g.step(1.0 / 30.0)
+	check(eta > 1.0 and g.ship.drive_eta < eta, "the flight countdown starts as soon as Drive engages")
+	g.controls.tap("land")
+	g.step(1.0 / 30.0)
+	check(g.ship.phase == Ship.Phase.FLY and g.course == "moon" and g.ship.drive_eta == 0.0, "take the helm with the landing key and keep the plotted course")
+	g.drive()
+	check(g.ship.phase == Ship.Phase.DRIVE and g.ship.drive_elapsed == 0.0, "drive can re-engage immediately with a fresh ETA")
+	g.drive()
+	g.course = ""
+	up_there.call(0.25)
+	var local := g.course_mark("earth")
+	check(not local.space and absf(local.dist - g.ship.position.distance_to(g.site.point("pad"))) < 0.01, "the last leg uses local metres measured from the ship")
+	check(Db.eta_text(59.5) == "1:00" and Db.eta_text(0.05) == "0:01", "ETAs round up through a minute boundary")
+	# A common warp clock keeps the trails moving through changes in speed, even at the wrap.
+	var trails: Array[float] = []
+	for hz in [30, 120]:
+		var warp := Warp.new()
+		for target: float in [0.2, 1.0, 0.7, 0.1]:
+			for tick in 6 * hz:
+				var last := warp._travel
+				warp.set_level(target, 0.0, 1.0 / hz)
+				if fposmod(warp._travel - last, 16.0) > 1.4 / hz:
+					check(false, "warp never skips ahead on a change of speed")
+					break
+		trails.append(warp._travel)
+		warp.free()
+	near(trails[0], trails[1], 0.0001, "warp travel at 30 and 120 Hz")
 	# ---- the throttle: how far it goes must not depend on the frame rate, nor on who asks
 	for hz: float in [30.0, 60.0, 120.0]:
 		up_there.call(0.25)
@@ -675,6 +977,8 @@ func test_sites() -> void:
 		_walk(g, body)
 		await process_frame                    # what the last world left behind is gone now
 		_painted(g, body)
+		if d.has("run"):
+			_survey_clearance(g, body)
 		if g.site.lava_radius > 0.0:
 			_lava(g, body)
 		if body == "earth":
@@ -685,6 +989,31 @@ func test_sites() -> void:
 				_scan(g, tree + g.ship.basis.x * 4.0, "gumtree")
 	g.queue_free()
 	await process_frame
+
+## The ship should be able to follow the line through the centres, with room to
+## line up before the start and pull away after the finish.
+func _survey_clearance(g: Game, body: String) -> void:
+	var finished := g.state.finished
+	g.state.finished = true
+	g._make_run()
+	g.state.finished = finished
+	if not check(g.run != null and g.run.timed, "%s: has its survey course" % body):
+		return
+	var points: Array[Vector3] = []
+	for p in g.run.points:
+		points.append(g.site.transform * p)
+	points.push_front(points[0] + points[1].direction_to(points[0]) * 150.0)
+	points.append(points[-1] + points[-2].direction_to(points[-1]) * 150.0)
+	var low := INF
+	var leg := 0
+	for i in range(1, points.size()):
+		for j in 41:
+			var at := points[i - 1].lerp(points[i], j / 40.0)
+			var clear := g.world.altitude(at) - g.world.barrier(at)
+			if clear < low:
+				low = clear
+				leg = i
+	check(low > SurveyRun.RADIUS + 3.0, "%s: room to fly leg %d of the survey course (%.1f m)" % [body, leg, low])
 
 ## What lies and stands on the ground: solid where it looks solid, not where people walk, and there on a slow phone, too.
 func test_stones() -> void:
@@ -882,6 +1211,92 @@ func _scan(g: Game, from: Vector3, want: String) -> void:
 	check(g.state.codex.has(want), "a scan nearby recognises '%s'" % want)
 
 # ---------------------------------------------------------------- journeys
+
+## Fly the same course at different frame rates. Each crossing is partway through a frame.
+func test_survey() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	g.story.jump_to("free")
+	g.state.finished = true
+	g._set_foot(false)
+	g._make_run()
+	var r := g.run
+	var results: Array[float] = []
+	g.medal.connect(func(_place: int, seconds: float, _best: bool) -> void: results.append(seconds))
+	for i in 3:
+		check(r.medal(r.limit(i)) == i and r.medal(r.limit(i) + 0.001) == i + 1, "medal boundary %d" % i)
+	g.set_course("moon")
+	var gate := r.ring()
+	g.ship.place_flying(gate.origin - gate.basis.y * 35.0, Basis.looking_at(gate.basis.y), 110.0, 0.5)
+	var way := g.ship.forward()
+	check("ETA 0.6 s" in h.marks._approach(66.0, way), "short approaches have a tenth of a second readout")
+	g.ship.vel = way * 55.0
+	check("ETA 1.2 s" in h.marks._approach(66.0, way), "ETA uses current motion as the ship accelerates")
+	g.ship.vel = g.ship.basis.x * 90.0
+	check("ETA" not in h.marks._approach(66.0, way), "no arrival time while sliding sideways")
+	g.ship.vel = way * Ship.SHIFT_SPEED
+	g.ship.speed = Ship.SHIFT_SPEED * 2.0
+	check("ETA 0:15" in h.marks._approach(120000.0, way), "fast flight accounts for motion of the world")
+	g.ship.speed = 110.0
+	g.ship.vel = way * g.ship.speed
+	h.marks.tick(0.2)
+	check(h.marks._route.kind == "body", "the blue starting ring leaves the plotted route alone")
+	r.tick(gate * Vector3(24, -5, 0), gate * Vector3(24, 5, 0), 0.1)
+	check(not r.running, "flying past the outside edge does not start the timer")
+	r.tick(gate * Vector3(0, -1, 0), gate * Vector3(0, 3, 0), 0.04)
+	check(r.running and absf(r.clock - 0.03) < 0.0001, "the first gate starts the clock at the crossing")
+	g.ship.position = r.current() - r.ring().basis.y * 4.0
+	h.marks.tick(0.2)
+	check(h.marks._route.kind == "ring" and h.marks._route.dist < 5.0, "guidance stays on the ring even in the final metres")
+	check("Bronze target" in h._survey_pace(r), "first run aims for bronze")
+	r.tick(g.ship.position, g.ship.position, r.par * 3.1)
+	h.marks.tick(0.2)
+	check(not r.running and r.next == 0 and r.split == 0.0 and results.is_empty(), "timeout clears the split without a medal")
+	check(h.marks._route.kind == "body" and g.course == "moon", "the plotted route returns on timeout")
+	for fps: int in [30, 60, 120]:
+		var dt := 1.0 / fps
+		var elapsed := 0.0
+		var total := r.par * 1.51
+		for i in r.points.size():
+			var at := 0.007 + total * i / (r.points.size() - 1)
+			var start := floorf(at * fps) * dt
+			var ring := r.ring()
+			var a := ring.origin + ring.basis.y * (start - at) * 140.0
+			var b := a + ring.basis.y * dt * 140.0
+			r.tick(a, a, start - elapsed)
+			r.tick(a, b, dt)
+			elapsed = start + dt
+			if i == 1:
+				var pace := r.pace_delta(r.par)
+				check(absf(pace - (at - 0.007 - r.points[0].distance_to(r.points[1]) / 165.0)) < 0.0001, "split follows the distance flown at %d FPS" % fps)
+				r.tick(b, b, dt)
+				elapsed += dt
+				check(r.pace_delta(r.par) == pace, "a split holds between rings at %d FPS" % fps)
+		check(not r.running and r.next == 0 and absf(results[-1] - total) < 0.0001, "finish measured at the last gate at %d FPS" % fps)
+	check(results.size() == 3 and is_equal_approx(g.state.runs["earth"], results.min()), "only the fastest time is saved")
+	h.marks.tick(0.2)
+	check(h.marks._route.kind == "body" and g.course == "moon", "finishing returns to the plotted course")
+	check("Silver target" in h._survey_pace(r), "bronze unlocks a silver target")
+	var result := h._medal.get_rect()
+	check(result.position.y >= h._m.y + 80.0 and result.end.y < h._m.y + 188.0,
+			"the result and next target fit between navigation and the flight sight")
+	g.state.runs["earth"] = r.par * 1.1
+	check("Gold target" in h._survey_pace(r), "silver unlocks a gold target")
+	g.state.runs["earth"] = r.par * 0.9
+	check("Personal best" in h._survey_pace(r), "gold invites another run against your own record")
+	r.tick(gate * Vector3(0, -2, 0), gate * Vector3(0, 2, 0), 0.04)
+	g.drive()
+	g.step(1.0 / 60.0)
+	check(g.ship.phase == Ship.Phase.DRIVE and not r.running and results.size() == 3, "leaving on Drive immediately releases the course")
+	h.queue_free()
+	g.queue_free()
+	await process_frame
 
 ## The autopilot must bring the ship to every world on the map, at rest and with the world in view.
 func test_drive() -> void:
@@ -1239,6 +1654,13 @@ func test_landing() -> void:
 	g.begin(false)
 	g.state.tiers["drive"] = 4
 	g.story.jump_to("free")
+	for side: float in [-1.0, 1.0]:
+		var feet := Vector3(side * 6.1, -Ship.GEAR_HEIGHT, 5.7)
+		check(g.ship_solids.resolve(feet, Astronaut.RADIUS, Astronaut.HEIGHT, Astronaut.STEP).hit, "the low wing blocks a helmet")
+		var eye := Vector3(side * 6.71, -0.43, 1.0)
+		check(g.ship_solids.ray(eye, Vector3.BACK, 6.0, true) < 4.0, "the camera detects the rising tip of the wing")
+		feet.z = 1.0
+		check(not g.ship_solids.resolve(feet, Astronaut.RADIUS, Astronaut.HEIGHT, Astronaut.STEP).hit, "the path ahead of the wing stays open")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 43
 	var eye := Steady.new(g)
@@ -2169,6 +2591,156 @@ func test_light() -> void:
 			check(code.contains("v_lit = ") or code.contains("lib/terrain.gdshaderinc"), f + " knows the shade of hills")
 	check(lit_ones >= 7, "%d shaders are lit by the sun" % lit_ones)
 
+## Follow the actual boot nodes, including the rotations inherited from the hips.
+func test_gait() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	g.begin(false)
+	var a := g.hero
+	var pad := g.site.point("pad")
+	var c := Controls.new()
+	var steps: Array[float] = []
+	a.printed.connect(func(_at: Vector3, side: float) -> void: steps.append(side))
+	var boot := a._part("FootL")
+	for stick: float in [0.55, 1.0]:
+		a.place(pad, Vector3.FORWARD)
+		steps.clear()
+		c.steer = Vector2(0.0, stick)
+		var planted := Vector3.INF
+		var contacts := 0
+		var slip := 0.0
+		var high := 0.0
+		for i in 120:
+			a.simulate(1.0 / 60.0, c, Vector3.FORWARD)
+			if i < 24:
+				continue
+			var ankle := a.to_local(boot.global_position)
+			high = maxf(high, ankle.y)
+			# Only compare positions while the entire sole rests on the ground.
+			if boot.global_basis.y.dot(a.basis.y) > 0.99999 and absf(ankle.y - Astronaut.SOLE) < 0.001:
+				if planted != Vector3.INF:
+					contacts += 1
+					slip = maxf(slip, boot.global_position.distance_to(planted))
+				planted = boot.global_position
+			else:
+				planted = Vector3.INF
+		check(contacts >= 3 and slip < 0.003, "stick %.2f: boots stay planted (%d frames, %.4f m slip)" % [stick, contacts, slip])
+		check(high > (0.35 if stick > 0.9 else 0.20), "the trailing boot clears the ground (%.3f m)" % high)
+		check(steps.size() >= 4 and steps.count(-1.0) >= 2 and steps.count(1.0) >= 2, "both boots make prints")
+	# Boarding finishes the last stride as the suit fades. Its motion is now visual only.
+	var phase := a._phase
+	steps.clear()
+	a.appear(false, true)
+	for tick in 8:
+		a.fade(1.0 / 30.0)
+	check(a.there > 0.0 and a.there < 0.2 and a._phase != phase and steps.is_empty(),
+			"the stride continues through the boarding fade without leaving more prints")
+	a.appear(true)
+	# Against a wall the stick still calls for a run, but neither boot should step.
+	a.place(pad, Vector3.FORWARD)
+	var wall := Colliders.new()
+	wall.box(Transform3D(Basis.IDENTITY, Vector3(0, 1, -1)), Vector3(2, 1, 0.2))
+	a.solids = [[a.transform, wall]]
+	for i in 30:
+		a.simulate(1.0 / 30.0, c, Vector3.FORWARD)
+	steps.clear()
+	for i in 30:
+		a.simulate(1.0 / 30.0, c, Vector3.FORWARD)
+	check(steps.is_empty(), "no footsteps while pushing on a wall")
+	# Touch down, absorb the impact, then straighten up.
+	a.solids.clear()
+	a.place(pad, Vector3.FORWARD)
+	c.clear()
+	c.jump = true
+	a.simulate(1.0 / 60.0, c, Vector3.FORWARD)
+	c.jump = false
+	var hips := a._part("Hips")
+	var low := INF
+	var drop := 0.0
+	for i in 96:
+		var before := hips.position.y
+		a.simulate(1.0 / 60.0, c, Vector3.FORWARD)
+		if a.grounded:
+			drop = maxf(drop, before - hips.position.y)
+			low = minf(low, hips.position.y)
+	check(drop < 0.055 and hips.position.y - low > 0.07, "the knees absorb the landing over several frames")
+	# The floor drops away under the boots. A late jump is allowed only after walking off.
+	for hz: int in [30, 60, 120]:
+		var dt := 1.0 / hz
+		for delay: float in [0.06, 0.14]:
+			a.place(pad, Vector3.FORWARD)
+			a.position += a.basis.y * 2.0
+			a.fuel = 1.0
+			a.simulate(dt, c, Vector3.FORWARD)
+			check(not a.grounded and a.can_jump(), "just over the edge at %d Hz" % hz)
+			for i in maxi(0, roundi(delay * hz) - 1):
+				a.simulate(dt, c, Vector3.FORWARD)
+			c.tap("jump")
+			a.simulate(dt, c, Vector3.FORWARD)
+			if delay < Astronaut.LEDGE_GRACE:
+				check(not a.jetting and a.fuel == 1.0 and a.vel.dot(a.basis.y) > 4.0, "a late jump still pushes off at %d Hz" % hz)
+				c.tap("jump")
+				a.simulate(dt, c, Vector3.FORWARD)
+				check(a.jetting and a.fuel < 1.0, "a second press lights the jet, never a second jump")
+			else:
+				check(a.jetting and a.fuel < 1.0, "the jet takes over after the grace period at %d Hz" % hz)
+			a.simulate(dt, c, Vector3.FORWARD)
+			check(not a.jetting, "a short press cannot latch the jet on")
+	# Climb onto a rock over a metal deck. Only the highest support supplies the contact.
+	var slabs := Colliders.new()
+	slabs.drum(Transform3D.IDENTITY, 12.0, 0.12)
+	var outcrop := slabs.box(Transform3D(Basis.IDENTITY, Vector3.UP * 0.2), Vector3(10, 0.2, 10))
+	outcrop.natural = true
+	a.solids = [[Transform3D(Basis.IDENTITY, pad), slabs]]
+	a.place(pad, Vector3.FORWARD)
+	steps.clear()
+	c.steer = Vector2(0.0, 0.6)
+	for i in 45:
+		a.simulate(1.0 / 30.0, c, Vector3.FORWARD)
+	check(a.grounded and g._underfoot() == "step_dust" and steps.is_empty(), "a rock sounds dry and takes no prints")
+	check(Sfx.ground_sound("europa", a.surface) == "step_ice", "frozen outcrops crunch underfoot")
+	slabs.remove(outcrop)
+	for i in 30:
+		a.simulate(1.0 / 30.0, c, Vector3.FORWARD)
+	check(a.grounded and g._underfoot() == "step_metal" and steps.is_empty(), "the deck below is metal again")
+	a.solids.clear()
+	# The floating station is firm underfoot, even though no soil is there to take a print.
+	var station := Db.site("jupiter")
+	g._on_reference("jupiter")
+	g._enter("jupiter", station["lon"], station["lat"])
+	var deck := g.site.point("pad")
+	a.place(deck, Vector3.FORWARD)
+	steps.clear()
+	c.steer = Vector2(0.0, 0.6)
+	for i in 30:
+		a.simulate(1.0 / 30.0, c, Vector3.FORWARD)
+	check(a.grounded and a.on_metal() and a.position.distance_to(deck) > 1.0 and steps.is_empty(),
+			"walking across the Jupiter station leaves no dusty prints")
+	g.queue_free()
+	await process_frame
+
+## The player can turn either way as the view closes in on the door,
+## even past the point where the shorter route around the ship changes.
+func _turn_at_door(g: Game) -> void:
+	var up := g.world.up_at(g.ship.position)
+	var way := g.world.north_at(g.ship.position)
+	var start := g.ship.position + way * 18.5 + up * 4.3
+	for side: float in [-1.0, 1.0]:
+		var goal := g.ship.position + way.rotated(up, side * 2.85) * 5.0
+		g.cam._arc = g.cam._around_ship(start, goal)
+		g.cam._arc_change = 0.0
+		var last := start
+		var most := 0.0
+		for i in 151:
+			var turn := side * (2.85 + 0.9 * smoothstep(0.0, 32.0, i))
+			goal = g.ship.position + way.rotated(up, turn) * 5.0
+			var eye := g.cam._between(start, goal, smoothstep(0.0, 150.0, i))
+			most = maxf(most, eye.distance_to(last))
+			last = eye
+		check(most < 0.9 and last.distance_to(goal) < 0.001, "turning past half a circle keeps the same arc and reaches the door (%.2f m per frame)" % most)
+
 ## What the eye follows must never leap, and nothing may stutter or blink: a whole outing at 60 frames a second.
 func test_smooth() -> void:
 	var g := Game.new()
@@ -2182,6 +2754,7 @@ func test_smooth() -> void:
 	g.new_game()
 	g.begin(false)
 	g.state.tiers["drive"] = 4
+	_turn_at_door(g)
 	var c := g.controls
 	var eye := Steady.new(g, h)
 	# plays on for a while and checks how steady it was
@@ -2226,7 +2799,7 @@ func test_smooth() -> void:
 	g.land_or_launch()
 	watch.call("take-off", 6.0, 0, nothing, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
 	watch.call("hovering", 2.0, 0, nothing, never)
-	watch.call("boost held for longer than it lasts", 14.0, 5, func() -> void:
+	watch.call("uninterrupted boost", 14.0, 5, func() -> void:
 		c.throttle = 1.0
 		c.boost = true
 		c.steer = Vector2(0.0, 0.5 if g.ship.altitude < 600.0 else 0.0), never)
@@ -2386,7 +2959,36 @@ func test_sound() -> void:
 		check(tick < maxf(bends[int(bends.size() * 0.999)] * 1.5, 0.0015), "%s does not tick where it starts again (%.4f, usually up to %.4f)" % [n, tick, bends[int(bends.size() * 0.999)]])
 	var fx := Sfx.new()
 	root.add_child(fx)
+	check(Sfx.ground_sound("earth", Astronaut.Surface.GROUND) == "step_grass", "dry ground at Adelaide")
+	check(Sfx.ground_sound("earth", Astronaut.Surface.WATER) == "step_wet", "wading uses wet steps")
+	check(Sfx.ground_sound("earth", Astronaut.Surface.METAL) == "step_metal", "deck plates have a metallic step")
+	check(Sfx.ground_sound("moon", Astronaut.Surface.GROUND) == "step_dust" and Sfx.ground_sound("europa", Astronaut.Surface.GROUND) == "step_ice", "dust and ice have different boot contacts")
+	for surface: String in ["metal", "dust", "grass", "ice", "wet"]:
+		var prefix := "step_" + surface
+		var previous := -1
+		var varied := true
+		for step_index in 96:
+			var take := fx._boot_take(prefix)
+			varied = varied and take >= 0 and take < 3 and take != previous
+			previous = take
+		check(varied, "successive " + surface + " steps use different recordings")
+		for version in 3:
+			var clip := fx._stream(prefix + str(version))
+			check(clip != null and clip.get_length() > 0.25 and clip.get_length() < 0.65, "a short boot contact on " + surface)
 	check(AudioServer.get_bus_effect_count(0) > 0 and AudioServer.get_bus_effect(0, 0) is AudioEffectHardLimiter, "many loud sounds at once are held back before they crackle")
+	# Exercise a live playback too. Wind and engine levels change throughout flight.
+	fx.set_process(false)
+	for target: float in [0.75, 0.18, 0.0, 0.45]:
+		Sfx.loop("engine_low", target)
+		for i in 60:
+			fx._process(1.0 / 60.0)
+			if i % 10 == 0:
+				await process_frame
+		var engine: AudioStreamPlayer = fx._loops["engine_low"]["p"]
+		if target > 0.0:
+			check(engine.playing and absf(engine.volume_linear - target) < 0.002, "live engine fades to %.2f" % target)
+		else:
+			check(not engine.playing, "the engine stops once the fade is over")
 	fx.queue_free()
 	await process_frame
 
@@ -2678,6 +3280,198 @@ func test_sky() -> void:
 			g.cam.switch(CameraRig.Mode.SHIP, 0.0)
 			_fly(g, 0.5, func() -> bool: return false)
 			check(g.world.dust < 0.01, "and from 1500 m up the air is clear (%.2f)" % g.world.dust)
+	# A round atmosphere would detach from the poles of a flattened giant in orbit.
+	var giant := g.world.sol.get_body("jupiter")
+	g._on_reference(giant.id)
+	for distance: float in [7.0, 3.5, 0.8]:
+		g.world.enter(giant.id, 45.0, -10.0, giant.radius * distance)
+		g.world.update_view(Vector3.ZERO, 0.0, Vector3.DOWN)
+		var air_shape: Vector4 = (g.world.dome.material_override as ShaderMaterial).get_shader_parameter("polar")
+		var globe: Celestial.Globe = g.world.sky.globes[giant.id]
+		var shape: Vector3 = globe.mat.get_shader_parameter("oblate")
+		check(is_equal_approx(shape.y, air_shape.w) and (shape.y < 1.0 if distance > 2.0 else shape.y == 1.0),
+				"the atmosphere follows Jupiter’s polar radius on approach (%.3f)" % air_shape.w)
+	g.queue_free()
+	await process_frame
+
+## The centre of a cluster's bounding box can be empty between crystals.
+func _hits_ore(d: Deposit) -> bool:
+	var triangles := PackedVector3Array()
+	for mi in Props.meshes(d._visual):
+		for v in mi.mesh.get_faces():
+			triangles.append(mi.transform * v)
+	var focus := d.target()
+	for i in 16:
+		var eye := focus + Vector3(5, 1, 0).rotated(Vector3.UP, TAU * i / 16.0)
+		var hit := false
+		for j in range(0, triangles.size(), 3):
+			if Geometry3D.ray_intersects_triangle(eye, focus - eye, triangles[j], triangles[j + 1], triangles[j + 2]) != null:
+				hit = true
+				break
+		if not hit:
+			return false
+	return true
+
+## Ore sits below the reference sphere in many valleys. All the ways of
+## finding it must agree on a point on the model, even as it is mined.
+func test_ore() -> void:
+	for id: String in Db.table("items").keys() + ["canister"]:
+		var d := Deposit.new()
+		d.setup(id, "sample", 1.0, Vector3.ZERO, "canister" if id == "canister" else "")
+		check(_hits_ore(d), "%s: the pin falls on the model from every side" % id)
+		d.free()
+	var g := Game.new()
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	g.new_game()
+	g.begin(false)
+	for pair: Array in [["moon", "drive2"], ["mars", "drive3"], ["europa", "europa_scan"]]:
+		var id: String = pair[0]
+		var data := Db.site(id)
+		g._on_reference(id)
+		g._enter(id, data["lon"], data["lat"])
+		g._park_on_pad()
+		g._set_foot(true)
+		g.story.jump_to(pair[1])
+		g.story.forget()
+		var ore := g.site.deposits[0]
+		var base := g.site.transform * ore.position
+		var way := g.world.north_at(base)
+		g.hero.place(g.world.surface_point(base - way * 6.0), way)
+		g.cam.switch(CameraRig.Mode.FOOT, 0.0)
+		g.cam.aim = (way - g.world.up_at(base) * 0.19).normalized()
+		g.cut()
+		g.cam.update(0.1, Vector2.ZERO)
+		var centre := g.site.transform * ore.target()
+		if id in ["moon", "mars"]:
+			check(g.world.altitude(base) < -60.0, "%s: ore lies in a deep basin" % id)
+		var goal := g.markers()[0]
+		check(goal.kind == "goal" and goal.pos.distance_to(centre) < 0.001 and goal.dist < Game.MINE_RANGE,
+				"%s: the objective is on the deposit, even below the datum" % id)
+		var pixel := g.cam.unproject_position(centre)
+		var spot := h.marks._spot(goal)
+		check(spot != null and not spot.off and spot.p.distance_to(pixel) < 0.1, "%s: objective projects onto the ore" % id)
+		var message := Control.new()
+		message.position = pixel - Vector2(30, 20)
+		message.size = Vector2(60, 40)
+		h.marks.covered = [message]
+		check(h.marks._spot(goal).p.distance_to(pixel) < 0.1, "%s: a message cannot move the pin away from the ore" % id)
+		h.marks.covered.clear()
+		message.free()
+		g.scanner.tick(2.0)
+		g.scanner.start()
+		g.scanner.tick(0.25)
+		var scan := g.scanner.target
+		if not check(scan != null and scan.node == ore and g.scanner.revealed.has(scan), "%s: scan identifies the marked ore" % id):
+			continue
+		check((g.site.transform * scan.pos).distance_to(centre) < 0.001, "%s: analysis centres on the same point" % id)
+		g.story.jump_to("free")
+		g.story.forget()
+		var items := g.markers().filter(func(m: Game.Mark) -> bool: return m.kind == "item")
+		if check(not items.is_empty(), "%s: the scanner shows a pin in free exploration" % id):
+			var pin := h.marks._spot(items[0])
+			check(pin != null and not pin.off and pin.p.distance_to(pixel) < 0.1, "%s: the pin tip stays on the ore" % id)
+		g.world.rebase(g.hero.position)
+		check(g.cam.unproject_position(g.site.transform * scan.pos).distance_to(pixel) < 0.1, "%s: moving the origin keeps the pin aligned" % id)
+		g.controls.use = true
+		g._mine(0.6)
+		check(g.mining == ore and g.hero.aim.distance_to(g.site.transform * scan.pos) < 0.001, "%s: the beam hits the pin" % id)
+		var before := scan.pos
+		ore.animate(0.2)
+		check(before.distance_to(scan.pos) > 0.01 and scan.pos == ore.target(), "%s: the pin follows the shrinking mesh" % id)
+		g._mine(6.0)
+		g.controls.use = false
+		g._mine(0.0)
+		g.scanner.tick(0.1)
+		check(not g.scanner.busy and not g.scanner.revealed.has(scan) and g.near_deposit() == null, "%s: no pin, scan or mining target after depletion" % id)
+	h.queue_free()
+	g.queue_free()
+	await process_frame
+
+## A Workshop detour leads to the same rock for the whole walk. It can finish
+## mid-mission without changing the story step or the next flight.
+func test_tracking() -> void:
+	root.size = Vector2i(1280, 576)
+	var g := Game.new()
+	root.add_child(g)
+	var h := Hud.new()
+	h.game = g
+	root.add_child(h)
+	await process_frame
+	h.title.visible = false
+	g.new_game()
+	g.begin(false)
+	g.story.jump_to("dish")
+	g.story.forget()
+	g.course = "moon"
+	var mission := g.story.marker()
+	g.track("engine", "titanium")
+	check(g.tracked == null and g.destination() == mission, "no titanium on Earth to track")
+	g.track("engine", "iron")
+	var first := g.tracked
+	var rock := g.destination()
+	check(first == g.site.deposits[1] and g.tracked_cost() == 8, "the nearest iron for the next engine tier")
+	check(rock != mission and g.markers()[0].pos == rock, "the orange diamond follows the detour")
+	var to := rock - g.hero.position
+	var left := to.length() - Game.MINE_RANGE
+	check(left > 1.0 and h._gather_text().ends_with("m to mining range"), "distance to beam range when stopped")
+	g.hero.vel = to.normalized() * 3.0
+	check(h._gather_text().ends_with("Mining range in " + Db.eta_text(left / 3.0)), "ETA counts down to beam range")
+	g.hero.vel = -g.hero.vel
+	check(h._gather_text().ends_with("m to mining range"), "no false countdown walking away")
+	var other := g.site.transform * g.site.deposits[0].target()
+	var between := g.world.surface_point(rock.lerp(other, 0.62))
+	g.hero.place(between, (other - rock).normalized())
+	g.stop_tracking()
+	g.story.jump_to("iron")
+	g.cam.aim = (rock - between).normalized()
+	g.cam.snap()
+	g.cam.update(0.0, Vector2.ZERO)
+	check(g.destination() == other and g.near_deposit() == g.site.deposits[0], "mining follows the mission diamond even while facing a second deposit")
+	g.story.jump_to("dish")
+	g.story.forget()
+	g.hero.place(g.world.surface_point(rock), Vector3.FORWARD)
+	g.track("engine", "iron")
+	g.hero.place(between, (other - rock).normalized())
+	g._update_tracking()
+	check(g.local_deposit("iron") != first and g.tracked == first, "walking past other iron keeps the chosen rock")
+	check(g.near_deposit() == first and h._gather_text().ends_with("Ready to mine"), "in reach of two deposits, mine the marked one")
+	g.scanner.start()
+	check(g.scanner.target != null and g.scanner.target.node == first, "the scanner also picks the marked rock")
+	g.controls.use = true
+	g._mine(6.0)
+	g._update_tracking()
+	check(g.state.count("iron") == 4 and g.tracked == g.site.deposits[0], "another live deposit is marked after depletion")
+	g._mine(6.0)
+	g.controls.use = false
+	g.step(1.0 / 60.0)
+	check(g.state.count("iron") == 8 and not g.tracked and g.tracked_upgrade.is_empty(), "enough for the recipe ends the walk")
+	check(g.story.current()["id"] == "dish" and g.destination() == mission and g.course == "moon", "the story and planned flight are intact")
+	g.track("engine", "iron")
+	check(not g.tracked, "a full hold for this ingredient needs no detour")
+	g.track("shield", "carbon")
+	check(g.tracked != null and g.tracked.item == "carbon", "another recipe can be followed")
+	g._set_foot(false)
+	check(not g.tracked and not g.local_deposit("carbon"), "boarding ends the walk")
+	var moon := Db.site("moon")
+	g._enter("moon", moon["lon"], moon["lat"])
+	g._park_on_pad()
+	g._set_foot(true)
+	g.hero.place(g.site.point("pad"), Vector3.FORWARD)
+	g.track("drive", "titanium")
+	h.open("workshop")
+	await _settle(g, h)
+	_inspect(h, Vector2(1280, 576), "two ingredient actions at phone height")
+	check(h.tablet._page.picked == "drive" and g.tracked and g.local_deposit("helium") != null, "both lunar ingredients are available")
+	h.close()
+	g.site.relay.begin()
+	g._update_tracking()
+	check(not g.tracked and not g.local_deposit("helium"), "a timed relay takes priority")
+	h.queue_free()
 	g.queue_free()
 	await process_frame
 

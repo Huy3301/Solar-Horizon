@@ -13,6 +13,7 @@ os.makedirs(WORK, exist_ok=True)
 
 WHITE = (0.86, 0.87, 0.88); LIGHT = (0.70, 0.72, 0.74); GREY = (0.42, 0.44, 0.47); DARK = (0.13, 0.14, 0.16); ORANGE = (0.93, 0.42, 0.08)
 CONCRETE = (0.60, 0.59, 0.57); ASPHALT = (0.23, 0.235, 0.245); GOLD = (0.85, 0.62, 0.22); STEEL = (0.62, 0.64, 0.67); GLASS = (0.05, 0.08, 0.11)
+NAVY = (0.12, 0.18, 0.25)
 SOLAR = (0.05, 0.08, 0.20); RED = (0.75, 0.10, 0.07); BLUE = (0.10, 0.25, 0.60); FOIL = (0.80, 0.55, 0.20)
 COOL = (0.75, 0.90, 1.0); WARM = (1.0, 0.72, 0.40); CYAN = (0.25, 0.85, 1.0)
 
@@ -50,34 +51,71 @@ def rough_ground_slab(name, r, h, color, n=64, seg=5):
 
 # ================================================================== Adelaide Base
 def base_pad():
-    """Launch pad 32 m across, with markings, edge lights, blast channel and service tower."""
-    ps = [V(up(lathe('slab', [(0, .0), (3.5, .0), (7, .0), (10.5, .0), (13.2, .0), (15.4, .0), (16.0, -.06), (16.25, -.35), (16.4, -1.8)], 72, 'Z')), CONCRETE, 0.88)]
-    def ring(r0, r1, z, col, n=72, a0=0, a1=TAU, em=0.0):
-        v, f = [], []
-        for i in range(n + 1):
-            a = a0 + (a1 - a0) * i / n
-            v += [(math.cos(a) * r0, math.sin(a) * r0, z), (math.cos(a) * r1, math.sin(a) * r1, z)]
-        for i in range(n):
-            f.append((2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2))
-        return V(new_obj('ring', v, f, False), col, 0.75, 0.0, em)
-    ps += [ring(0, 11.0, 0.012, ASPHALT), ring(10.4, 10.9, 0.022, ORANGE), ring(4.6, 4.85, 0.022, WHITE), ring(13.9, 14.15, 0.012, WHITE)]
-    # H and approach arrow
-    for x, y, w, h in ((-1.5, 0, 0.7, 4.6), (1.5, 0, 0.7, 4.6), (0, 0, 2.6, 0.7)):
-        ps.append(V(new_obj('h', [(x - w / 2, y - h / 2, .024), (x + w / 2, y - h / 2, .024), (x + w / 2, y + h / 2, .024), (x - w / 2, y + h / 2, .024)], [(0, 1, 2, 3)], False), WHITE, 0.7))
-    for i in range(4):
-        a = i * TAU / 4 + TAU / 8
-        for k in range(3):
-            c = Vector((math.cos(a), math.sin(a), 0)) * (6.2 + k * 1.3); t = Vector((-math.sin(a), math.cos(a), 0)); d = Vector((math.cos(a), math.sin(a), 0))
-            tip = c - d * 0.75; z = Vector((0, 0, .024))
-            ps.append(V(new_obj('arrow', [tip + z, c + t * .8 + d * .1 + z, c + t * .8 + d * .5 + z, c - d * .3 + z, c - t * .8 + d * .5 + z, c - t * .8 + d * .1 + z], [(0, 1, 2, 3), (0, 3, 4, 5)], False), ORANGE, 0.7))
-            fix_normals(ps[-1]) if ps[-1].data.polygons[0].normal.z > 0 else ps[-1].data.flip_normals()
+    """Flush 32 m landing deck. Paint the large rings directly into its tessellation."""
+    ps = []
+    divisions = 72
+
+    def deck(r0, r1, z0, z1, col, rough=0.8, metal=0.0):
+        # Concentric rows share the same angles, even at the shoulder and skirt.
+        v = [(r * math.cos(i * TAU / divisions), r * math.sin(i * TAU / divisions), h)
+             for i in range(divisions) for r, h in ((r0, z0), (r1, z1))]
+        f = []
+        for i in range(divisions):
+            a = 2 * i
+            b = (a + 2) % len(v)
+            f.append((a, a + 1, b + 1, b))
+        ps.append(V(new_obj('deck', v, f, False), col, rough, metal))
+
+    # Leave the landing area level with the collision drum. Inlaid markings stop
+    # depth flicker when the ship pulls away. Only small stencils sit above it.
+    center = [(4.55 * math.cos(i * TAU / divisions), 4.55 * math.sin(i * TAU / divisions), 0)
+              for i in range(divisions)]
+    ps.append(V(new_obj('apron', center, [tuple(range(divisions))], False), NAVY, 0.7))
+    radii = [4.55, 4.82, 5.10, 5.22, 9.92, 10.43, 10.81, 11.00, 11.22, 13.6, 13.8, 14.05, 14.40, 15.48]
+    colors = [WHITE, NAVY, GREY, ASPHALT, NAVY, ORANGE, NAVY, STEEL, CONCRETE, DARK, WHITE, NAVY, GREY]
+    for a, b, col in zip(radii, radii[1:], colors):
+        deck(a, b, 0, 0, col)
+    deck(15.48, 15.89, 0, -0.04, NAVY, 0.45, 0.45)
+    deck(15.89, 16.09, -0.04, -0.15, ORANGE)
+    deck(16.09, 16.4, -0.15, -1.8, DARK)
+
+    # Keep painted marks below the vertex AO ray offset (12 mm).
+    def plate(points, a, col, z=0.009):
+        c, s = math.cos(a), math.sin(a)
+        v = [(c * x - s * y, s * x + c * y, z) for x, y in points]
+        ps.append(V(up(new_obj('paint', v, [tuple(range(len(v)))], False)), col, 0.7))
+
+    def stripe(x0, x1, w, a, col):
+        plate([(x0, -w), (x1, -w), (x1, w), (x0, w)], a, col)
+
+    for x in (-1.5, 1.5):
+        plate([(x - .35, -2.4), (x + .35, -2.4), (x + .35, 2.4), (x - .35, 2.4)], 0, WHITE)
+    stripe(-1.15, 1.15, 0.35, 0, WHITE)
     for i in range(24):
         a = TAU * i / 24
-        x, y = math.cos(a) * 15.2, math.sin(a) * 15.2
-        ps.append(V(cyl('l', 0.16, 0.10, (x, y, 0.05), 'Z', 12, 0.02), GREY, 0.5, 0.7))
-        ps.append(V(sphere('b', 0.10, (x, y, 0.11), 10, 6), COOL if i % 3 else ORANGE, 0.3, 0, 1.6))
-    for a in (0.5, 2.1, 3.7, 5.2):        # drains and hatches
-        ps.append(V(box('drain', (1.8, 0.5, 0.05), (math.cos(a) * 12.4, math.sin(a) * 12.4, 0.01), 0.01, 1, rot=(0, 0, a + math.pi / 2)), DARK, 0.6, 0.6))
+        if i % 6 == 3:                 # clear diagonal approach lanes
+            for x in (6.1, 7.35, 8.6):
+                plate([(x - .5, 0), (x + .4, .95), (x + .95, .95), (x + .1, 0),
+                       (x + .95, -.95), (x + .4, -.95)], a, ORANGE)
+        elif i % 6 == 0:
+            stripe(5.4, 9.7, .095, a, WHITE)
+        else:
+            stripe(9.20, 9.9, .085, a, LIGHT)
+        stripe(11.22, 13.6, .048, a, GREY)
+        stripe(14.4, 15.48, .065, a, NAVY)
+        # Edge lamps alternate with cooling grilles and painted safety marks.
+        a += TAU / 48
+        body = box('sill', (0.76, 2.34, 0.15), (14.94, 0, 0.037), 0.07, 1)
+        ps.append(V(xform(body, rot=(0, 0, a)), NAVY, 0.48, 0.5))
+        lamp = box('lens', (0.25, 1.60, 0.10), (14.94, 0, 0.117), 0.045, 1)
+        ps.append(V(xform(lamp, rot=(0, 0, a)), COOL if i % 3 else ORANGE, 0.32, 0, 1.7))
+        if i % 3 == 1:
+            stripe(11.55, 13.28, .9, a, DARK)
+            for k in range(5):
+                x = 11.72 + k * .32
+                plate([(x, -.78), (x + .15, -.78), (x + .15, .78), (x, .78)], a, STEEL, .019)
+        else:
+            stripe(12.85, 13.58, .38, a, ORANGE)
     return ps
 
 
@@ -103,47 +141,91 @@ def base_tower():
 
 
 def base_hangar():
-    """Arched hangar 26 x 30 m with open doors and a lit interior."""
+    """Adelaide Bay 01. The blast doors close off the same volume as the solid in Props."""
     ps = []
     W, L, H = 12.5, 28.0, 10.5
     n = 28
-    def arch(k, z0=0.0):
+
+    def arch(k):
         pts = []
         for i in range(n + 1):
             a = math.pi * i / n
-            e = 2.6
             c, s = math.cos(a), math.sin(a)
-            r = (abs(c) ** e + abs(s) ** e) ** (-1 / e)
-            pts.append((c * r * W * k, max(s * r * H * k, 0) + z0))
+            r = (abs(c) ** 2.6 + abs(s) ** 2.6) ** (-1 / 2.6)
+            pts.append((c * r * W * k, max(s * r * H * k, 0)))
         return pts
-    for k0, k1, col, inner in ((1.0, 1.0, WHITE, False), (0.965, 0.965, LIGHT, True)):
-        v, f = [], []
-        st = 15
-        for j in range(st):
-            y = -L / 2 + L * j / (st - 1)
-            rib = 1.0 if j % 2 or inner else 1.018
-            for (x, z) in arch(k0 * rib): v.append((x, y, z))
-        m = n + 1
-        for j in range(st - 1):
-            for i in range(n):
-                a = j * m + i; q = (a, a + m, a + m + 1, a + 1)
-                f.append(tuple(reversed(q)) if inner else q)
-        o = new_obj('shell', v, f); auto_smooth(o, 25)
-        ps.append(V(o, col, 0.55, 0.1, fn=(lambda c, nn: ORANGE if (abs(c.y + L / 2) < 1.2) else WHITE) if not inner else None))
-    # front rim and back wall
-    v, f = [], []
-    a, b = arch(1.02), arch(0.965)
-    for (p, q) in zip(a, b): v += [(p[0], -L / 2 - 0.05, p[1]), (q[0], -L / 2 - 0.05, q[1])]
-    for i in range(n): f.append((2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1))
-    ps.append(V(new_obj('rim', v, f, False), ORANGE, 0.5))
-    pts = arch(1.0)
-    ps.append(V(new_obj('back', [(x, L / 2, z) for x, z in pts], [tuple(range(len(pts)))], False), LIGHT, 0.6))
-    ps.append(V(new_obj('backi', [(x, L / 2 - 0.3, z) for x, z in arch(0.965)], [tuple(reversed(range(len(pts))))], False), GREY, 0.6))
-    ps.append(V(box('floor', (W * 1.96, L, 0.3), (0, 0, -0.08), 0.02, 1), CONCRETE, 0.55))
-    for x in (-5.5, 0, 5.5):
-        for y in (-9, -3, 3, 9):
-            z = 9.4 if x == 0 else 8.4
-            ps.append(V(box('lampb', (0.5, 3.0, 0.12), (x, y, z), 0.02, 1), COOL, 0.3, 0, 2.2))
+
+    frames = [arch(1.018 if j % 2 == 0 else 1.0) for j in range(15)]
+    v = [(x, -L / 2 + L * j / 14, z) for j, frame in enumerate(frames) for x, z in frame]
+    f = []
+    for j in range(14):
+        for i in range(n):
+            a = j * (n + 1) + i
+            f.append((a, a + n + 1, a + n + 2, a + 1))
+    o = new_obj('shell', v, f)
+    auto_smooth(o, 25)
+    ps.append(V(o, WHITE, 0.55, 0.1))
+    pts = frames[0]
+    ps.append(V(new_obj('back', [(x, L / 2, z) for x, z in pts], [tuple(reversed(range(n + 1)))], False), LIGHT))
+    ps.append(V(new_obj('bulkhead', [(x, -13.33, z) for x, z in arch(1.012)], [tuple(range(n + 1))], False), NAVY, .5, .3))
+    ps.append(V(tube('rim', [(x, -13.82, z) for x, z in pts], .30, 8), ORANGE, .4, .2))
+
+    # Wide split doors with chamfered top corners and a recessed observation strip.
+    def panel(name, outline, y, depth, col):
+        ps.append(V(prism(name, outline, depth, (0, y, 0), .04, 'Y', seg=1), col, .48, .25))
+
+    def strip(x, z, w, h, col, y=-13.72, light=0.0, depth=.10):
+        ps.append(V(box('trim', (w, depth, h), (x, y, z), 0), col, .44, .15, light))
+
+    strip(0, 8.96, 10.6, 1.18, DARK, -13.44, depth=.26)
+    ps += window_band('control', (10.2, .18, .78), (0, -13.56, 8.96), 8, .48, seed=10)
+    strip(0, 8.14, 13.7, .16, COOL, -13.51, 1.25, .40)
+    for s in (-1, 1):
+        outline = [(.10, -.16), (10.65, -.16), (10.65, 4.38), (7.18, 7.85), (.10, 7.85)]
+        panel('leaf', [(s * x, z) for x, z in outline], -13.5, .4, GREY)
+        # Dark inset field for the high-contrast bay number and horizon emblem.
+        field = [(.48, 1.75), (7.9, 1.75), (8.76, 2.61), (8.76, 4.46), (6.54, 6.68), (.48, 6.68)]
+        panel('field', [(s * x, z) for x, z in field], -13.76, .2, NAVY)
+        strip(5.42 * s, .72, 10.38, .65, DARK)
+        for k in range(7):
+            strip((.97 + k * 1.48) * s, .72, 1.31, .44, STEEL, -13.80)
+        strip(.31 * s, 4.20, .17, 6.4, ORANGE)
+        strip(10.28 * s, 2.18, .21, 3.9, ORANGE)
+        strip(10.79 * s, 2.05, .16, 2.45, WARM, -13.51, 1.35, .40)
+        strip(3.70 * s, 7.32, 6.38, .27, STEEL)
+        ps.append(V(box('brace', (4.76, .28, .45), (8.97 * s, -13.78, 6.19),
+                        .055, 1, rot=(0, s * math.pi / 4, 0)), ORANGE, .45))
+        # Side cabinets carry louvres, a work lamp and a pair of maintenance panels.
+        side = [(12.15, -.21), (18.67, -.21), (18.67, 5.64), (16.74, 7.57), (12.15, 7.57)]
+        panel('side', [(s * x, z) for x, z in side], -12.72, 2.3, WHITE)
+        strip(15.46 * s, 4.73, 5.54, 1.99, DARK, -13.90)
+        for k in range(4):
+            strip(15.46 * s, 4.14 + k * .41, 5.1, .16, GREY, -14.0)
+        strip(15.46 * s, 3.35, 5.54, .29, ORANGE, -13.9)
+        strip(14.77 * s, 6.92, 3.99, .20, WARM, -13.9, 1.5)
+        for x in (14.13, 16.80):
+            strip(x * s, 1.56, 2.54, 2.76, NAVY, -13.9)
+            strip(x * s, 1.56, 2.32, 2.5, LIGHT, -14.0)
+
+    # Raised stencils stay legible in the approach view without another material.
+    def octagon(w, h, b):
+        return [(-w+b, -h), (w-b, -h), (w, -h+b), (w, h-b),
+                (w-b, h), (-w+b, h), (-w, h-b), (-w, -h+b)]
+    loops = [octagon(1.35, 1.9, .45), octagon(.7, 1.27, .18)]
+    v = [(x - 5.36, y, z + 4.18) for y in (-13.96, -13.84) for loop in loops for x, z in loop]
+    f = []
+    for i in range(8):
+        j = (i + 1) % 8
+        f.extend([(i, j, j + 8, i + 8), (i, i + 16, j + 16, j), (i + 8, j + 8, j + 24, i + 24)])
+    ps.append(V(new_obj('zero', v, f, False), WHITE, .48, .25))
+    panel('one', [(-2.81, 2.28), (-2.10, 2.28), (-2.10, 6.08), (-2.79, 6.08),
+                  (-3.57, 5.32), (-3.57, 4.6), (-2.81, 5.17)], -13.9, .11, WHITE)
+    sun = [(4.07 + 1.8 * math.cos(i * math.pi / 16), 4.16 + 1.8 * math.sin(i * math.pi / 16))
+           for i in range(17)]
+    panel('sun', sun, -13.9, .11, ORANGE)
+    for i, w in enumerate((4.9, 3.45, 1.82)):
+        strip(4.07, 3.65 - i * .55, w, .23, WHITE, -13.92)
+
     # outer frame: ribs, stringers, plinth, windows and roof vents break up the big white shell
     for j in range(8):
         y = -L / 2 + 1.7 + j * (L - 2.4) / 7
@@ -165,17 +247,10 @@ def base_hangar():
     for (y, w) in ((-11.0, 1.5), (-8.8, 1.1)):
         ps.append(V(box('unit', (1.3, w, 1.7), (W + 1.1, y, 0.85), 0.08, 2), LIGHT, 0.5, 0.2))
         ps.append(V(cyl('fan', 0.42, 0.10, (W + 1.77, y, 1.0), 'X', 20, 0.02), DARK, 0.5, 0.6))
-    # doors slid open to both sides, side annex, crates, tanks
-    for sx in (-1, 1):
-        ps.append(V(box('dooro', (6.2, 0.3, 7.6), (sx * 15.6, -L / 2 + 0.2, 3.8), 0.05, 2), LIGHT, 0.5, 0.3))
-        for i in range(4): ps.append(V(box('dr', (0.12, 0.1, 7.2), (sx * (13.4 + i * 1.5), -L / 2 + 0.02, 3.8), 0.02, 1), GREY, 0.5, 0.5))
+    # Side annex and tanks
     ps.append(V(box('annex', (7.0, 14.0, 5.0), (-15.6, 4.0, 2.4), 0.15, 3), WHITE, 0.55, fn=lambda c, nn: ORANGE if c.z > 4.55 else WHITE))
     ps += window_band('aw', (11.0, 0.12, 1.0), (-19.12, 4.0, 3.0), 7, 0.6, rot=math.pi / 2, seed=4)
     ps.append(V(box('adoor', (1.6, 0.2, 2.4), (-15.6, -3.05, 1.2), 0.04, 2), DARK, 0.4, 0.5))
-    r = random.Random(3)
-    for i in range(12):
-        s = r.uniform(0.8, 1.5); x = r.choice((-1, 1)) * r.uniform(7.0, 10.0); y = r.uniform(-8, 12)
-        ps.append(V(box('crate', (s, s * 1.2, s), (x, y, s / 2 + 0.07), 0.05, 2, rot=(0, 0, r.uniform(-.3, .3))), r.choice((ORANGE, GREY, WHITE, BLUE)), 0.6))
     for i in range(3):
         ps.append(V(lathe('tank', [(0, 0), (1.1, 0.0), (1.3, 0.35), (1.3, 3.6), (1.0, 4.2), (0, 4.4)], 24, 'Z', (16.4, -4 + i * 3.4, 0), sharp=40), WHITE, 0.35, 0.1, fn=lambda c, nn: ORANGE if 2.7 < c.z < 3.2 else WHITE))
         ps.append(V(tube('pipe', [(16.4, -4 + i * 3.4, 0.5), (14.8, -4 + i * 3.4, 0.5), (13.0, -4 + i * 3.4, 0.5)], 0.12, 8), STEEL, 0.35, 0.9))
@@ -523,9 +598,23 @@ def newhorizons():
 
 
 def beacon():
-    """Deployable survey beacon the player leaves at discoveries."""
-    ps = [V(cyl('p', 0.035, 1.5, (0, 0, 0.75), 'Z', 10), STEEL, 0.4, 0.8), V(lathe('h', [(0, 1.42), (0.10, 1.45), (0.13, 1.55), (0.13, 1.75), (0.08, 1.85), (0, 1.86)], 16, 'Z', sharp=30), WHITE, 0.5), V(lathe('g', [(0.135, 1.60), (0.14, 1.60), (0.14, 1.70), (0.135, 1.70)], 16, 'Z'), ORANGE, 0.3, 0, 2.5)]
-    for i in range(3): a = TAU * i / 3; ps.append(V(tube('l', [(0, 0, 0.55), (math.cos(a) * 0.45, math.sin(a) * 0.45, 0.0)], 0.02, 6), STEEL, 0.4, 0.8))
+    """Fold-out landing marker. Bright amber lens above a white sensor housing."""
+    ps = [V(lathe('mast', [(0, -.09), (.055, -.09), (.055, .5), (.11, .59), (.11, .77),
+                           (.065, .83), (.065, 1.24), (.12, 1.29), (0, 1.29)], 8, 'Z'), NAVY, .5, .35),
+          V(cyl('sleeve', .076, .27, (0, 0, 1.015), 'Z', 8, 0), ORANGE, .52),
+          V(lathe('flange', [(.07, 1.24), (.16, 1.31), (.16, 1.50), (.20, 1.55), (.20, 1.59),
+                             (.15, 1.60)], 10, 'Z', sharp=25), WHITE, .41, .16),
+          V(lathe('lens', [(.155, 1.58), (.17, 1.62), (.17, 1.74), (.15, 1.77)], 10, 'Z'), ORANGE, .3, 0, 2.5),
+          V(lathe('cap', [(.14, 1.75), (.195, 1.76), (.195, 1.80), (.13, 1.85), (0, 1.85)], 10, 'Z'), NAVY, .4, .45)]
+    for i in range(3):
+        a = TAU * i / 3
+        for part, col in [
+            (tube('brace', [(.06, 0, .62), (.28, 0, .25), (.37, 0, .04)], [.052, .042, .029], 5), WHITE),
+            (tube('stay', [(.04, 0, .18), (.28, 0, .25)], .022, 5, caps=False), STEEL),
+            (box('shoe', (.16, .15, .13), (.37, 0, -.005), 0), NAVY),
+            (box('eye', (.05, .12, .09), (.155, 0, 1.4), 0), GLASS)
+        ]:
+            ps.append(V(xform(part, rot=(0, 0, a)), col, .44, .38))
     return [join(ps, 'Beacon')]
 
 
@@ -803,4 +892,5 @@ for nm in names:
             for v in o.data.vertices:
                 c = o.location + v.co
                 for k in range(3): lo[k] = min(lo[k], c[k]); hi[k] = max(hi[k], c[k])
-        preview(os.path.join(WORK, nm + '.png'), tuple((lo + hi) / 2), max((hi - lo).length * 1.25, 1.5), 28, 16, (560, 420), 14, 45, vcol=True, sun=(38, -40), ground=0.0 if lo.z < 0.05 else None)
+        ground = -0.22 if nm == 'base_pad' else (0.0 if lo.z < 0.05 else None)
+        preview(os.path.join(WORK, nm + '.png'), tuple((lo + hi) / 2), max((hi - lo).length * 1.25, 1.5), 28, 16, (560, 420), 14, 45, vcol=True, sun=(38, -40), ground=ground)

@@ -22,6 +22,7 @@ var title: TitleScreen
 var root: Control
 var _live: Control                    # everything that lies on the live picture
 
+const MEDALS := ["Gold", "Silver", "Bronze", "Finished"]
 const COLUMN := 330.0                 ## width of what there is to read, at the left edge
 const RIM := 230.0                    ## the shade behind the words fades out over so wide a rim, or it would look like a box
 const ASIDE := 0.16                   ## how much of the interface is left while there is something to look at
@@ -301,26 +302,42 @@ func _on_objective() -> void:
 		_hint_t = 14.0
 		_news = 1.0
 
+## Aim for the next medal on this world. After gold, try to beat the saved time.
+func _survey_pace(r: SurveyRun) -> String:
+	var best := float(game.state.runs.get(r.site.body_id, INF))
+	var place := r.medal(best) - 1
+	var target := r.limit(place) if place >= 0 else best
+	var title: String = MEDALS[place] if place >= 0 else "Best"
+	if not r.running or r.next < 2:
+		return "%s    %.2f s" % [title + " target" if place >= 0 else "Personal best", target]
+	var gap := r.pace_delta(target)
+	if absf(gap) < 0.05:
+		return "On %s pace" % title.to_lower()
+	return "%s pace    %.1f s %s" % [title, absf(gap), "ahead" if gap < 0.0 else "behind"]
+
 func _on_medal(place: int, seconds: float, best: bool) -> void:
 	if _medal:
 		_medal.queue_free()
 	var col: Color = [Look.GOLD, Color(0.82, 0.88, 0.94), Color(0.90, 0.58, 0.36), Look.DIM][place]
-	var v := Look.column(-2)
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	var im := Look.image("trophy", 54, col)
-	im.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(im)
-	var a := Look.soften(Look.label(["Gold", "Silver", "Bronze", "Finished"][place], "semi", 38))
-	a.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(a)
-	var b := Look.soften(Look.label(Look.time_text(seconds) + ("  new best" if best else ""), "num", 20, Look.DIM))
+	# Leave the sight clear below the result, even on the shortest phone layout.
+	var v := Look.column(0)
+	var heading := Look.row(9)
+	heading.alignment = BoxContainer.ALIGNMENT_CENTER
+	heading.add_child(Look.image("trophy", 34, col))
+	heading.add_child(Look.soften(Look.label(MEDALS[place], "semi", 30)))
+	v.add_child(heading)
+	var b := Look.soften(Look.label("%.2f s" % seconds + ("  new best" if best else ""), "num", 18, Look.DIM))
 	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(b)
+	if place > 0 or not best:
+		var target := Look.soften(Look.label(_survey_pace(game.run), "medium", 16, Look.CYAN))
+		target.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(target)
 	_live.add_child(v)
 	_live.move_child(v, touch.get_index())
 	var want := v.get_combined_minimum_size()
 	v.size = want
-	v.position = Vector2((root.size.x - want.x) * 0.5, _m.y + 58.0)
+	v.position = Vector2((root.size.x - want.x) * 0.5, _m.y + 88.0)
 	v.pivot_offset = want * 0.5
 	v.scale = Vector2(0.7, 0.7)
 	v.modulate.a = 0.0
@@ -427,7 +444,8 @@ func tick(dt: float) -> void:
 
 func _tick_card(dt: float) -> void:
 	var s := game.story.current()
-	var idle := game.story.waiting > 0.0
+	var racing := game.run and game.run.timed and game.run.running
+	var idle := game.story.waiting > 0.0 and not racing and not game.tracked and not game.signal_target
 	if not idle and _step_shown != s["id"]:
 		_on_objective()
 	var k := 1.0 - exp(-dt * 7.0)
@@ -446,17 +464,41 @@ func _tick_card(dt: float) -> void:
 	var hint := game.story.advice(away)
 	if away:
 		goal = "Return to " + game.course_name(game.way_back())
-	if game.run and game.run.timed and game.run.running:
+	if racing:
 		goal = "Survey run"
+	elif game.signal_target:
+		goal = game.site.data["expedition"]["name"]
+	elif game.tracked:
+		goal = "Gather " + str(Db.item(game.tracked.item)["name"])
 	_reword(_goal, goal, dt)
 	var pr := game.story.progress_text() if not away else ""
 	var t := pr if pr != "" else (hint if away or _hint_t > 0.0 or game.story.kind() in ["takeoff", "travel", "land", "board"] else "")
 	if s["kind"] == "craft" and pr != "" and game.state.can_afford(Db.upgrade(s["upgrade"])["tiers"][int(s["tier"])]["cost"]):
 		t = "Ready to build. Open the workshop."
-	if game.run and game.run.timed and game.run.running:
-		t = "Ring %d of %d     %s" % [game.run.next + 1, game.run.points.size(), Look.time_text(game.run.clock)]
+	if racing:
+		t = "Ring %d of %d     %s\n%s" % [game.run.next + 1, game.run.points.size(), Look.time_text(game.run.clock), _survey_pace(game.run)]
+	elif game.signal_target:
+		var to := game.destination() - game.hero.position
+		var left := to.length() - Scanner.CLOSE - game.signal_target.radius
+		var closing := game.hero.vel.dot(to.normalized())
+		var number := 3 - game.state.missing_signals(game.site.body_id).size()
+		var hint_text := "Tap Scan" if left <= 0.0 else (Db.eta_text(left / closing) + " to scan range" if closing > 0.5 else Db.distance_text(ceilf(left)) + " to scan range")
+		t = "Signal %d of 2     %s" % [number, hint_text]
+	elif game.tracked:
+		t = _gather_text()
 	_reword(_sub, t, dt)
 	_card.reset_size()
+
+func _gather_text() -> String:
+	var count := "%d of %d     " % [game.state.count(game.tracked.item), game.tracked_cost()]
+	var to := game.destination() - game.hero.position
+	var left := to.length() - Game.MINE_RANGE
+	if left <= 0.0:
+		return count + "Ready to mine"
+	var closing := game.hero.vel.dot(to.normalized())
+	if closing > 0.5:
+		return count + "Mining range in " + Db.eta_text(left / closing)
+	return count + Db.distance_text(maxf(1.0, left)) + " to mining range"
 
 ## Other words: the old ones go, then the new ones come. A number in them that has changed is simply the new one.
 func _reword(l: Label, t: String, dt: float) -> void:

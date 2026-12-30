@@ -104,6 +104,7 @@ var camera_ground := 0.0                   ## height of the ground under the cam
 var veil := 0.0                            ## how high closed clouds are here. 0: there are none
 var above := false                         ## the camera is over them
 var mist := 0.0                            ## 0..1: the camera is inside a cloud
+var gust := 0.0                         ## weather at the camera, also heard in the wind
 var dust := 0.0                            ## share of dust in what one sees in the distance, near the ground of a dusty world
 var sun_dir := Vector3.UP
 var sun_visible := 1.0                     ## at the camera, 0..1: hidden by terrain or a planet
@@ -755,6 +756,13 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	bounced = gnd.lerp(murk * 0.7, mist)
 	RenderingServer.global_shader_parameter_set("sh_amb_ground", bounced)
 	dust = float(near.get("dust", 0.0)) * (1.0 - smoothstep(120.0, 900.0, over))
+	gust = 0.0
+	if over < 900.0 and field and ref.id in ["mars", "titan"]:
+		# Body-space coordinates keep the drifting fronts continuous across a rebase.
+		var bp := to_body(cam)
+		var phase := sol.time * 0.19 + (bp[0] + bp[2] * 0.45) * 0.008
+		gust = (0.54 + 0.31 * sin(phase) + 0.15 * sin(phase * 2.3)) * (1.0 - smoothstep(80.0, 900.0, over))
+		dust = clampf(dust * (0.82 + gust * 0.32) + gust * 0.075, 0.0, 0.65)
 	var hung := (sun_color * maxf(mu, 0.0) * sun_visible * 0.5 + sky_light) * dust_color() * 1.7 * (e0 * ex / PI) if dust > 0.0 else Vector3.ZERO
 	RenderingServer.global_shader_parameter_set("sh_dust", Vector4(hung.x, hung.y, hung.z, dust))
 	RenderingServer.global_shader_parameter_set("sh_ground_k", 1.0 - smoothstep(0.02, 1.2, camera_alt / ref.radius))

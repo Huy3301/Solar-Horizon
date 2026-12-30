@@ -36,6 +36,7 @@ var world: World
 var ship: Ship
 var hero: Astronaut
 var mode := Mode.FOOT
+var in_cockpit := false
 var aim := Vector3.FORWARD             ## where the player looks (render space)
 var dist := 4.1
 var trauma := 0.0
@@ -56,6 +57,7 @@ var _from := Transform3D.IDENTITY
 var _anchor := Vector3.ZERO            # what the camera follows was here; the old view travels along with it
 var _turn := Quaternion.IDENTITY       # from the new view back to the old one, when the blend began
 var _arc := 0.0                        # so far around the parked ship the camera goes in the meantime, in radians
+var _arc_change := 0.0                 # how far the destination has turned since the change of view began
 var _blend := 1.0
 var _blend_len := 1.0
 var _turning := false
@@ -140,6 +142,15 @@ func update(dt: float, look: Vector2) -> void:
 	var l := look * Settings.look
 	if Settings.invert_look:
 		l.y = -l.y
+	# Keep the overhead landing view for the landing footprint and the boarding animation.
+	var inside := Settings.cockpit and mode == Mode.SHIP and _blend >= 1.0 and ship.phase in [Ship.Phase.FLY, Ship.Phase.DRIVE]
+	if inside != in_cockpit:
+		in_cockpit = inside
+		ship.console.visible = inside
+		set_cull_mask_value(Ship.EXTERIOR_LAYER, not inside)
+		_free = Vector2.ZERO
+		_free_speed = Vector2.ZERO
+		_fresh = true
 	var goal: Transform3D
 	var want_fov := 62.0
 	match mode:
@@ -156,6 +167,8 @@ func update(dt: float, look: Vector2) -> void:
 				want_fov = 58.0 + 8.0 * smoothstep(0.0, 1.2, ship.leaving.burn)
 			elif ship.phase == Ship.Phase.LANDED:
 				want_fov = 58.0
+			if in_cockpit:
+				want_fov = 71.0 + 5.0 * k + (4.0 if ship.boost else 0.0)
 		_:
 			goal = _turntable(dt)
 			want_fov = 50.0
@@ -168,6 +181,7 @@ func update(dt: float, look: Vector2) -> void:
 		if _turning:                       # one way round, chosen once: the shortest can change sides on the way
 			_turning = false
 			_arc = _around_ship(_from.origin, goal.origin)
+			_arc_change = 0.0
 			_turn = q.inverse() * _from.basis.get_rotation_quaternion()
 			_blend_len = maxf(_blend_len, 2.0 * acos(minf(absf(_turn.w), 1.0)) * 1.5 / TURN)      # half way it turns 1.5 times as fast
 			_blend_len = maxf(_blend_len, absf(_arc) * 0.85)         # and around a ship it moves no faster than 35 metres a second
@@ -184,6 +198,8 @@ func update(dt: float, look: Vector2) -> void:
 	hero.step_aside(position.distance_to(hero.position + world.up_at(hero.position) * 1.5) < 1.0)
 	near = clampf(world.camera_alt * 0.0002, 0.12, 4.0) if mode == Mode.SHIP else 0.12
 	far = clampf(near * 8.0e6, 9.0e5, 4.0e6)       # any further apart and 32-bit projection breaks
+	if in_cockpit:
+		near = 0.12
 	_focus_shadows(dt)
 
 ## From one view to the other the camera goes around a parked ship, never over it. The answer is how far, in radians, and
@@ -208,8 +224,9 @@ func _between(a: Vector3, b: Vector3, k: float) -> Vector3:
 	var up := world.up_at(ship.position)
 	a -= ship.position
 	b -= ship.position
+	var start := a - up * a.dot(up)
 	var flat := b - up * b.dot(up)
-	var ra := (a - up * a.dot(up)).length()
+	var ra := start.length()
 	var rb := flat.length()
 	var opens := rb > ra
 	var s := k if opens else 1.0 - k
@@ -220,7 +237,12 @@ func _between(a: Vector3, b: Vector3, k: float) -> Vector3:
 		out = 1.0 - out
 		turned = 1.0 - turned
 		risen = 1.0 - risen
-	return ship.position + flat.normalized().rotated(up, -_arc * (1.0 - turned)) * lerpf(ra, rb, out) + up * lerpf(a.dot(up), b.dot(up), risen)
+	# Turning while stepping out moves the end of the path. Apply that turn as
+	# the radius closes, so it cannot swing the distant ship view sideways.
+	# Follow the change through +/- PI without switching sides mid-flight.
+	_arc_change += angle_difference(_arc + _arc_change, start.signed_angle_to(flat, up))
+	var direction := start.normalized().rotated(up, _arc * turned + _arc_change * out)
+	return ship.position + direction * lerpf(ra, rb, out) + up * lerpf(a.dot(up), b.dot(up), risen)
 
 ## The finer half of the shadow map is for what the eye is on: the ground around the player's feet, or the ship and the
 ## shadow it throws. From some height on, or with a low sun, that falls too far away, and the ship has the half for itself.
@@ -370,6 +392,11 @@ func _chase(dt: float, l: Vector2) -> Transform3D:
 		_free = (_free + c) * e
 	else:
 		_free_speed = Vector2.ZERO
+	if in_cockpit:
+		_free.x = clampf(_free.x, -1.22, 1.22)
+		_free.y = clampf(_free.y, -0.44, 0.78)
+		var turn := Basis.from_euler(Vector3(_free.y, _free.x, 0), EULER_ORDER_YXZ)
+		return ship.transform * Transform3D(turn, Ship.PILOT)
 	var up := world.up_at(ship.position)
 	# near the ground the view stays level while the ship leans and brakes: that is how one sees that it does
 	var steady := landed or ship.phase == Ship.Phase.LANDING or ship.phase == Ship.Phase.TAKEOFF

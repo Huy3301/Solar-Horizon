@@ -50,6 +50,8 @@ func _ready() -> void:
 	_info = Look.panel(Look.CARD, 24, Vector2(28, 22))
 	_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_info)
+	if picked == "" and game.tracked:
+		picked = game.tracked_upgrade
 	if picked == "":
 		var st := game.story.current()
 		picked = st["upgrade"] if st["kind"] == "craft" else "drive"
@@ -147,6 +149,8 @@ func _thing(id: String) -> Control:
 		return v
 	v.add_child(Look.fact("Now", tiers[t]["text"]))
 	v.add_child(Look.fact(next["name"], next["text"]))
+	if next.has("fitting"):
+		v.add_child(Look.fact("Ship change" if u["group"] == "ship" else "Suit change", next["fitting"]))
 	v.add_child(Look.rule())
 	for k: String in next["cost"]:
 		var need := int(next["cost"][k])
@@ -159,6 +163,20 @@ func _thing(id: String) -> Control:
 		v.add_child(h)
 	v.add_child(Look.spacer())
 	var ok := game.state.can_afford(next["cost"])
+	if not ok:
+		var actions := Look.row(8)
+		for item: String in next["cost"]:
+			var active := game.tracked and game.tracked.item == item and game.tracked_upgrade == id
+			if not active and (game.state.count(item) >= int(next["cost"][item]) or not game.local_deposit(item)):
+				continue
+			var find := Look.button("Stop tracking" if active else "Find " + str(Db.item(item)["name"]), "map-pin")
+			find.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			find.pressed.connect(_find.bind(id, item, active))
+			actions.add_child(find)
+		if actions.get_child_count() > 0:
+			v.add_child(actions)
+			return v
+		actions.free()
 	var b := Look.button("Build " + next["name"] if ok else "Not enough in the hold", "", ok)
 	b.disabled = not ok
 	b.pressed.connect(func() -> void:
@@ -168,20 +186,29 @@ func _thing(id: String) -> Control:
 	v.add_child(b)
 	return v
 
+func _find(id: String, item: String, active: bool) -> void:
+	if active:
+		game.stop_tracking()
+	else:
+		game.track(id, item)
+	tablet.close()
+
 func _paint() -> Control:
 	var v := Look.column(8)
 	v.add_child(_title("palette", "Paint", "For the ship and the suit, free of charge."))
 	v.add_child(Look.spacer())
 	var g := GridContainer.new()
-	g.columns = 4
+	g.columns = 5
 	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	g.add_theme_constant_override("h_separation", 26)
 	g.add_theme_constant_override("v_separation", 22)
 	v.add_child(g)
 	var all := game.state.echoes.size() >= Db.waystones().size()
+	var done := game.state.expeditions_done()
+	var count := Db.expeditions().size()
 	for i in Game.ACCENTS.size():
 		var c: Color = Color(0.95, 0.42, 0.10) if i == 0 else Game.ACCENTS[i]
-		var open := i != Game.REWARD or all
+		var open := (i != Game.REWARD or all) and (i != Game.ROSE or done >= 1) and (i != Game.AURORA or done == count)
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(72, 72)
@@ -204,7 +231,7 @@ func _paint() -> Control:
 			_fill.call_deferred())
 		g.add_child(b)
 	v.add_child(Look.spacer())
-	var l := Look.label("The last one is yours." if all else "The last one is for whoever has read all %d waystones." % Db.waystones().size(), "text", 16, Look.DIM)
+	var l := Look.label("Turquoise   ·   %d / %d waystones\nRose   ·   1 expedition     Aurora   ·   %d / %d expeditions" % [game.state.echoes.size(), Db.waystones().size(), done, count], "text", 16, Look.DIM)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
 	return v

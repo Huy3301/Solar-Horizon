@@ -7,12 +7,15 @@ signal finished(seconds: float, best: bool)
 signal cancelled
 
 const RADIUS := 15.0
+const MEDAL_FACTORS := [1.0, 1.3, 1.8]   ## gold, silver, bronze
 
 var site: Site
 var points: Array[Vector3] = []        ## local to the site
 var next := 0
 var running := false
 var clock := 0.0
+var split := 0.0                     ## elapsed time at the last ring, held until the next one
+var _distance := PackedFloat64Array()  ## course length to each ring
 var par := 60.0
 var timed := true
 var _rings: Array[MeshInstance3D] = []
@@ -53,6 +56,7 @@ func setup(s: Site, start: Vector2, deg: float, n: int, alt: float, gap: float, 
 		_mats.append(m)
 		if i > 0:
 			length += points[i].distance_to(points[i - 1])
+		_distance.append(length)
 	par = length / 165.0
 	_style()
 
@@ -74,6 +78,10 @@ func current() -> Vector3:
 func ring() -> Transform3D:
 	return site.transform * _rings[mini(next, _rings.size() - 1)].transform
 
+## Compare the last crossing to a steady flight along the course at the target pace.
+func pace_delta(target: float) -> float:
+	return split - target * _distance[next - 1] / _distance[-1] if next > 0 else 0.0
+
 ## a, b: ship positions before and after this frame, render space.
 func tick(a: Vector3, b: Vector3, dt: float) -> void:
 	if next >= points.size():
@@ -84,28 +92,42 @@ func tick(a: Vector3, b: Vector3, dt: float) -> void:
 	var p := inv * a
 	var q := inv * b
 	if signf(p.y) != signf(q.y) and absf(p.y - q.y) > 1e-5:
-		var h := p.lerp(q, p.y / (p.y - q.y))
+		var fraction := p.y / (p.y - q.y)
+		var h := p.lerp(q, fraction)
 		if Vector2(h.x, h.z).length() < RADIUS + 3.0:
+			# The clock starts and stops at the plane of the ring, partway through the frame.
+			var after := dt * (1.0 - fraction)
 			if next == 0:
 				running = true
-				clock = 0.0
+				clock = after
+			split = clock - after
 			next += 1
 			passed.emit(next, points.size())
 			if next >= points.size():
 				running = false
+				clock = split
 				finished.emit(clock, false)
 			_style()
 			return
 	if running and timed and (clock > par * 3.0 or b.distance_to(current()) > 2500.0):
-		reset()
-		cancelled.emit()
+		cancel()
+
+func cancel() -> void:
+	reset()
+	cancelled.emit()
 
 func reset() -> void:
 	next = 0
 	running = false
 	clock = 0.0
+	split = 0.0
 	_style()
 
-## gold, silver, bronze
+func limit(place: int) -> float:
+	return par * MEDAL_FACTORS[place]
+
 func medal(t: float) -> int:
-	return 0 if t <= par else (1 if t <= par * 1.3 else (2 if t <= par * 1.8 else 3))
+	for i in MEDAL_FACTORS.size():
+		if t <= limit(i):
+			return i
+	return MEDAL_FACTORS.size()

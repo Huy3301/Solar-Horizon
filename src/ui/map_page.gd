@@ -16,6 +16,7 @@ const ROWS := [0.33, 0.64, 0.87]
 const INFO_W := 344.0
 
 var _icons: Dictionary = {}
+var _signals: Dictionary = {}
 var _sun: GlobeIcon
 var _info: PanelContainer
 var _top: Control                      ## names, locks and rings, above the globes
@@ -28,6 +29,9 @@ func _ready() -> void:
 		var g := GlobeIcon.new(id, 0)
 		add_child(g)
 		_icons[id] = g
+	for id: String in Db.expeditions():
+		if not game.state.missing_signals(id).is_empty():
+			_signals[id] = true
 	_top = Control.new()
 	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top.draw.connect(_draw_top)
@@ -92,6 +96,9 @@ func _draw_top() -> void:
 		var nm := (Db.codex(id)["name"] as String).trim_prefix("The ")
 		var col := Look.INK if id == picked or id == here else Look.DIM if open else Look.FAINT
 		Look.write(_top, p + Vector2(0, r + 22.0), nm, 14, col, "semi", 0.5)
+		if _signals.has(id):
+			var pin := p + Vector2(-0.76, -0.65) * (r + 16.0)
+			Look.draw_icon(_top, "radar-2", pin, 18.0, Look.CYAN if open else Look.FAINT)
 		if game.state.landed.has(id) or not open:        # been there, or still out of reach
 			var at := p + Vector2(0.72, 0.72) * (r + 1.0)
 			Look.disc(_top, "disc", at, 8.0, Look.GREEN if open else Color(0.10, 0.125, 0.17))
@@ -157,16 +164,29 @@ func _fill() -> void:
 	var v := Look.column(3)
 	_info.add_child(v)
 	v.add_child(Look.label(Db.codex(id)["name"], "semi", 30))
-	v.add_child(Look.label(facts["kind"], "medium", 16, Look.DIM))
+	var sub: String = facts["kind"]
+	if not Db.site(id).is_empty():
+		sub += "   ·   %d%% explored" % game.state.explored(id)
+	v.add_child(Look.label(sub, "medium", 16, Look.DIM))
 	v.add_child(Look.gap(4))
-	v.add_child(Look.paragraph(Db.codex(id)["text"] if game.state.codex.has(id) else "Nobody from Adelaide has been here yet.", 16, Look.INK))
+	v.add_child(Look.paragraph(Db.codex(id)["text"] if game.state.codex.has(id) or (here == id and game.near_site(Game.NEAR)) else "Nobody from Adelaide has been here yet.", 16, Look.INK))
 	v.add_child(Look.spacer())
 	var o := game.world.body_offset(game.world.sol.get_body(id), game.player_position())
 	var list := [["Gravity", facts["g"]], ["Temperature", facts["temp"]], ["One day", facts["day"]]]
 	if id != here:
 		list.push_front(["Distance", Db.distance_text(maxf(D3.length(o) - game.world.sol.get_body(id).radius, 0.0), true)])
 		if id != "sun":
-			list.insert(1, ["Flight", "about %d s" % (roundi(game.ship.trip_time(id) / 5.0) * 5)])
+			var s := game.ship
+			if s.phase == Ship.Phase.DRIVE and s.auto_target == id:
+				list.insert(1, ["ETA", Db.eta_text(s.drive_eta)])
+			elif not game.on_foot and s.phase in [Ship.Phase.FLY, Ship.Phase.DRIVE]:
+				list.insert(1, ["Drive ETA", Db.eta_text(s.drive_time(id))])
+			else:
+				list.insert(1, ["From pad", Db.eta_text(s.trip_time(id))])
+	var quest: Dictionary = Db.site(id).get("expedition", {})
+	if not quest.is_empty():
+		var count := 2 - game.state.missing_signals(id).size()
+		list.append([quest["name"], "Complete" if count == 2 else "%d/2 signals" % count])
 	for r: Array in list:
 		v.add_child(Look.fact(r[0], r[1]))
 	v.add_child(Look.gap(8))
@@ -177,12 +197,21 @@ func _action(id: String, here: String) -> Button:
 	if id == "sun":
 		b = Look.button("Too hot to visit")
 		b.disabled = true
+	elif id == here and (Db.site(id).is_empty() or game.near_site(Game.NEAR)):
+		if game.can_explore() and not game.state.missing_signals(id).is_empty():
+			b = Look.button("Stop tracking" if game.signal_target else "Track signal", "radar-2", true)
+			b.pressed.connect(func() -> void:
+				if game.signal_target:
+					game.stop_tracking()
+				else:
+					game.trace_signal()
+				tablet.close())
+			return b
+		b = Look.button("Step out to track" if not game.on_foot and not game.state.missing_signals(id).is_empty() and game.ship.phase == Ship.Phase.LANDED else "You are here")
+		b.disabled = true
 	elif not game.state.can_reach(id):
 		b = Look.button("Needs Drive " + (Db.upgrade("drive")["tiers"][Db.drive_tier(id)]["name"] as String))
 		b.pressed.connect(func() -> void: tablet.show_page("workshop", "drive"))
-	elif id == here and (Db.site(id).is_empty() or game.near_site(Game.NEAR)):
-		b = Look.button("You are here")
-		b.disabled = true
 	elif game.course == id and id != here:
 		b = Look.button("Course is set")
 		b.pressed.connect(_go)

@@ -59,7 +59,13 @@ void fragment() {
 	// lit face: back-scatter; dark face: light filters through where the ring is thin
 	float back = 0.55 + 0.45 * pow(max(dot(s, -vn), 0.0), 3.0);
 	float fwd = 0.25 + 1.6 * pow(max(dot(s, vn), 0.0), 8.0);
-	float l = mix((1.0 - t.a) * 1.4 * fwd + 0.06, back, same) * (0.35 + 0.65 * smoothstep(0.0, 0.3, mu0));
-	ALBEDO = t.rgb * sun_e * l * (1.0 - shadow * 0.97) * 0.42;
-	ALPHA = t.a * (1.0 - occl) * smoothstep(0.0, 0.01, u) * smoothstep(1.0, 0.99, u);
+	// A slanted line of sight crosses more particles. Bound the path at grazing
+	// angles so the gaps remain visible and the ring never becomes a solid sheet.
+	float opacity = t.a / mix(max(abs(vn.y), 0.25), 1.0, t.a);
+	float transmitted = (1.0 - t.a) * 1.5 * fwd + 0.085;
+	float l = mix(transmitted, back, same) * (0.35 + 0.65 * smoothstep(0.0, 0.3, mu0));
+	float planetshine = (0.5 + 0.5 * dot(v_p / rr, s)) / (rr * rr);
+	vec3 light = vec3(l * (1.0 - shadow * 0.97)) + vec3(0.22, 0.16, 0.11) * planetshine;
+	ALBEDO = t.rgb * sun_e * light * 0.46;
+	ALPHA = opacity * (1.0 - occl) * smoothstep(0.0, 0.01, u) * (1.0 - smoothstep(0.99, 1.0, u));
 }

@@ -138,7 +138,9 @@ Gradle build and is not set up here.
 
 `.github/workflows/ci.yml` runs on pushes to `main` and to branches that start with `claude/`, on pull requests to
 `main`, and by hand (*Actions → CI → Run workflow*). It runs everything under *Check*, builds the APK with the test key and
-keeps it as the artifact `SolarHorizon-test-apk`. It uses no secrets: it builds whatever anybody proposes.
+keeps it as the artifact `SolarHorizon-test-apk`. Runs started by a push or by hand also attach
+`SolarHorizon.apk` to a GitHub prerelease tagged `v<version>-build.<run number>`. Pull request runs
+keep the APK under Actions artifacts. The release job uses GitHub's workflow token.
 
 `.github/workflows/publish.yml` builds the APK for players: only by hand (*Actions → Publish → Run workflow*), only from
 `main`, and only after somebody has approved the run. Until then GitHub does not give it the key. To set that up, once:

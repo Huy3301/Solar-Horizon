@@ -40,6 +40,10 @@ func _init() -> void:
 	extra_cull_margin = 400.0
 	visible = false
 
+## Logarithmic response keeps the last part of the approach readable.
+static func drive_intensity(speed: float) -> float:
+	return clampf(remap(log(maxf(speed, 1.0)), log(1500.0), log(4.0e6), 0.15, 1.0), 0.0, 1.0)
+
 func set_level(k: float, warm: float, dt: float) -> void:
 	# Integrate the filtered speed, so changing throttle never shifts existing trails.
 	var before := level

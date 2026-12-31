@@ -62,6 +62,7 @@ var _blend := 1.0
 var _blend_len := 1.0
 var _turning := false
 var _fov := Soft.new(62.0)
+var _warp_fov := Soft.new(0.0)
 var _t := 0.0
 var _orbit := 0.0
 var _pivot := Vector3.ZERO
@@ -161,9 +162,7 @@ func update(dt: float, look: Vector2) -> void:
 			goal = _chase(dt, l)
 			var k := clampf(ship.speed / 450.0, 0.0, 1.0)
 			want_fov = 58.0 + 10.0 * k + (9.0 if ship.boost else 0.0)
-			if ship.phase == Ship.Phase.DRIVE:
-				want_fov = 82.0
-			elif ship.phase == Ship.Phase.TAKEOFF:
+			if ship.phase == Ship.Phase.TAKEOFF:
 				want_fov = 58.0 + 8.0 * smoothstep(0.0, 1.2, ship.leaving.burn)
 			elif ship.phase == Ship.Phase.LANDED:
 				want_fov = 58.0
@@ -187,19 +186,31 @@ func update(dt: float, look: Vector2) -> void:
 			_blend_len = maxf(_blend_len, absf(_arc) * 0.85)         # and around a ship it moves no faster than 35 metres a second
 		goal = Transform3D(Basis(q * _turn.slerp(Quaternion.IDENTITY, k2)), _between(_from.origin, goal.origin, k2))
 		goal.origin = _above_ground(goal.origin, 0.4)
+	var drive := mode == Mode.SHIP and ship.phase == Ship.Phase.DRIVE
+	var drive_speed := Warp.drive_intensity(ship.speed) if drive else 0.0
+	# A short surge as the Drive catches, then widening that follows actual speed.
+	var entry := 0.0
+	if drive:
+		var t := ship.drive_elapsed
+		entry = smoothstep(0.0, 0.35, t) * (1.0 - smoothstep(0.4, 1.45, t))
+	_warp_fov.follow((4.0 + 23.0 * drive_speed + 9.0 * entry) if drive else 0.0, 5.0, dt)
 	_fov.follow(want_fov, 6.0, dt)
 	# phones are wide: keep the vertical angle modest so the sides do not stretch
-	fov = _fov.x * 0.88
+	fov = (_fov.x + _warp_fov.x) * 0.88
+	if Settings.shake and mode == Mode.SHIP:
+		var tremor := smoothstep(0.0, 25.0, _warp_fov.x) * 0.004 + entry * 0.004
+		var shiver := Vector3(sin(_t * 42.0), sin(_t * 35.0 + 0.7) * 0.65, sin(_t * 28.0) * 0.42)
+		goal.basis *= Basis.from_euler(shiver * tremor)
 	trauma = maxf(trauma - dt * 1.5, 0.0)
 	if trauma > 0.001:
 		var a := trauma * trauma
 		goal.basis = goal.basis * Basis.from_euler(Vector3(sin(_t * 61.0) + sin(_t * 37.0 + 1.0), sin(_t * 53.0 + 2.0) + sin(_t * 29.0), sin(_t * 47.0 + 4.0)) * a * 0.022)
 	transform = goal
 	hero.step_aside(position.distance_to(hero.position + world.up_at(hero.position) * 1.5) < 1.0)
-	near = clampf(world.camera_alt * 0.0002, 0.12, 4.0) if mode == Mode.SHIP else 0.12
-	far = clampf(near * 8.0e6, 9.0e5, 4.0e6)       # any further apart and 32-bit projection breaks
-	if in_cockpit:
-		near = 0.12
+	# Keep the panel in view and derive the far plane from the actual near plane.
+	# A flight-length far plane paired with the short cockpit near plane breaks the frustum.
+	near = clampf(world.camera_alt * 0.0002, 0.12, 4.0) if mode == Mode.SHIP and not in_cockpit else 0.12
+	far = minf(near * 8.0e6, 4.0e6)
 	_focus_shadows(dt)
 
 ## From one view to the other the camera goes around a parked ship, never over it. The answer is how far, in radians, and

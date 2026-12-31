@@ -154,7 +154,7 @@ func _ready() -> void:
 		Settings.buzz(80, 0.9))
 	ship.message.connect(func(t: String, hint: String) -> void: toast.emit("info", t, hint))
 	hero.touched.connect(func(v: float) -> void:
-		Sfx.play("land_foot", linear_to_db(clampf(v / 9.0, 0.15, 1.0)))
+		Sfx.play("land_foot", linear_to_db(clampf(v / 9.0, 0.15, 1.0)) - 5.0)
 		if v > 2.0:
 			Sfx.step(_underfoot(), v / 9.0, -7.0)
 		if v > 5.0:
@@ -499,7 +499,7 @@ func _mine(dt: float) -> void:
 	hero.aim = hit
 	var c := Db.item_color(mining.item)
 	beam.show_beam(hero.muzzle(), hit, up, hero.feel(0), Color(1.0, 0.75, 0.4).lerp(c, 0.4).srgb_to_linear(), Vector3(c.r, c.g, c.b) * 0.5, dt)
-	Sfx.loop("beam", 1.0, 0.9 + 0.35 * (1.0 - mining.left))
+	Sfx.loop("beam", 0.65, 0.95 + 0.18 * (1.0 - mining.left))
 	var l := state.tier_data("laser")
 	var got := mining.cut(dt, l["rate"], l["yield"])
 	_pulse -= dt
@@ -510,8 +510,8 @@ func _mine(dt: float) -> void:
 		state.add(mining.item, got)
 		gained.emit(mining.item, got, hit)
 		var brittle := mining.item in ["helium", "sulfur", "ice", "nitrogen"]
-		Sfx.play("fracture", -4.0, (1.26 if brittle else 0.78) * randf_range(0.94, 1.06))
-		Sfx.play("pickup", -2.0, randf_range(0.95, 1.1))
+		Sfx.play("fracture", -8.0, (1.26 if brittle else 0.78) * randf_range(0.94, 1.06))
+		Sfx.play("pickup", -5.0, randf_range(0.95, 1.1))
 	if not mining.alive():
 		state.mined[mining.key] = state.play_time
 		site.solids.remove(mining.shape)
@@ -652,7 +652,7 @@ func _atmospherics(dt: float) -> void:
 	var warm := 0.0
 	if not on_foot and playing:
 		if ship.phase == Ship.Phase.DRIVE:
-			k = clampf(remap(log(maxf(ship.speed, 1.0)), log(1500.0), log(4.0e6), 0.15, 1.0), 0.0, 1.0)
+			k = Warp.drive_intensity(ship.speed)
 		elif ship.boost:
 			k = clampf(ship.speed / 900.0, 0.0, 0.32)
 		elif ship.speed > 260.0:

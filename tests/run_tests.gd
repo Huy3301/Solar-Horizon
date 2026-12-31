@@ -443,6 +443,34 @@ func test_frontview() -> void:
 		check(not g.cam.in_cockpit and not g.ship.console.visible and g.cam.get_cull_mask_value(Ship.EXTERIOR_LAYER), "return to the exterior in flight on " + body)
 		Settings.cockpit = true
 		await process_frame
+	# Drive widens the view in both cameras and gives it back on return to manual flight.
+	var shake := Settings.shake
+	Settings.shake = false
+	for cockpit: bool in [false, true]:
+		Settings.cockpit = cockpit
+		g.ship.phase = Ship.Phase.FLY
+		g.ship.speed = 300.0
+		for i in 120:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		var cruise := g.cam.fov
+		g.ship.phase = Ship.Phase.DRIVE
+		g.ship.drive_elapsed = 5.0
+		g.ship.speed = 5.0e5
+		for i in 120:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(g.cam.fov > cruise + 15.0 and (not cockpit or g.cam.forward().is_equal_approx(g.ship.forward())),
+				"Drive widens the %s view with shake disabled" % ("cockpit" if cockpit else "chase"))
+		g.ship.phase = Ship.Phase.FLY
+		g.ship.speed = 300.0
+		for i in 120:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		near(g.cam.fov, cruise, 0.05, "zoom settles back to the cruising view")
+		if cockpit:
+			g.world.camera_alt = 2.0e5
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+			check(g.cam.near <= 0.12 and g.cam.far / g.cam.near <= 8.0e6 + 1.0,
+					"the cockpit keeps a valid frustum above the atmosphere")
+	Settings.shake = shake
 	Quality.level = quality
 	Settings.cockpit = was
 	g.queue_free()
@@ -2629,6 +2657,16 @@ func test_gait() -> void:
 		check(contacts >= 3 and slip < 0.003, "stick %.2f: boots stay planted (%d frames, %.4f m slip)" % [stick, contacts, slip])
 		check(high > (0.35 if stick > 0.9 else 0.20), "the trailing boot clears the ground (%.3f m)" % high)
 		check(steps.size() >= 4 and steps.count(-1.0) >= 2 and steps.count(1.0) >= 2, "both boots make prints")
+	# A deck seam can change the support normal in one physics frame.
+	var up := a.basis.y
+	a.ground_normal = up.rotated(a.basis.x, 0.38)
+	a._animate(1.0 / 60.0, up, a.face * a.speed / 60.0)
+	var first_tilt := a._pose_normal.angle_to(up)
+	for i in 30:
+		a._animate(1.0 / 60.0, up, a.face * a.speed / 60.0)
+	check(first_tilt > 0.0 and first_tilt < 0.10 and a._pose_normal.angle_to(a.ground_normal) < 0.01,
+			"boots ease onto a change in ground slope without delaying the physical contact")
+	a.ground_normal = up
 	# Boarding finishes the last stride as the suit fades. Its motion is now visual only.
 	var phase := a._phase
 	steps.clear()

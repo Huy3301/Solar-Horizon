@@ -5,6 +5,8 @@ extends MeshInstance3D
 var _mat: ShaderMaterial
 var level := 0.0
 var _travel := 0.0
+var _pulse_age := 1.0
+var _pulse_strength := 0.0
 
 func _init() -> void:
 	name = "Warp"
@@ -44,14 +46,23 @@ func _init() -> void:
 static func drive_intensity(speed: float) -> float:
 	return clampf(remap(log(maxf(speed, 1.0)), log(1500.0), log(4.0e6), 0.15, 1.0), 0.0, 1.0)
 
+## Sends a band of light back toward the pilot as the Drive engages or disengages.
+func pulse(strength: float) -> void:
+	_pulse_age = 0.0
+	_pulse_strength = strength
+
 func set_level(k: float, warm: float, dt: float) -> void:
 	# Integrate the filtered speed, so changing throttle never shifts existing trails.
 	var before := level
 	level = lerpf(level, k, 1.0 - exp(-dt * 2.5))
 	var swept := k * dt + (before - level) / 2.5
 	_travel = fposmod(_travel + dt * 0.24 + swept * 1.15, 16.0)
-	visible = level > 0.01
+	_pulse_age = minf(_pulse_age + dt / 0.78, 1.0)
+	var pulse_amp := _pulse_strength * smoothstep(0.0, 0.14, _pulse_age) * (1.0 - smoothstep(0.45, 1.0, _pulse_age))
+	visible = level > 0.01 or pulse_amp > 0.001
 	if visible:
 		_mat.set_shader_parameter("travel", _travel)
 		_mat.set_shader_parameter("level", level)
 		_mat.set_shader_parameter("warm", warm)
+		_mat.set_shader_parameter("pulse_pos", lerpf(0.67, 0.13, _pulse_age))
+		_mat.set_shader_parameter("pulse_amp", pulse_amp)

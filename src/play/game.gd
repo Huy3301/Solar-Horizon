@@ -515,7 +515,7 @@ func _mine(dt: float) -> void:
 	if not mining.alive():
 		state.mined[mining.key] = state.play_time
 		site.solids.remove(mining.shape)
-		Sfx.play("shatter")
+		Sfx.play("shatter", -5.0)
 		Settings.buzz(45, 0.8)
 		cam.shake(0.18)
 		save_soon()
@@ -1094,7 +1094,6 @@ func near_site(d: float) -> bool:
 
 func _on_arrived(id: String) -> void:
 	arrived_at = id
-	Sfx.play("drive_off")
 	Settings.buzz(80, 0.7)
 	if course == id:
 		course = ""
@@ -1104,12 +1103,14 @@ func _on_arrived(id: String) -> void:
 	save_soon()
 
 func _on_drive(on: bool) -> void:
+	warp.pulse(0.82 if on else 0.52)
 	if on:
 		Sfx.play("drive_on")
 		cam.shake(0.45)
 		Settings.buzz(180, 0.9)
 	else:
 		Sfx.play("drive_off")
+		cam.shake(0.24)
 	mode_changed.emit()
 
 func _on_scan(id: String, tag: String, item: String, fresh: bool) -> void:

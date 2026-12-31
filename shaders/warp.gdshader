@@ -4,6 +4,8 @@ render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled, 
 uniform float travel = 0.0;
 uniform float level = 0.0;
 uniform float warm = 0.0;
+uniform float pulse_pos = 0.0;
+uniform float pulse_amp = 0.0;
 varying vec3 veil;
 
 // Pairs of broad folds wrap around the whole tube. Match the two ends of the
@@ -51,5 +53,8 @@ void fragment() {
 		tint = mix(tint, vec3(1.0, 0.63, 0.31), smoothstep(0.85, 0.95, r.z));
 		col += strength * tail * (line * (tint + 0.56) * (1.5 + 0.6 * surge) + halo * tint * 0.48 * surge);
 	}
-	ALBEDO = col * mix(vec3(1.0), vec3(1.6, 0.66, 0.28), warm) * level * radial;
+	float across = (z - pulse_pos) / 0.065;
+	float wave = exp(-across * across) * pulse_amp;
+	vec3 pulse_light = (veil * 1.8 + vec3(0.05, 0.14, 0.28)) * wave;
+	ALBEDO = (col * level + pulse_light) * mix(vec3(1.0), vec3(1.6, 0.66, 0.28), warm) * radial;
 }

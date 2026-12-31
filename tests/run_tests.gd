@@ -796,6 +796,16 @@ func test_controls() -> void:
 		trails.append(warp._travel)
 		warp.free()
 	near(trails[0], trails[1], 0.0001, "warp travel at 30 and 120 Hz")
+	var pulse := Warp.new()
+	pulse.pulse(0.5)
+	pulse.set_level(0.0, 0.0, 0.15)
+	var far_pulse: float = pulse._mat.get_shader_parameter("pulse_pos")
+	check(pulse.visible, "the disengage pulse stays visible while the trails fade")
+	pulse.set_level(0.0, 0.0, 0.25)
+	check(pulse._mat.get_shader_parameter("pulse_pos") < far_pulse, "the pulse travels toward the cockpit")
+	pulse.set_level(0.0, 0.0, 0.5)
+	check(not pulse.visible, "the pulse clears when the ship returns to manual flight")
+	pulse.free()
 	# ---- the throttle: how far it goes must not depend on the frame rate, nor on who asks
 	for hz: float in [30.0, 60.0, 120.0]:
 		up_there.call(0.25)

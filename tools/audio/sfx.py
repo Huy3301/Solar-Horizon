@@ -145,13 +145,18 @@ def pickup():
 
 @sfx()
 def shatter():
-    rng = np.random.default_rng(8); y = np.zeros(secs(1.1))
-    for i in range(46):
-        a = rng.random() ** 2.2 * .55; f = 900 * 2 ** (rng.random() * 3.0); n = secs(.22); t = tt(n)
-        x = np.sin(2 * np.pi * f * t) * np.exp(-t / rng.uniform(.015, .09)) * rng.uniform(.2, 1) / (1 + a * 3)
-        k = secs(a); y[k:k + n] += x
-    y += mixdown(len(y), (0, thump(.5, 210, 80, .09, 2, 1.2, 200, 3500), 2.2), (0, hiss(.5, 1800, 8000, 6, .002, .45), .9))
-    return peak(room(y, .9, .25), 0.75)
+    """Damped crumbling stone with a few brittle chips above it."""
+    n = secs(.76)
+    rubble = noise(n, band(220, 1500, 1.6), 318)
+    chips = noise(n, band(1150, 3500, 1.8), 319)
+    y = thump(.76, 137, 48, .084, 8, .22, 130, 1200) * .42
+    t = tt(n)
+    rng = np.random.default_rng(8)
+    for at in sorted(rng.uniform(.009, .27, 12)):
+        y += rubble * contact(t - at, .003, rng.uniform(.012, .027)) * rng.uniform(.10, .27)
+        y += chips * contact(t - at, .0015, .012) * rng.uniform(.04, .09)
+    return level(filt(fade(y, .002, .054), lp(4200)), -23, .46)
+
 
 def contact(t, attack, release):
     """A strike with a short attack and a longer decay. Silent before t=0."""
@@ -161,16 +166,13 @@ def contact(t, attack, release):
 
 @sfx(4)
 def land_foot():
-    # Both heels arrive together. The ankle stops and suit follow as the knees bend.
-    n = secs(.54)
+    n = secs(.48)
     t = tt(n) - .012
-    body = np.sin(2 * np.pi * (48 * t + 1.37 * (1 - np.exp(-t / .018))))
-    y = (body + .45 * noise(n, band(55, 380), 301)) * contact(t, .003, .067)
-    y += .14 * noise(n, band(1700, 6200), 302) * contact(t, .001, .010)
-    y += .24 * noise(n, band(440, 1660), 303) * contact(t - .057, .002, .027)
-    y += .21 * noise(n, band(190, 1070), 304) * (contact(t - .09, .05, .094) + .44 * contact(t - .16, .006, .043))
-    return level(fade(y, .001, .045), -19, .74)
-
+    heels = thump(.48, 86, 47, .063, 301, .20, 120, 600)
+    scuff = noise(n, band(240, 1450, 1.8), 302)
+    y = heels * contact(t, .006, .11)
+    y += .22 * scuff * (contact(t - .02, .013, .043) + .40 * contact(t - .085, .018, .064))
+    return level(filt(fade(y, .003, .036), lp(3400)), -26, .44)
 
 @sfx()
 def hurt():

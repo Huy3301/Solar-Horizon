@@ -218,6 +218,7 @@ pip install numpy scipy numba opencv-python-headless pillow tifffile imagecodecs
 | Larger shapes: fins, basalt steps, slabs of ice | `python tools/models/outcrops.py assets/scatter work` |
 | Plants | `python tools/models/plants.py assets/scatter work` |
 | Ship, astronaut | `python tools/models/ship.py assets/models work bake`, the same with `astronaut.py` |
+| Meridian hull, hatch and relay | `blender -b --python-exit-code 1 --python tools/models/meridian.py -- assets/models` |
 | AURORA, Flight Control and Kestrel | `blender -b --python-exit-code 1 --python tools/models/aurora.py -- assets/models` |
 | Cockpit and ship upgrades | `python tools/models/cockpit.py assets/models` and `python tools/models/fittings.py assets/models` |
 | Base, relics, relays, crystals | `python tools/models/props.py assets/models work all` |

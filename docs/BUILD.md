@@ -136,6 +136,9 @@ Gradle build and is not set up here.
 
 ## Continuous integration
 
+With Android SDK build tools available, the APK build compresses large textures that benefit from
+ZIP compression, then realigns and signs the package. Texture data stays byte-for-byte identical.
+
 `.github/workflows/ci.yml` runs on pushes to `main` and to branches that start with `claude/`, on pull requests to
 `main`, and by hand (*Actions → CI → Run workflow*). It runs everything under *Check*, builds the APK with the test key and
 keeps it as the artifact `SolarHorizon-test-apk`. Runs started by a push or by hand also attach

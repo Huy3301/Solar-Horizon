@@ -63,6 +63,13 @@ if [ ! -s "$APK" ] || grep -nE "SCRIPT ERROR|Parse Error|Project export for pres
 	echo "EXPORT FAILED"; exit 1
 fi
 
+SIGNER=$(command -v apksigner || ls -d "${ANDROID_HOME:-/nonexistent}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
+ALIGNER="$(dirname "${SIGNER:-.}")/zipalign"
+if [ ! -x "$ALIGNER" ]; then ALIGNER=$(command -v zipalign || true); fi
+if [ -n "$SIGNER" ] && [ -n "$ALIGNER" ]; then
+	python3 tools/compact_apk.py "$APK" "$ALIGNER" "$SIGNER"
+fi
+
 # What a phone would refuse, or what would make it stutter.
 echo "== check"
 python3 - "$APK" <<'PY'
@@ -103,7 +110,6 @@ print('%d files, %s, %d baked shader files' % (len(names), ', '.join(libs), len(
 sys.exit('\n'.join(bad) if bad else 0)
 PY
 [ -n "${PLAIN_GODOT:-}" ] || python3 tools/patch_engine.py --check "$APK"
-SIGNER=$(command -v apksigner || ls -d "${ANDROID_HOME:-/nonexistent}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
 if [ -n "$SIGNER" ]; then
 	"$SIGNER" verify --verbose "$APK" 2>/dev/null | grep -E "^Verifie[sd]"
 	BY=$("$SIGNER" verify --print-certs "$APK" 2>/dev/null | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')

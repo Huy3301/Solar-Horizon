@@ -46,6 +46,11 @@ func _init() -> void:
 static func drive_intensity(speed: float) -> float:
 	return clampf(remap(log(maxf(speed, 1.0)), log(1500.0), log(4.0e6), 0.15, 1.0), 0.0, 1.0)
 
+## In camera space, so looking aside makes the vanishing point move with the flight path.
+func aim_along(direction: Vector3, dt: float) -> void:
+	var goal := Quaternion(Vector3.FORWARD, direction)
+	basis = Basis(basis.get_rotation_quaternion().slerp(goal, 1.0 - exp(-dt * 8.0)))
+
 ## Sends a band of light back toward the pilot as the Drive engages or disengages.
 func pulse(strength: float) -> void:
 	_pulse_age = 0.0

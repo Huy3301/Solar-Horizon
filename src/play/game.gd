@@ -329,6 +329,7 @@ func begin(resume: bool) -> void:
 	hero.appear(on_foot)
 	cam.switch(CameraRig.Mode.FOOT if on_foot else CameraRig.Mode.SHIP, 2.2)
 	locked = 1.6
+	_resume_signal()
 	story.begin(resume)
 	objective_changed.emit()
 	mode_changed.emit()
@@ -382,10 +383,12 @@ func step(dt: float) -> void:
 	if playing:
 		scanner.tick(dt)
 		story.tick(dt)
-		if signal_target and site.relay and site.relay.state == Relay.State.RUNNING:
-			stop_tracking()
+		if site and site.relay and site.relay.state == Relay.State.RUNNING:
+			signal_target = null
 		if tracked:
 			_update_tracking()
+		elif signal_target == null and state.expedition == world.ref.id:
+			_resume_signal()
 		if course == world.ref.id and near_site(NEAR):
 			course = ""
 		if course == "":
@@ -546,15 +549,35 @@ func track(upgrade: String, item: String) -> void:
 func can_explore() -> bool:
 	return on_foot and near_site(NEAR) and site.data.has("expedition") and not (site.relay and site.relay.state == Relay.State.RUNNING)
 
+## Select a field route and plot a flight only if the landing site is elsewhere.
+func follow_expedition(body_id: String) -> bool:
+	if state.missing_signals(body_id).is_empty():
+		return false
+	if (body_id != world.ref.id or not near_site(NEAR)) and not set_course(body_id):
+		return false
+	stop_tracking()
+	state.expedition = body_id
+	_resume_signal()
+	save_soon()
+	return true
+
 func trace_signal() -> void:
-	if not can_explore():
+	if can_explore():
+		follow_expedition(site.body_id)
+
+func clear_expedition() -> void:
+	state.expedition = ""
+	signal_target = null
+	save_soon()
+
+func _resume_signal() -> void:
+	if not can_explore() or site.body_id != state.expedition or tracked:
 		return
 	var left := state.missing_signals(site.body_id)
 	if left.is_empty():
 		return
 	for thing in site.things:
 		if thing.codex == left[0]:
-			stop_tracking()
 			signal_target = thing
 			return
 
@@ -659,6 +682,11 @@ func _atmospherics(dt: float) -> void:
 			k = clampf((ship.speed - 260.0) / 3000.0, 0.0, 0.3)
 		warm = ship.heat
 	warp.set_level(k, warm, dt)
+	if warp.visible:
+		var path := ship.vel.normalized() if ship.phase == Ship.Phase.DRIVE and ship.vel.length_squared() > 1.0 else ship.forward()
+		warp.aim_along(cam.basis.transposed() * path, dt)
+	else:
+		warp.basis = Basis.IDENTITY
 	wisps.tick(world, cam.position)
 	drifting.tick(world, cam.position)
 	if ship.heat > 0.15 and not on_foot:
@@ -715,6 +743,7 @@ func leave_ship() -> void:
 	hero.oxygen = 1.0
 	hero.health = 1.0
 	_set_foot(true, true)
+	_resume_signal()
 	cam.aim = _first_look(side)
 	hero.face = level(cam.aim)
 	cam.switch(CameraRig.Mode.FOOT, 2.2 if vista.on() else 1.3)
@@ -1118,8 +1147,8 @@ func _on_scan(id: String, tag: String, item: String, fresh: bool) -> void:
 	if fresh and id in field.get("sites", []):
 		var left := state.missing_signals(site.body_id)
 		if left.is_empty():
-			if signal_target:
-				stop_tracking()
+			if state.expedition == site.body_id:
+				clear_expedition()
 			var item_id: String = field["reward"]
 			state.add(item_id, 4)
 			var total := state.expeditions_done()
@@ -1128,8 +1157,9 @@ func _on_scan(id: String, tag: String, item: String, fresh: bool) -> void:
 			Sfx.play("upgrade")
 		else:
 			if signal_target:
-				trace_signal()
-			toast.emit("codex", Db.codex(id)["name"], "Second signal located" if signal_target else "Track the second signal on the map")
+				signal_target = null
+				_resume_signal()
+			toast.emit("codex", Db.codex(id)["name"], "Second signal located" if signal_target else "See the next signal in Expeditions")
 			Sfx.play("discover")
 		save_soon()
 	elif fresh:

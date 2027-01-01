@@ -4,7 +4,7 @@
     "pad": [0, 0], "heading": 20, "spawn": [37, -13, 262],
     "flats": [[0, 0, 120, 230]],
     "paint": {"at": [0, 0], "size": 230, "a": [0.285, 0.205, 0.13, 0.95, 0], "b": [0.15, 0.112, 0.075, 0.9, 0], "bare": "a"},
-    "expedition": {"name": "Night shift", "sites": ["earth_signal", "earth_find"], "reward": "carbon"},
+    "expedition": {"name": "Night shift", "brief": "The last night crew at Adelaide recorded a sudden gust off the gulf. Pick up their final report and find out which instrument heard it next.", "sites": ["earth_signal", "earth_find"], "reward": "carbon"},
     "props": [
       {"m": "base_pad", "x": 0, "z": 0, "on": "pad"},
       {"m": "base_hangar", "x": -62, "z": -26, "r": 250, "dust": 0.1},
@@ -32,7 +32,7 @@
     "pad": [70, 40], "heading": 300,
     "flats": [[0, 0, 16, 40], [70, 40, 20, 44], [-190, -150, 24, 60]],
     "paint": {"at": [18, 10], "size": 230, "a": [0.042, 0.041, 0.039, 0.95, 0], "b": [0.092, 0.091, 0.087, 0.95, 0], "bare": "a"},
-    "expedition": {"name": "Quiet ground", "sites": ["moon_signal", "moon_find"], "reward": "helium"},
+    "expedition": {"name": "Quiet ground", "brief": "Something trips an old seismic station at every lunar dawn. Follow the readings to find what is moving in the quiet.", "sites": ["moon_signal", "moon_find"], "reward": "helium"},
     "props": [
       {"m": "apollo", "x": 0, "z": 0, "r": 20, "codex": "apollo11", "tag": "relic"},
       {"m": "beacon", "x": 54, "z": 40, "r": 0}, {"m": "beacon", "x": 86, "z": 40, "r": 0},
@@ -52,7 +52,7 @@
     "flats": [[0, 0, 12, 40], [60, 60, 20, 48], [-220, 130, 24, 64]],
     "paint": {"at": [-12, 8], "size": 240, "a": [0.08, 0.038, 0.024, 0.92, 0], "b": [0.062, 0.047, 0.04, 0.9, 0], "bare": "ab"},
     "rocks": [{"m": "fin1", "x": -13, "z": -11, "r": 62, "s": 1.0}, {"m": "fin0", "x": -42, "z": -26, "r": 70, "s": 1.25}, {"m": "fin2", "x": 22, "z": -46, "r": 74, "s": 1.1}],
-    "expedition": {"name": "Last descent", "sites": ["mars_signal", "mars_find"], "reward": "iron"},
+    "expedition": {"name": "Last descent", "brief": "A mapping drone went down over Jezero. Find its locator and recover the survey it never sent home.", "sites": ["mars_signal", "mars_find"], "reward": "iron"},
     "props": [
       {"m": "perseverance", "x": 0, "z": 0, "r": 60, "codex": "perseverance", "tag": "relic", "dust": 0.75},
       {"m": "beacon", "x": 44, "z": 60, "r": 0}, {"m": "beacon", "x": 76, "z": 60, "r": 0},
@@ -86,7 +86,7 @@
     "flats": [[40, 40, 20, 50], [180, -170, 24, 64]],
     "paint": {"at": [96, -50], "size": 350, "a": [0.165, 0.08, 0.045, 0.8, 0.05], "b": [0.4, 0.62, 0.8, 0.26, 1.0], "bare": "a"},
     "rocks": [{"m": "slab0", "x": 128, "z": -66, "r": 30, "s": 1.2}, {"m": "slab1", "x": 76, "z": -34, "r": 200, "s": 1.1}, {"m": "slab2", "x": 146, "z": -142, "r": 60, "s": 1.2}, {"m": "slab0", "x": 196, "z": -196, "r": 130, "s": 1.5}, {"m": "slab1", "x": -8, "z": -18, "r": 300, "s": 1.4}],
-    "expedition": {"name": "Under the ice", "sites": ["europa_signal", "europa_find"], "reward": "ice"},
+    "expedition": {"name": "Under the ice", "brief": "A frozen drill is still listening to the crust. Follow its readings to see what Jupiter’s pull is doing to the ice.", "sites": ["europa_signal", "europa_find"], "reward": "ice"},
     "props": [
       {"m": "beacon", "x": 24, "z": 40, "r": 0}, {"m": "beacon", "x": 56, "z": 40, "r": 0}, {"m": "drill", "x": 78, "z": 70, "r": 30},
       {"m": "drill", "x": -57, "z": 74, "r": 82, "tag": "europa_signal", "codex": "europa_signal", "edge": 1.35},
@@ -103,7 +103,7 @@
     "pad": [50, 40], "heading": 300,
     "flats": [[0, 0, 18, 56, -15.5], [50, 40, 20, 50], [-160, 190, 24, 64], [-30, -24, 3, 20, 0.0], [-17, -40, 3, 18, 0.5], [-43, -8, 3, 20, 7.0]],
     "paint": {"at": [2, 2], "size": 260, "a": [0.05, 0.034, 0.02, 0.8, 0.02], "b": [0.33, 0.205, 0.105, 0.92, 0], "bare": "a"},
-    "expedition": {"name": "Rain gauge", "sites": ["titan_signal", "titan_find"], "reward": "tholin"},
+    "expedition": {"name": "Rain gauge", "brief": "The coast looks dry, but an old gauge logged a burst of methane rain. Follow the overflow reading to see what the storm left behind.", "sites": ["titan_signal", "titan_find"], "reward": "tholin"},
     "props": [
       {"m": "huygens", "x": 0, "z": 0, "r": 30, "codex": "huygens", "tag": "relic", "dust": 0.3, "edge": 1.0},
       {"m": "beacon", "x": 34, "z": 40, "r": 0}, {"m": "beacon", "x": 66, "z": 40, "r": 0},
@@ -121,7 +121,7 @@
     "pad": [0, 150], "heading": 0,
     "flats": [[0, 150, 22, 60], [0, 0, 46, 110], [48, 96, 10, 30]],
     "paint": {"at": [0, 66], "size": 330, "a": [0.22, 0.095, 0.05, 0.9, 0], "b": [0.95, 0.95, 0.93, 0.6, 0.2], "bare": "ab"},
-    "expedition": {"name": "Cold storage", "sites": ["pluto_signal", "pluto_find"], "reward": "nitrogen"},
+    "expedition": {"name": "Cold storage", "brief": "A depot on Sputnik Planitia lost a layer of nitrogen frost. Read the archive and follow the trace to where it settled.", "sites": ["pluto_signal", "pluto_find"], "reward": "nitrogen"},
     "props": [
       {"m": "gate", "x": 0, "z": 0, "r": 0, "tag": "gate", "codex": "gate"},
       {"m": "newhorizons", "x": 48, "z": 96, "r": 200, "codex": "newhorizons", "tag": "relic"},

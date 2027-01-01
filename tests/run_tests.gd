@@ -294,6 +294,33 @@ func test_frontiers() -> void:
 	root.add_child(h)
 	await process_frame
 	h.title.visible = false
+	h.open("mission")
+	await _settle(g, h)
+	for b: Button in h.tablet._page.find_children("*", "Button", true, false):
+		if b.text.begins_with("Expeditions"):
+			b.pressed.emit()
+			break
+	await _settle(g, h)
+	check(h.tablet.current == "expeditions", "the Journey button opens the field log")
+	_inspect(h, Vector2(1280, 576), "local expedition")
+	h.tablet.show_page("expeditions", "pluto")
+	await _settle(g, h)
+	_inspect(h, Vector2(1280, 576), "locked expedition")
+	check(not g.follow_expedition("pluto") and g.course.is_empty() and g.state.expedition.is_empty(),
+			"a locked expedition cannot replace the plotted course")
+	var course_button := false
+	h.tablet.show_page("expeditions", "moon")
+	await _settle(g, h)
+	for b: Button in h.tablet._page.find_children("*", "Button", true, false):
+		if b.text == "Set course":
+			course_button = true
+			b.pressed.emit()
+			break
+	check(course_button and g.course == "moon" and g.state.expedition == "moon" and g.signal_target == null,
+			"the log plots travel and saves the field route without pointing to a remote signal")
+	g.clear_expedition()
+	g.course = ""
+	h.tablet.dismiss()
 	h.open("map")
 	for body: String in Db.landings():
 		g.state.learn(body)
@@ -326,9 +353,9 @@ func test_frontiers() -> void:
 		g.scanner.tick(2.0)
 		check(g.scanner.revealed.has(first), "a stock scan reaches the first signal from the pad on " + body)
 		g._set_foot(false)
-		check(g.signal_target == null, "boarding ends the local route on " + body)
-		g._set_foot(true)
-		g.trace_signal()
+		check(g.signal_target == null and g.state.expedition == body, "boarding hides the marker and keeps the field route on " + body)
+		g.leave_ship()
+		check(g.signal_target == first, "exiting the ship resumes the pinned route on " + body)
 		var start := g.site.pad
 		for signal_id: String in site["expedition"]["sites"]:
 			var end: Vector3 = g.site.tags[signal_id]
@@ -347,11 +374,23 @@ func test_frontiers() -> void:
 			check(g.scanner.start() and g.scanner.target == g.signal_target, "the scanner follows " + signal_id)
 			g.scanner.tick(2.0)
 			check(g.state.codex.has(signal_id), "new entry for " + signal_id)
+			if body == "earth" and signal_id == site["expedition"]["sites"][0]:
+				g.save_now()
+				var halfway := GameState.read()
+				check(halfway != null and halfway.expedition == body and halfway.codex.has(signal_id), "the chosen expedition and partial readings persist")
+				var legacy: Dictionary = halfway.to_dict()
+				legacy.erase("expedition")
+				var older := GameState.new()
+				older.from_dict(legacy)
+				check(older.expedition.is_empty() and older.codex.has(signal_id), "older saves keep discoveries without selecting an expedition")
+				g.load_game(halfway)
+				g.begin(true)
+				check(g.signal_target != null and g.signal_target.codex == site["expedition"]["sites"][1], "reloading resumes at the unread signal")
 			check(g.state.explored(body) > explored, "each scan advances exploration on " + body)
 			explored = g.state.explored(body)
 		completed += 1
 		check(g.state.expeditions_done() == completed, "field log entry for " + body)
-		check(g.signal_target == null and g.state.step == step, "the original objective returns on " + body)
+		check(g.state.expedition.is_empty() and g.signal_target == null and g.state.step == step, "the original objective returns on " + body)
 		g.scanner.start()
 		g.scanner.tick(2.0)
 		check(g.state.count(reward) == before + 4, "a repeat scan cannot farm the reward on " + body)
@@ -805,6 +844,11 @@ func test_controls() -> void:
 	check(pulse._mat.get_shader_parameter("pulse_pos") < far_pulse, "the pulse travels toward the cockpit")
 	pulse.set_level(0.0, 0.0, 0.5)
 	check(not pulse.visible, "the pulse clears when the ship returns to manual flight")
+	var path := Vector3.FORWARD.rotated(Vector3.UP, 0.7)
+	pulse.aim_along(path, 0.05)
+	check((-pulse.basis.z).angle_to(path) < 0.7 and (-pulse.basis.z).angle_to(path) > 0.2, "the warp vanishing point eases toward the flight path")
+	pulse.aim_along(path, 2.0)
+	check((-pulse.basis.z).is_equal_approx(path), "looking aside leaves the warp tunnel aligned to flight")
 	pulse.free()
 	# ---- the throttle: how far it goes must not depend on the frame rate, nor on who asks
 	for hz: float in [30.0, 60.0, 120.0]:
@@ -3098,7 +3142,7 @@ func test_layout() -> void:
 			await _settle(g, h)
 			check(("goal" if turn == 0.0 else "goal>") in h.marks.drawn, "%s: the goal is marked, looking %s (%s)" % [shape, "at it" if turn == 0.0 else "away", h.marks.drawn])
 		h.open("mission")
-		for tab: String in ["mission", "map", "workshop", "codex", "settings"]:
+		for tab: String in ["mission", "expeditions", "map", "workshop", "codex", "settings"]:
 			h.page(tab)
 			await _settle(g, h)
 			_inspect(h, view, "%s %s" % [shape, tab])

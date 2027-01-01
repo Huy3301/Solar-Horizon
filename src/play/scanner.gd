@@ -86,15 +86,17 @@ func clear() -> void:
 	busy = false
 	radius = -1.0
 
-func _wanted() -> Dictionary:
-	return game.story.current()
+## Signed distance to analysis range. Use the same boundary in the HUD and the scan.
+func distance_to_range(thing: Site.Thing, from: Vector3) -> float:
+	var point := game.site.transform * thing.pos
+	return from.distance_to(point) - thing.radius - CLOSE
 
 func _best_thing() -> Site.Thing:
 	if game.site == null:
 		return null
 	var best: Site.Thing = null
 	var score := INF
-	var want := _wanted()
+	var want := game.story.current()
 	var goal := game.destination()
 	var fwd := game.cam.forward()
 	for t: Site.Thing in game.site.things + _around():
@@ -102,12 +104,12 @@ func _best_thing() -> Site.Thing:
 			continue
 		var point := game.site.transform * t.pos
 		var to := point - origin
-		var d := maxf(to.length() - t.radius, 0.0)
-		if d > CLOSE:
+		var left := distance_to_range(t, origin)
+		if left > 0.0:
 			continue
 		if t == game.signal_target or (t.node is Deposit and point == goal):
 			return t
-		var s := d * (1.6 - 0.6 * fwd.dot(to.normalized()))
+		var s := maxf(left + CLOSE, 0.0) * (1.6 - 0.6 * fwd.dot(to.normalized()))
 		if not game.state.codex.has(t.codex):
 			s -= 14.0
 		if want.get("kind", "") == "scan" and (want["codex"] == t.codex):

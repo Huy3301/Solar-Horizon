@@ -202,7 +202,7 @@ func _action(id: String, here: String) -> Button:
 			b = Look.button("Stop tracking" if game.signal_target else "Track signal", "radar-2", true)
 			b.pressed.connect(func() -> void:
 				if game.signal_target:
-					game.stop_tracking()
+					game.clear_expedition()
 				else:
 					game.trace_signal()
 				tablet.close())

@@ -80,9 +80,10 @@ pad, and that is all. The game saves by itself, and when a call or another app c
 
 ## Frontiers · 1.2.0
 
-**Try Night shift at Adelaide Base.** On foot, open **Journey → Expeditions** or pick Earth on the map.
-Tap **Track signal**. Walk towards the orange diamond until the prompt says **Tap Scan**. The first
-reading leads to a second site. Scan both to earn four units of material and read the two logs in the Codex.
+**Try Night shift at Adelaide Base.** Open **Journey → Expeditions** to compare routes, see Drive
+requirements and read any signals you’ve decoded. On foot, tap **Track signal** and follow the orange
+diamond until the prompt says **Tap Scan**. The first reading leads to a second site. Scan both to earn
+four units of material and read the two logs.
 
 | World | Expedition | Reward |
 |---|---|---|
@@ -94,7 +95,9 @@ reading leads to a second site. Scan both to earn four units of material and rea
 | Pluto | Cold storage | Nitrogen ice |
 
 The radar symbol on the map marks unfinished expeditions. Each pair pays once, in either order.
-Board the ship or tap **Stop tracking** to resume your mission. Your readings stay in the Codex.
+Choose **Set course** in Expeditions to plot a route to another world. Your selected expedition survives
+boarding and reloading. Step out near the landing site to pick up the walk again, or use **Stop tracking**
+to clear it. Your readings stay in the Codex.
 The first completed pair unlocks **Rose** in **Workshop → Paint**. Collect all six pairs for **Aurora**.
 Each world's exploration percentage counts its world and landing site entries, local discoveries,
 survey run and any relay or waystone.

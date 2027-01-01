@@ -48,6 +48,8 @@ The orbital test drives from Adelaide, aborts and retries capture, walks through
 
 ### Session verification
 
+Godot 4.7.2 passed the full import, 3,850 automated checks including 32 orbital checks, 73 simulated touch checks and all eight campaign bot segments. The campaign was played both directly and with detours, interrupted saves and unexpected spending. The 18-world flight tour also passed. These checks ran on Linux.
+
 A save created by 1.2.4 at the Moon travel step loaded in 1.3.0 with the Moon course, selected Earth expedition, paint and 17 titanium intact. After switching to AURORA, a second save and reload kept both the new route and the selected expedition.
 
 The screenshots above are from Godot's Mobile renderer using Vulkan and llvmpipe at 1280 × 720. The approach was checked from both camera positions. A second pass checked the deck lights and gallery on Earth's night side.

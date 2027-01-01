@@ -448,7 +448,7 @@ func _tick_card(dt: float) -> void:
 	var route := game.state.expedition
 	var at_expedition := route != "" and route == game.world.ref.id and game.near_site(Game.NEAR)
 	var flying_to_expedition := route != "" and not game.on_foot and (game.course == route or at_expedition)
-	var visiting := game.docked() or game.course == Aurora.ID
+	var visiting := game.docked() or OrbitalDock.is_route(game.course)
 	var idle := not visiting and game.story.waiting > 0.0 and not racing and not game.tracked and not game.signal_target and not flying_to_expedition
 	if not idle and _step_shown != s["id"]:
 		_on_objective()
@@ -469,7 +469,10 @@ func _tick_card(dt: float) -> void:
 	if away:
 		goal = "Return to " + game.course_name(game.way_back())
 	if visiting and not racing:
-		goal = "Last light" if game.docked() and game.on_foot else "AURORA Station"
+		if game.docked() and game.on_foot:
+			goal = "The Silent Freighter" if game.state.codex.has("kestrel") else "Last light"
+		else:
+			goal = game.course_name(game.station.route if game.docked() else game.course)
 	elif racing:
 		goal = "Survey run"
 	elif game.signal_target:
@@ -486,7 +489,7 @@ func _tick_card(dt: float) -> void:
 	if racing:
 		t = "Ring %d of %d     %s\n%s" % [game.run.next + 1, game.run.points.size(), Look.time_text(game.run.clock), _survey_pace(game.run)]
 	elif visiting:
-		t = _aurora_text()
+		t = _orbital_text()
 	elif game.signal_target:
 		t = _signal_text()
 	elif game.tracked:
@@ -506,11 +509,15 @@ func _tick_card(dt: float) -> void:
 	_reword(_sub, t, dt)
 	_card.reset_size()
 
-func _aurora_text() -> String:
+func _orbital_text() -> String:
 	if game.docked():
-		return game.station.guide(game.state) if game.on_foot else "Exit ship for Flight Control or undock"
+		if game.on_foot:
+			return game.station.guide(game.state)
+		if game.course != "":
+			return "Undock for " + game.course_name(game.course)
+		return "Exit ship for the freight lift" if game.station is Freighter else "Exit ship for Flight Control or undock"
 	if game.on_foot:
-		return "Board Horizon to visit Earth orbit"
+		return "Board Horizon for " + game.course_name(game.course)
 	match game.ship.phase:
 		Ship.Phase.LANDED: return "Take off, then tap Drive"
 		Ship.Phase.TAKEOFF: return "Climbing…"

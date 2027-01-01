@@ -27,7 +27,7 @@ const TOO_DEEP := 1700.0               ## ... and where it is crushed
 const SLACK := 0.16                    ## so far the legs hang out when no weight is on them
 
 var world: World
-var station: Aurora
+var station: OrbitalDock
 var phase := Phase.LANDED
 var throttle := 0.0
 var speed := 0.0                       ## forward, m/s; can be astronomically large
@@ -385,10 +385,10 @@ func _viewpoint(b: SolarSystem.Body) -> PackedFloat64Array:
 ## of them says. Big worlds have a longer way round.
 func trip_time(id: String) -> float:
 	const DT := 0.1
-	var b := world.sol.get_body("earth" if id == Aurora.ID else id)
+	var b := world.sol.get_body(OrbitalDock.body(id))
 	var all := maxf(D3.length(world.body_offset(b, position)) - b.radius, 1.0)
-	if id == Aurora.ID and b == world.ref:
-		var distance := position.distance_to(world.from_body(Aurora.approach_point(b)))
+	if OrbitalDock.is_route(id) and b == world.ref:
+		var distance := position.distance_to(world.from_body(OrbitalDock.approach_point(b)))
 		return 6.0 + log(maxf(distance / 18.0, 1.0)) / 0.68 + log(1.0 + distance / maxf(altitude, 500.0)) / 0.7
 	var near := maxf(altitude, world.ref.radius * 0.035)
 	var x := 0.0
@@ -682,14 +682,14 @@ func _sim_drive(dt: float, c: Controls) -> void:
 			return
 	else:
 		_hover = 0.0
-	var orbital := auto_target == Aurora.ID
-	var b := world.sol.get_body("earth" if orbital else auto_target)
+	var orbital := OrbitalDock.is_route(auto_target)
+	var b := world.sol.get_body(OrbitalDock.body(auto_target))
 	var rel := world.body_offset(b, position)
 	var goal := rel
 	var on_site := auto_site.size() == 3
 	var up_here := world.up_at(position)
 	if orbital:
-		var approach := Aurora.approach_point(b)
+		var approach := OrbitalDock.approach_point(b)
 		if b == world.ref:
 			goal = D3.from3(world.from_body(approach) - position)
 		else:
@@ -744,7 +744,7 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	var nose := dir
 	if glide > 0.0:
 		var face := up_here.cross(basis.x).normalized() - up_here * 0.17 if on_site else D3.to3(D3.normalized(rel)) - basis.y * 0.13
-		if orbital and station:
+		if orbital and station and station.route == auto_target:
 			face = station.position - position
 		nose = dir.lerp(face.normalized(), glide).normalized()
 	var axis := forward().cross(nose)

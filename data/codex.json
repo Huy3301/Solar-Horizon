@@ -1,4 +1,8 @@
 {
+  "manifest": {"cat": "machine", "name": "The Silent Freighter", "text": "The last ship out of Adelaide before the blackout carried one spare traffic relay. Vale saw the array tear off over Mars. The flight record by the cargo lift bears the registry MH-17."},
+  "meridian": {"cat": "machine", "name": "Meridian", "text": "The starboard radiator broke first. The ship rolled until the freight lift faced the sun. The old yellow landing lights are still running on reserve power."},
+  "mh17": {"cat": "machine", "name": "MH-17 flight record", "text": "We vented the relay bay to starve the fire. Leave the sealed bay alone. Before using the cutter, check the pressure gauges above both hatches."},
+  "traffic": {"cat": "machine", "name": "A voice on the route", "text": "With the relay back online, Vale heard a transponder repeating a familiar registry. Somewhere in the noise, an escape pod from Meridian is still calling."},
   "aurora": {"cat": "machine", "name": "AURORA Station", "text": "The habitat spins around a fixed spine. From Flight Control the same amber lifeboat bay passes the window four times each turn. The Adelaide crew count them to time their tea."},
   "mayday": {"cat": "machine", "name": "Last light", "text": "Kestrel lost its guidance climbing out of the gulf. The pilot still has a lamp and a battery. Two short flashes ask Flight Control to light the lane with two bars."},
   "kestrel": {"cat": "machine", "name": "Kestrel", "text": "Pilot Vale came home on a light signal. When the clamps finally closed, she tapped the glass twice with her glove. Someone on the other side tapped back."},

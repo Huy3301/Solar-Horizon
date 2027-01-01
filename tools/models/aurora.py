@@ -1,71 +1,15 @@
 """Build AURORA in metres. Blender +Y runs from the landing pad towards the habitat."""
-import bpy
 import math
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import bake_vertex_ao, box, cyl, export, join, lathe, paint, reset, tube
+from lib import cyl, export, reset
+from dock_parts import (band, bar, coat, finish, label, modules, panel,
+                        gold, graphite, ice, metal, porcelain, rubber, saffron, solar, white)
 
 reset()
 out = sys.argv[-1]
-porcelain = (.88, .9, .91)
-metal = (.48, .55, .62)
-graphite = (.16, .21, .28)
-rubber = (.055, .076, .12)
-solar = (.13, .22, .44)
-saffron = (.99, .51, .11)
-ice = (.32, .90, 1.)
-white = (.94, .98, 1.)
-gold = (.91, .69, .35)
-parts = []
-modules = []
-
-
-def finish(name, reach):
-    section = join(parts, name)
-    bake_vertex_ao(section, 16, reach, .88)
-    modules.append(section)
-    parts.clear()
-
-
-def coat(obj, color, light=0):
-    shiny = color in (metal, gold, solar)
-    parts.append(paint(obj, color, .36 if shiny else .68, .58 if shiny else .11, light))
-
-
-def panel(size, center, color, bevel=0, light=0, rot=(0, 0, 0)):
-    coat(box('panel', size, center, bevel, 1, rot=rot), color, light)
-
-
-def label(text, center, size, color):
-    # Bake lettering into the same draw as the wall. Blender's built-in font faces +Z.
-    curve = bpy.data.curves.new('sign', 'FONT')
-    curve.body = text
-    curve.align_x = curve.align_y = 'CENTER'
-    curve.size = size
-    curve.resolution_u = 2
-    obj = bpy.data.objects.new('sign', curve)
-    bpy.context.collection.objects.link(obj)
-    obj.location = center
-    obj.rotation_euler.x = math.pi / 2
-    bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.select_all(action='DESELECT')
-    obj.select_set(True)
-    bpy.ops.object.convert(target='MESH')
-    coat(obj, color, 1.15)
-
-
-def bar(start, end, radius, color):
-    coat(tube('spar', [start, end], radius, 6), color)
-
-
-def band(axis, loc, radius, depth, thickness, color, light=0):
-    inner = radius - thickness
-    h = depth / 2
-    profile = [(inner, -h), (radius, -h), (radius, h), (inner, h), (inner, -h)]
-    coat(lathe('band', profile, 64, axis, loc), color, light)
-
 
 # One moving mesh centred on its axle. Yellow lifeboat bays break the rotational symmetry.
 band('Y', (0, 0, 0), 88, 12, 10, graphite)
@@ -206,6 +150,19 @@ for x in (-1.35, 0, 1.35):
     for j in range(4):
         panel((.42 + .15*j, .055, .04), (x, 36.1, 1.73 - j*.125), ice if x else saffron, light=1.4)
 finish('Gallery', 2)
+
+# The relay projects a live route board above the central desk.
+panel((5.4, .16, 2.22), (0, 36.54, 3.17), rubber, .07)
+label('TRAFFIC     /     ONLINE', (0, 36.43, 3.96), .32, ice)
+for x, planet in ((-1.9, 'EARTH'), (0, 'MOON'), (1.9, 'MARS')):
+    label(planet, (x, 36.43, 2.46), .24, white)
+    band('Y', (x, 36.43, 3.15), .32, .035, .03, ice if x < 1 else saffron, 1.3)
+    coat(cyl('world', .15, .06, (x, 36.43, 3.15), 'Y', 16), ice if x < 1 else saffron, 1.1)
+for side in (-1, 1):
+    panel((1.26, .03, .025), (.95*side, 36.44, 3.15), ice, light=1.1)
+finish('Traffic', 1)
+coat(cyl('traffic', .063, .05, (0, 0, 0), 'Y', 12), white, 2)
+finish('Contact', .1)
 
 # A two-seat rescue capsule, local origin at the centre of the pressure vessel.
 coat(cyl('shell', 2.15, 5.6, (0, 0, 0), 'Y', 16, .56, 1.25), porcelain)

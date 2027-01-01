@@ -271,7 +271,7 @@ func _lean(dt: float, up: Vector3, n: Vector3) -> void:
 ## What the pilot should know about the place.
 func word() -> String:
 	if spot.orbital:
-		return "AURORA  ·  Docking"
+		return OrbitalDock.title(spot.berth) + "  ·  Docking"
 	if spot.why != "":
 		return spot.why
 	return "Landing pad" if spot.pad else "Clear ground"

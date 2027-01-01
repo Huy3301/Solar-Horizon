@@ -165,6 +165,12 @@ func _choose() -> void:
 		use.hot = near != null
 		use.ring = 1.0 - near.left if near and near.left < 1.0 else -1.0
 		use.ring_color = Look.INK
+		var hatch := game.hatch_in_reach()
+		use.text = "Cut" if hatch != 0 else "Mine"
+		if hatch != 0:
+			use.shown = true
+			use.hot = true
+			use.ring = game.state.meridian.cut_seconds / Meridian.CUT_SECONDS if hatch > 0 else 0.0
 		scan.hot = not game.tracked and kind == "scan" and _scan_ready()
 		var call_ := pad("call")
 		call_.shown = game.can_call()

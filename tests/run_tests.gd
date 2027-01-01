@@ -475,8 +475,13 @@ func test_frontview() -> void:
 		g.cam.update(0.1, Vector2.ZERO)
 		check(g.cam.in_cockpit and g.ship.console.visible and not g.cam.get_cull_mask_value(Ship.EXTERIOR_LAYER), "the pilot sees the interior on " + body)
 		check(g.cam.position.distance_to(g.ship.transform * Ship.PILOT) < 0.001 and g.cam.forward().dot(g.ship.forward()) > 0.99, "eyes follow the nose of the ship on " + body)
-		g.cam.update(0.1, Vector2(3.1, 1.2))
-		check(g.cam.forward().dot(g.ship.forward()) > 0.0 and g.cam.forward().dot(g.ship.forward()) < 0.7, "the pilot can look through the side without looking backwards")
+		var wings := g.ship.body_node.find_child("Wings", true, false) as MeshInstance3D
+		check(wings != null and wings.mesh.get_aabb().size.x > 10.0 and wings.layers & g.cam.cull_mask != 0,
+				"the wings are still drawn through the cockpit windows on " + body)
+		for side: float in [-1.0, 1.0]:
+			g.cam.update(0.1, Vector2(5.0 * side, 0.0))
+			var local := g.ship.basis.transposed() * g.cam.forward()
+			check(side * local.x > 0.9 and local.z > 0.2, "%s: the pilot can see past ninety degrees through either window" % body)
 		Settings.cockpit = false
 		g.cam.update(0.1, Vector2.ZERO)
 		check(not g.cam.in_cockpit and not g.ship.console.visible and g.cam.get_cull_mask_value(Ship.EXTERIOR_LAYER), "return to the exterior in flight on " + body)
@@ -492,13 +497,35 @@ func test_frontview() -> void:
 		for i in 120:
 			g.cam.update(1.0 / 60.0, Vector2.ZERO)
 		var cruise := g.cam.fov
+		g.cam.update(1.0 / 60.0, Vector2(1.25, -0.21))
+		var side := g.cam._free
+		for i in 300:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(g.cam._free.is_equal_approx(side) and g.cam.can_look_ahead(), "the view holds in flight with no input")
 		g.ship.phase = Ship.Phase.DRIVE
 		g.ship.drive_elapsed = 5.0
 		g.ship.speed = 5.0e5
 		for i in 120:
 			g.cam.update(1.0 / 60.0, Vector2.ZERO)
-		check(g.cam.fov > cruise + 15.0 and (not cockpit or g.cam.forward().is_equal_approx(g.ship.forward())),
-				"Drive widens the %s view with shake disabled" % ("cockpit" if cockpit else "chase"))
+		check(g.cam.fov > cruise + 15.0 and g.cam._free.is_equal_approx(side),
+				"Drive widens the %s view without taking away the side view" % ("cockpit" if cockpit else "chase"))
+		g.cam.look_ahead()
+		g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(g.cam._free.length() > side.length() * 0.98, "look ahead starts gently")
+		for i in 60:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(g.cam._free.length() > side.length() * 0.2 and g.cam._free.length() < side.length() * 0.7,
+				"look ahead is partway through after a second")
+		g.cam.update(1.0 / 60.0, Vector2(-0.62, 0.2))
+		var held := g.cam._free
+		for i in 120:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(g.cam._free.is_equal_approx(held), "a new look input interrupts the return")
+		g.cam.look_ahead()
+		for i in 240:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(not g.cam.can_look_ahead() and (not cockpit or g.cam.forward().dot(g.ship.forward()) > 0.9999),
+				"look ahead eases all the way forward in either view")
 		g.ship.phase = Ship.Phase.FLY
 		g.ship.speed = 300.0
 		for i in 120:
@@ -2509,6 +2536,7 @@ func test_camera() -> void:
 		eye.look = Vector2(0.03, 0.01)
 		eye.watch("looking round", 0.5)
 		eye.look = Vector2.ZERO
+		g.controls.tap("look_ahead")
 		eye.watch("looking ahead again", 5.0)
 		g.controls.boost = true
 		eye.watch("boost", 1.5)

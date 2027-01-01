@@ -57,7 +57,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for d: Array in [["jump", "arrow-big-up-lines", "Jump", 46.0, true], ["use", "pick", "Mine", 38.0, true], ["scan", "radar-2", "Scan", 32.0, false],
 			["call", "rocket", "Call ship", 32.0, false], ["forward", "arrow-big-up-lines", "Forward", 46.0, true], ["boost", "flame", "Boost", 32.0, true], ["land", "arrow-bar-to-down", "Land", 36.0, false],
-			["go", "", "", 25.0, false], ["drive", "", "", 25.0, false], ["shop", "tools", "Open workshop", 25.0, false], ["map", "map-2", "", 25.0, false], ["menu", "player-pause", "", 25.0, false]]:
+			["look_ahead", "crosshair", "", 25.0, false], ["go", "", "", 25.0, false], ["drive", "", "", 25.0, false], ["shop", "tools", "Open workshop", 25.0, false], ["map", "map-2", "", 25.0, false], ["menu", "player-pause", "", 25.0, false]]:
 		var p := Pad.new()
 		p.id = d[0]
 		p.icon = d[1]
@@ -97,6 +97,7 @@ func _layout() -> void:
 	pads["shop"].c.x = rx - (192.0 if fly else 184.0 if _set == "foot" else 120.0) * k - pads["shop"].wide * 0.5
 	pads["menu"].c = Vector2(rx - 25.0 * k, margins.y + 25.0 * k)
 	pads["map"].c = Vector2(rx - 87.0 * k, margins.y + 25.0 * k)
+	pads["look_ahead"].c = Vector2(rx - 149.0 * k, margins.y + 25.0 * k)
 
 ## Where the thumbs live, and the words between them. Arrows at the edge of the screen keep out of it.
 func thumb_rects() -> Array[Rect2]:
@@ -123,13 +124,14 @@ func _wanted() -> String:
 	return "auto"
 
 func _all_gone() -> bool:
-	return _room <= 0.0 and pads.values().all(func(p: Pad) -> bool: return p.alpha <= 0.0 or p.id in ["menu", "map"])
+	return _room <= 0.0 and pads.values().all(func(p: Pad) -> bool: return p.alpha <= 0.0 or p.id in ["menu", "map", "look_ahead"])
 
 func _choose() -> void:
 	for p: Pad in pads.values():
 		p.shown = false
 	pads["menu"].shown = active and game.playing
 	pads["map"].shown = active and game.playing
+	pads["look_ahead"].shown = active and game.playing and not game.on_foot and not game.dead and game.cam.can_look_ahead()
 	_up = active and game.playing and game.locked < 1.0 and not game.dead
 	if _up and _set != _wanted():
 		_up = _all_gone()                  # until then those that go keep their places and their words

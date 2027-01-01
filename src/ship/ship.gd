@@ -117,7 +117,8 @@ func _ready() -> void:
 	_glow = ShaderMaterial.new()
 	_glow.shader = load("res://shaders/glowdisc.gdshader")
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		mi.layers = EXTERIOR_LAYER
+		if mi.name != &"Wings":
+			mi.layers = EXTERIOR_LAYER
 		if mi.name.begins_with("Glow"):
 			mi.material_override = _glow
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

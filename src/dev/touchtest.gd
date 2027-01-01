@@ -336,6 +336,28 @@ func _look_for_mark() -> void:
 				n += 1
 	check("the goal is marked in the picture", n > 60.0 * k * k, "%d orange pixels, %s" % [n, game.story.current()["id"]])
 
+func _look_from_cockpit(view: Vector2) -> void:
+	var was := Settings.cockpit
+	Settings.cockpit = true
+	await seconds(0.2)
+	var from := view * Vector2(0.61, 0.40)
+	var to := from + Vector2(320.0, 32.0)
+	touch(2, from, true)
+	await slide(2, from, to, 8)
+	touch(2, to, false)
+	await seconds(0.3)
+	var away := game.cam._free
+	check("dragging reaches the side window", game.cam.in_cockpit and absf(away.x) > PI * 0.5)
+	await seconds(3.0)
+	check("the side view stays after lifting a finger", game.cam._free.is_equal_approx(away))
+	if await tap_pad("look_ahead"):
+		await seconds(1.0)
+		var part := game.cam._free.length() / maxf(away.length(), 0.001)
+		check("Look ahead eases back through the window", part > 0.2 and part < 0.7)
+		await seconds(3.2)
+		check("the camera points ahead again", not game.cam.can_look_ahead() and game.cam.forward().dot(game.ship.forward()) > 0.9999)
+	Settings.cockpit = was
+
 func _ship(s: Vector2) -> void:
 	var stick := Vector2(150, s.y - 130)
 	game.hero.place(game.ship.position + game.ship.basis.x * 6.5, -game.ship.basis.x)
@@ -364,6 +386,7 @@ func _ship(s: Vector2) -> void:
 	touch(1, hud.touch.pads["boost"].c, false)
 	touch(0, stick + Vector2(0, -55), false)
 	check("stick and BOOST climb", game.ship.altitude > up0 + 150.0, "%.0f m" % (game.ship.altitude - up0))
+	await _look_from_cockpit(s)
 	await seconds(1.0)
 	if hud.touch.pads["land"].shown:
 		await tap_pad("land")

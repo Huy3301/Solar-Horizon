@@ -374,6 +374,8 @@ func step(dt: float) -> void:
 	cam.solids = _solids()
 	cam.subject = _subject()
 	story.hush = vista.on()
+	if controls.take("look_ahead"):
+		cam.look_ahead()
 	cam.update(dt, controls.look)
 	world.update_view(cam.position, dt, -cam.basis.z)
 	_contact()

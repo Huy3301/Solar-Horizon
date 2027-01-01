@@ -102,7 +102,9 @@ The first completed pair unlocks **Rose** in **Workshop → Paint**. Collect all
 Each world's exploration percentage counts its world and landing site entries, local discoveries,
 survey run and any relay or waystone.
 
-Turn on **Settings → Cockpit in flight** to look around from the pilot's seat in manual flight and Drive.
+Turn on **Settings → Cockpit in flight** to look out the side windows from the pilot's seat in manual flight
+and Drive. The flight camera holds the angle you leave it at. Tap the crosshair next to the map, press
+`H`, or click the right stick to ease back to the forward view. A new look input interrupts the return.
 The camera moves outside for landing. The Workshop shows how each engine, Drive or shield upgrade
 changes the ship. Existing saves equip the parts automatically.
 
@@ -117,6 +119,7 @@ The left thumb moves, the right thumb looks, and the buttons change with what yo
 |---|---|---|---|
 | Walk, steer | Left side of the screen, anywhere | `W A S D` or arrows | Left stick |
 | Look | Right side of the screen, drag | `I J K L` | Right stick |
+| Look ahead in flight | Crosshair next to the map | `H` | Right stick click |
 | Run, boost | Stick past its edge, **Boost** | `Shift` | `LB` or press the left stick |
 | Jump, then hold for the jetpack | **Jump** | `Space` | `A` |
 | Board, touch | The button with that word | `E` | `X` |

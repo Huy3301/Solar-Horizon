@@ -98,6 +98,13 @@ for side in (-1, 1):
 # A battered registry panel by the freight lift.
 panel((3.6, 1.35, 1.02), (0, 18, .5), rust, .16)
 panel((3.35, .21, 1.23), (0, 18.1, 1.42), rubber, .055)
+for side in (-1, 1):
+    panel((.13, .21, 1.32), (side*1.68, 18.04, 1.4), metal, .035)
+    panel((.45, .28, .74), (side*1.39, 17.93, .6), graphite, .05)
+for i in range(8):
+    panel((.16, .038, .15), (-1+i*.28, 17.92, .49), gold, rot=(0, .45, 0))
+for i in range(4):
+    panel((.07, .047, .67), (1.04+i*.13, 17.95, 1.67-i*.08), graphite, rot=(0, .47, 0))
 label('MH - 17', (0, 17.97, 1.58), .58, gold)
 label('FLIGHT   RECORD', (0, 17.97, 1.14), .22, white)
 for side in (-1, 1):
@@ -128,6 +135,9 @@ for sign in (-1, 1):
     panel((.19, .14, 2.5), (6+sign*1.72, 31.46, 1.76), metal)
 panel((3.66, .08, .08), (6, 31.44, 1.02), saffron, light=1.4)
 finish('Hatch', 1)
+# Origin on the first fastener. Local X scale records the length of the cut.
+panel((3.6, .05, .085), (1.8, 0, 0), white, light=1.8)
+finish('Seam', .1)
 panel((2.12, .33, 1.35), (6, 32.1, 1.73), gold, .15)
 for i in range(6):
     panel((.19, .24, 1), (5.3+i*.28, 31.85, 1.73), graphite, .04)

@@ -12,9 +12,9 @@ var _details := Look.column(10)
 func _ready() -> void:
 	add_theme_constant_override("separation", 18)
 	var catalog := Db.expeditions()
-	if picked not in catalog:
+	if picked not in catalog and picked != Freighter.ID:
 		picked = game.state.expedition
-	if picked not in catalog:
+	if picked not in catalog and picked != Freighter.ID:
 		var here := game.world.ref.id
 		picked = here if here in catalog else catalog[0]
 		if here not in catalog:
@@ -25,7 +25,7 @@ func _ready() -> void:
 	var index := Look.column(10)
 	index.custom_minimum_size.x = 216
 	index.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	index.add_child(Look.label("%d of %d complete" % [game.state.expeditions_done(), catalog.size()], "num_s", 17, Look.CYAN))
+	index.add_child(Look.label("Field logs   %d / %d" % [game.state.expeditions_done(), catalog.size()], "num_s", 17, Look.CYAN))
 	index.add_child(Look.scroller(_entries))
 	add_child(index)
 	var card := Look.panel(Look.CARD, 24, Vector2(22, 18))
@@ -39,6 +39,12 @@ func _fill() -> void:
 	for c in _entries.get_children() + _details.get_children():
 		c.get_parent().remove_child(c)
 		c.queue_free()
+	var orbital := Look.button("Orbital log", "rocket", picked == Freighter.ID)
+	orbital.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	orbital.pressed.connect(func() -> void:
+		picked = Freighter.ID
+		_fill.call_deferred())
+	_entries.add_child(orbital)
 	for body: String in Db.expeditions():
 		var entry: Dictionary = Db.site(body)["expedition"]
 		var world_name: String = Db.codex(body)["name"]
@@ -52,6 +58,9 @@ func _fill() -> void:
 			picked = body
 			_fill.call_deferred())
 		_entries.add_child(b)
+	if picked == Freighter.ID:
+		_orbital_log()
+		return
 	var site_data := Db.site(picked)
 	var field: Dictionary = site_data["expedition"]
 	var readings: Array = field["sites"]
@@ -121,3 +130,64 @@ func _main_action() -> Button:
 			if hint != "":
 				tablet.hud.toast("info", Db.site(picked)["expedition"]["name"], hint))
 	return b
+
+func _orbital_log() -> void:
+	var st := game.state
+	var route := Aurora.ID
+	var next := "Dock at AURORA above Earth and listen at the Flight Control desk."
+	var cargo := "Awaiting assignment"
+	var title := "Last light"
+	if st.codex.has("mayday"):
+		next = "Look for the console that matches Vale's distress signal."
+	if st.codex.has("kestrel"):
+		title = "The Silent Freighter"
+		next = "Return to the Flight Control desk for Vale's briefing."
+		var m := st.meridian
+		if m.stage in [Meridian.Stage.SEARCH, Meridian.Stage.IDENTIFIED, Meridian.Stage.OPEN]:
+			route = Freighter.ID
+			cargo = "On Meridian"
+		match m.stage:
+			Meridian.Stage.SEARCH:
+				next = "Dock at the wreck above Mars. Find MH-17 by the landing circle."
+			Meridian.Stage.IDENTIFIED:
+				next = "Cut the vented hatch. The gauge must read zero.   %d%% cut" % floori(100.0 * m.cut_seconds / Meridian.CUT_SECONDS)
+			Meridian.Stage.OPEN:
+				next = "Lift the relay from the exposed mount on Meridian."
+			Meridian.Stage.ABOARD:
+				next = "Install the relay at the central desk in Flight Control."
+				cargo = "Aboard Horizon   ·   protected"
+			Meridian.Stage.INSTALLED:
+				next = "Traffic restored. The display at AURORA is live again."
+				cargo = "Installed at AURORA"
+	_details.add_child(Look.eyebrow("Orbital log", Look.CYAN, 14))
+	_details.add_child(Look.paragraph(title, 29, Look.INK))
+	var log := Look.column(8)
+	_details.add_child(Look.scroller(log))
+	log.add_child(Look.paragraph(next, 18, Look.ORANGE))
+	if st.codex.has("kestrel"):
+		log.add_child(Look.fact("Traffic relay", cargo))
+	for key: String in ["traffic", "mh17", "manifest", "kestrel", "mayday"]:
+		if st.codex.has(key):
+			log.add_child(Look.rule())
+			log.add_child(Look.label(Db.codex(key)["name"], "semi", 17, Look.CYAN))
+			log.add_child(Look.paragraph(Db.codex(key)["text"], 16))
+	var actions := Look.row(6)
+	_details.add_child(actions)
+	var map := Look.quiet("Map", "planet")
+	map.pressed.connect(func() -> void: tablet.show_page("map", OrbitalDock.body(route)))
+	actions.add_child(map)
+	actions.add_child(Look.spacer())
+	if not game.can_visit(route):
+		var upgrade := Look.button("Upgrade Drive", "", true)
+		upgrade.pressed.connect(func() -> void: tablet.show_page("workshop", "drive"))
+		actions.add_child(upgrade)
+	elif game.docked() and game.station.route == route:
+		var resume := Look.button("Resume", "", true)
+		resume.pressed.connect(tablet.close)
+		actions.add_child(resume)
+	else:
+		var plot := Look.button("Plot " + game.course_name(route), "", true)
+		plot.pressed.connect(func() -> void:
+			if game.set_course(route):
+				tablet.close())
+		actions.add_child(plot)

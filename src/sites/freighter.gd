@@ -9,6 +9,7 @@ const VENTED := Vector3(6, 1.4, -31.5)
 
 var _hatch: MeshInstance3D
 var _relay: MeshInstance3D
+var _seam: MeshInstance3D
 var _opening := 0.0
 
 func build(w: World) -> void:
@@ -18,6 +19,8 @@ func build(w: World) -> void:
 	var model := Props.spawn("meridian", Props.material(0.0, Vector3.ZERO, {"grime": 0.62}))
 	add_child(model)
 	_hatch = model.find_child("Hatch", true, false)
+	_seam = model.find_child("Seam", true, false)
+	_seam.position = Vector3(4.2, 1.02, -31.37)
 	_relay = model.find_child("Relay", true, false)
 	_box(Vector3(0, -1, -11), Vector3(19.5, 1, 30))
 	_box(Vector3(0, 2, 18.4), Vector3(19, 2, 0.3))
@@ -68,4 +71,8 @@ func _animate(dt: float, st: GameState) -> void:
 	_opening = move_toward(_opening, 1.0, dt * 1.55) if st.meridian.stage >= Meridian.Stage.OPEN else 0.0
 	_hatch.position.y = -3.3 * smoothstep(0.0, 1.0, _opening)
 	_hatch.visible = _opening < 1.0
+	_seam.visible = _opening < 1.0 and st.meridian.cut_seconds > 0.0
+	if _seam.visible:
+		_seam.position.y = 1.02 + _hatch.position.y
+		_seam.scale.x = maxf(st.meridian.cut_seconds / Meridian.CUT_SECONDS, 0.001)
 	_relay.visible = st.meridian.stage < Meridian.Stage.ABOARD

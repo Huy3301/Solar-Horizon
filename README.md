@@ -17,6 +17,7 @@ at one fiftieth of their real size, and stand where they will really be on 16 Au
 | ![Jupiter over the ice of Europa](docs/europa.jpg) | ![Galle Station over the clouds of Neptune](docs/station.jpg) |
 | ![Saturn](docs/saturn.jpg) | ![Huygens on the shore of Titan](docs/titan.jpg) |
 | ![The ice jets of Enceladus](docs/enceladus.jpg) | ![Tokyo at night](docs/night.jpg) |
+| ![AURORA above South Australia](docs/aurora-cockpit.jpg) | ![Inside Flight Control](docs/aurora-gallery.jpg) |
 | ![The solar map](docs/map.jpg) | ![The workshop](docs/workshop.jpg) |
 
 All pictures are from the running game, with the screen a player sees.
@@ -69,7 +70,7 @@ orange marker always shows where to go next, and if you wander off to other worl
 * On foot, open **Workshop**, choose an upgrade and tap **Find** for a missing material available nearby.
   The orange marker guides you to the deposit. It moves to the next one when the first runs out.
   Your mission marker returns when you have enough, board the ship or tap **Stop tracking**.
-* **A codex** with 70 entries, including the field logs from six optional expeditions.
+* **A codex** with 73 entries, including the field logs from six optional expeditions.
 * **Survey runs:** timed flights through rings on all 18 worlds. Fly through the blue ring to start.
   Guidance follows the orange rings, then returns to your plotted course. Each split shows how far ahead
   or behind you are for the next medal. After gold, chase your personal best.
@@ -77,6 +78,20 @@ orange marker always shows where to go next, and if you wander off to other worl
 
 You cannot lose what you have collected. Running out of oxygen or hitting a mountain takes you back to the ship or the
 pad, and that is all. The game saves by itself, and when a call or another app comes in between, it waits in its menu.
+
+## Orbital · 1.3.0
+
+**AURORA Station** is open to the starter ship. Pick **Map → Earth → AURORA Station**, take off and tap
+**Drive**. The ship stops with the berth in view. Tap **Dock** to come in, or fly the approach by hand.
+Look for the lit side of the deck. Dock becomes available within 650 m on the approach side, at least
+9 m above the pad and at 70 m/s or slower. **Stop** breaks off the approach before final capture.
+
+**Last light** starts in Flight Control. Exit the ship and follow the deck lights through the central door.
+Your boots grip the deck automatically. Listen at the desk, then compare the pilot's signal with the
+consoles by the windows. Watch the rescue through the glass. You can leave and continue from your save.
+
+Walk back to Horizon, board and tap **Undock**. For Adelaide, choose **Map → Earth → Set course to the pad**.
+The [roadmap](docs/ROADMAP.md) and [field notes](docs/ORBITAL.md) track the rest of the expansion.
 
 ## Frontiers · 1.2.0
 
@@ -122,11 +137,11 @@ The left thumb moves, the right thumb looks, and the buttons change with what yo
 | Look ahead in flight | Crosshair next to the map | `H` | Right stick click |
 | Run, boost | Stick past its edge, **Boost** | `Shift` | `LB` or press the left stick |
 | Jump, then hold for the jetpack | **Jump** | `Space` | `A` |
-| Board, touch | The button with that word | `E` | `X` |
+| Board, touch, listen, link | The button with that word | `E` | `X` |
 | Scan | **Scan** | `C` | `Y` |
 | Mine | **Mine**, hold | `F` | `RT` |
 | Accelerate, release to hover | Hold **Forward** | Hold `R` | Hold `RT` |
-| Take off, land, stop landing | **Take off**, **Land**, **Stop** | `G` | `B` |
+| Take off, land, dock, undock, stop landing | **Take off**, **Land**, **Dock**, **Undock**, **Stop** | `G` | `B` |
 | Move the landing spot | Stick, while landing | `W A S D` or arrows | Left stick |
 | Fly to the chosen world, stop | **Drive to …**, **Stop here** | `T` | D-pad up |
 | Map, menu | Top right | `M`, `Esc` | Back, Start |
@@ -136,7 +151,7 @@ from the top first and it works.
 
 Menus are for fingers, also with a gamepad connected. On a computer the mouse is a finger.
 
-Three things worth knowing:
+Flight tips
 
 * **Land does the landing.** Tap it and take your hands off. The ship finds the pad by itself, or level ground if there
   is no pad around. A ring shows where it will stand. If you like another spot better, push the stick and the ring moves;

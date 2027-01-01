@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "orbital", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "orbital", "salvage", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -541,6 +541,42 @@ func test_frontview() -> void:
 	Settings.cockpit = was
 	g.queue_free()
 	await process_frame
+
+func test_salvage() -> void:
+	GameState.erase()
+	var st := GameState.new()
+	var old := st.to_dict()
+	old.erase("meridian")
+	st.meridian.accept()
+	st.from_dict(old)
+	check(st.meridian.stage == Meridian.Stage.UNASSIGNED, "pre-salvage saves have a full wreck")
+	st.expedition = "earth"
+	st.add("titanium", 9)
+	var m := st.meridian
+	check(not m.identify() and not m.recover() and not m.install(), "no steps before the briefing")
+	check(m.accept() and not m.accept(), "a single assignment")
+	check(not m.cut(true, 9.0) and m.cut_seconds == 0.0, "read the registry before cutting")
+	check(m.identify() and not m.identify(), "identify Meridian once")
+	check(not m.cut(false, 10.0) and m.cut_seconds == 0.0, "cutting a sealed compartment is unsafe")
+	check(not m.cut(true, 1.25) and not m.recover(), "a partial cut leaves the relay in place")
+	check(st.write(), "write the unfinished cut")
+	st = GameState.read()
+	m = st.meridian
+	check(is_equal_approx(m.cut_seconds, 1.25) and m.stage == Meridian.Stage.IDENTIFIED, "the groove survives a restart")
+	check(m.cut(true, Meridian.CUT_SECONDS - 1.25) and not m.cut(true, 1.0), "open the vented hatch once")
+	check(st.write() and GameState.read().meridian.stage == Meridian.Stage.OPEN, "leave before lifting the relay")
+	check(m.recover() and not m.recover() and st.write(), "taking the relay empties its mount")
+	st = GameState.read()
+	check(st.meridian.stage == Meridian.Stage.ABOARD and not st.meridian.recover(), "a recovered part cannot respawn")
+	check(st.expedition == "earth" and st.count("titanium") == 9, "expedition and spendable cargo are independent")
+	check(st.meridian.install() and st.write(), "restore Flight Control")
+	m = GameState.read().meridian
+	check(m.stage == Meridian.Stage.INSTALLED and not m.install() and not m.accept(), "no second installation or payment")
+	m.restore({"stage": "IDENTIFIED", "cut": -3.0})
+	check(m.cut_seconds == 0.0, "invalid elapsed time cannot add work")
+	m.restore({"stage": "unknown", "cut": 100})
+	check(m.stage == Meridian.Stage.UNASSIGNED and m.cut_seconds == 0.0, "unknown records give no free reward")
+	GameState.erase()
 
 func test_saves() -> void:
 	GameState.erase()

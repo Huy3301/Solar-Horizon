@@ -510,9 +510,17 @@ func _sim_fly(dt: float, c: Controls) -> void:
 	var h := minf(minf(_near, others), BY_HAND)
 	var limit := _local_limit()
 	vmax = maxf(limit, 0.26 * engine_mult * h)
-	var want := minf(throttle * vmax * (1.75 if boost else 1.0), _wait_for_ground(0.05))
+	var want := throttle * vmax * (1.75 if boost else 1.0)
+	# A world that is still loading only limits a descent. Keep the outbound path open.
+	var up := world.up_at(position)
+	var cap := _wait_for_ground(0.05) if forward().dot(up) < 0.08 else INF
+	want = minf(want, cap)
 	var rate := 1.1 if want > speed else 1.5
-	if boost:
+	if throttle <= 0.001:
+		rate = 4.6
+	elif speed > cap:
+		rate = 5.0
+	elif boost:
 		rate = 1.9
 	# straight at a world the limit falls faster than the ship slows down: then it brakes with all it has
 	rate = lerpf(rate, 5.0, clampf(speed / (vmax * (1.75 if boost else 1.0)) - 1.1, 0.0, 1.0))
@@ -550,7 +558,7 @@ func _steer(dt: float, c: Controls, agility: float) -> void:
 	if Settings.auto_level and low > 0.01 and absf(pitch_now) < 1.35:
 		var err := atan2(basis.x.dot(up), basis.y.dot(up))
 		rotate_basis(basis.z, clampf(-err, -1.0, 1.0) * low * 2.4 * dt)
-		if absf(steer.y) < 0.05 and speed < 60.0:      # ease back to level when hovering
+		if throttle <= 0.001 and absf(steer.y) < 0.05 and speed < 60.0:
 			rotate_basis(basis.x, -pitch_now * dt * 0.8 * slow)
 	_bank = lerpf(_bank, -steer.x * lerpf(0.30, 0.95, clampf(speed / 160.0, 0.0, 1.0)), 1.0 - exp(-3.6 * dt))
 
@@ -581,6 +589,16 @@ func _in_clouds(dt: float) -> void:
 		message.emit("The clouds press on the hull", "Climb")
 	if deep > TOO_DEEP * 0.85:
 		damage(dt * 0.12 * clampf(deep / TOO_DEEP, 0.5, 2.0))
+
+## Manual flight starts to show the warp effect once the air thins and the ship is fast enough.
+func free_warp() -> float:
+	if phase != Phase.FLY:
+		return 0.0
+	var edge := maxf(world.ref.radius * 0.025, 3500.0)
+	if world.air:
+		edge = maxf(edge, world.air.top)
+	var vacuum := smoothstep(edge * 0.7, edge * 1.12, altitude)
+	return vacuum * smoothstep(2200.0, 13000.0, speed) * lerpf(0.58, 1.0, Warp.drive_intensity(speed))
 
 ## Local velocity trails the nose through a turn. At high speed it is capped for rendering.
 func flight_velocity() -> Vector3:
@@ -638,7 +656,7 @@ func _avoid_ground(dt: float) -> void:
 			speed *= 1.0 - hit
 			damage(hit)
 			scraped.emit(hit)
-		else:
+		elif into > 0.0 and forward().dot(up) < 0.1:
 			rotate_basis(basis.x, 1.2 * dt)
 
 func _sim_drive(dt: float, c: Controls) -> void:

@@ -73,7 +73,6 @@ func _all() -> Dictionary:
 	var card := hud._card.modulate.a
 	var out := {
 		"the astronaut": Thing.new(game.hero.there),
-		"the lever": Thing.new(t._lever_a),
 		"the ring for the left thumb": Thing.new(t._home_a),
 		"what stands below": Thing.new(s.seen, Vector2.ZERO, s.what),
 		"the name of the place": Thing.new(s.seen * s.name_seen if s.what == "drive" else 0.0, Vector2.ZERO, s.words[0] if s.words else ""),
@@ -112,8 +111,6 @@ func overlaps() -> Array[String]:
 		if p.text != "":
 			var w := Look.width(p.text, roundi(14 * k))
 			rooms["the word of " + p.id] = [Rect2(p.c + Vector2(-w * 0.5, (p.r + 10.0) * k), Vector2(w, 11.0 * k))]
-	if t._lever_a > SEEN:
-		rooms["the lever"] = [t.lever_rect()]
 	var out: Array[String] = []
 	var ids := rooms.keys()
 	for i in ids.size():

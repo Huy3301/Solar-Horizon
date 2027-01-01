@@ -73,7 +73,8 @@ func _fill() -> void:
 	log.add_child(Look.rule())
 	log.add_child(Look.fact("Reward earned" if missing.is_empty() else "Reward", "+4 " + str(Db.item(field["reward"])["name"])))
 	if game.state.expedition == picked:
-		log.add_child(Look.paragraph("Tracking this expedition. Step out near the landing site to resume the walk.", 16, Look.ORANGE))
+		var status := "The next unread signal is marked." if game.signal_target else "Tracking this expedition. The walk resumes on foot near the landing site."
+		log.add_child(Look.paragraph(status, 16, Look.ORANGE))
 	elif not missing.is_empty():
 		var done := game.state.expeditions_done()
 		var paint := "Finish your first expedition for Rose paint." if done == 0 else "Finish all six for Aurora paint."

@@ -850,44 +850,66 @@ func test_controls() -> void:
 	pulse.aim_along(path, 2.0)
 	check((-pulse.basis.z).is_equal_approx(path), "looking aside leaves the warp tunnel aligned to flight")
 	pulse.free()
-	# ---- the throttle: how far it goes must not depend on the frame rate, nor on who asks
+	# ---- hold to accelerate across input devices, then release to hover
+	var speeds: Array[float] = []
 	for hz: float in [30.0, 60.0, 120.0]:
-		up_there.call(0.25)
+		up_there.call(0.0)
 		Input.action_press("sh_throttle_up")
 		fly.call(0.5, hz)
 		Input.action_release("sh_throttle_up")
-		near(g.ship.throttle, 0.65, 0.02, "keys: half a second on R at %d Hz" % int(hz))
-		var had := g.ship.throttle
-		fly.call(0.3, hz)
-		near(g.ship.throttle, had, 0.001, "and there it stays")
-	up_there.call(0.25)
+		speeds.append(g.ship.speed)
+		check(g.ship.throttle == 1.0 and g.ship.speed > 65.0, "holding R accelerates at %d Hz" % int(hz))
+		fly.call(2.0, hz)
+		check(g.ship.throttle == 0.0 and g.ship.vel.length() < 1.0, "releasing R slows to a hover at %d Hz" % int(hz))
+	near(speeds[0], speeds[2], 3.0, "acceleration is consistent at 30 and 120 Hz")
+	up_there.call(0.0)
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	fly.call(0.5)
+	check(g.ship.throttle > 0.95 and g.ship.speed > 65.0, "holding the right trigger accelerates")
+	_axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	fly.call(1.5)
+	check(g.ship.throttle == 0.0 and g.ship.speed < 1.0, "left trigger brakes with the right held")
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
-	near(g.ship.throttle, 0.65, 0.02, "gamepad: half a second on the right trigger")
-	_axis(JOY_AXIS_TRIGGER_LEFT, 0.6)          # with a dead zone of 0.2 that is half
-	fly.call(0.5)
 	_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
-	near(g.ship.throttle, 0.45, 0.02, "gamepad: the left one half pulled, half as fast")
-	var r := t.lever_rect()
-	up_there.call(0.25)
-	t.press(3, Vector2(r.get_center().x, r.get_center().y))
-	fly.call(0.1)
-	near(g.ship.throttle, 0.5, 0.02, "finger: the lever is where the finger is")
-	t.drag(3, Vector2(r.get_center().x, r.position.y + 4.0))
-	fly.call(0.1)
-	near(g.ship.throttle, 1.0, 0.001, "finger: all the way up")
+	up_there.call(0.0)
+	fly.call(0.5)
+	t.press(3, t.pad("forward").c)
+	fly.call(0.25)
+	var during := g.ship.speed
+	fly.call(0.25)
+	check(g.ship.speed > during and g.ship.throttle == 1.0, "holding Forward accelerates")
 	t.release(3)
-	# ---- a hand that stays on the lever: far from every world the ship gets no faster, or it would be among the stars in no time
+	fly.call(2.0)
+	check(g.ship.throttle == 0.0 and g.ship.vel.length() < 1.0, "lifting a finger brakes to a hover")
+	# Leaving with a field still loading must work. Approaching it must brake.
 	var away := g.world.up_at(g.ship.position)
-	up_there.call(1.0, Basis.looking_at((away + g.world.north_at(g.ship.position) * 0.3).normalized(), g.world.north_at(g.ship.position)))
+	var north := g.world.north_at(g.ship.position)
+	up_there.call(1.0, Basis.looking_at((away + north * 0.3).normalized(), north))
+	var field := g.world.field
+	g.world.field = null
+	var hand := Controls.new()
+	hand.throttle = 1.0
+	var initial := g.world.altitude(g.ship.position)
+	for i in 30:
+		g.ship.simulate(1.0 / 30.0, hand)
+	check(g.world.altitude(g.ship.position) > initial + 50.0, "an outbound pilot can climb before terrain has loaded")
+	g.ship.basis = Basis.looking_at(-away, north)
+	for i in 30:
+		g.ship.simulate(1.0 / 30.0, hand)
+	check(g.ship.speed < 25.0, "the same missing terrain still limits an inbound pilot")
+	g.world.field = field
+	# Keep holding through the atmosphere. The warp effects come up in free flight.
+	up_there.call(0.0, Basis.looking_at((away + north * 0.3).normalized(), north))
+	Input.action_press("sh_throttle_up")
 	fly.call(90.0)
+	Input.action_release("sh_throttle_up")
 	var from_earth := D3.length(g.world.body_offset(g.world.sol.get_body("earth"), g.ship.position)) / SolarSystem.KM / SolarSystem.AU_KM
-	check(g.ship.speed < 0.27 * Ship.BY_HAND * g.ship.engine_mult and from_earth > 0.02 and from_earth < 1.0, "after a minute and a half with the lever up the ship is %.2f AU from Earth" % from_earth)
+	check(g.ship.phase == Ship.Phase.FLY and g.ship.free_warp() > 0.5 and g.warp.level > 0.5, "free flight develops warp trails without a plotted course")
+	check(g.ship.speed < 0.27 * Ship.BY_HAND * g.ship.engine_mult and from_earth > 0.02 and from_earth < 1.0, "manual flight leaves Earth and keeps a top speed (%.2f AU out)" % from_earth)
+	fly.call(5.0)
+	check(g.ship.free_warp() == 0.0 and g.ship.speed < 1.0, "releasing thrust drops out of free warp and slows to a hover")
 	g._on_reference("earth")
 	g._enter("earth", Db.site("earth")["lon"], Db.site("earth")["lat"])
-	fly.call(0.3)
-	near(g.ship.throttle, 1.0, 0.001, "finger: it stays there")
 	# ---- the stick
 	var turned := {}
 	for how: String in ["keys", "gamepad", "finger"]:
@@ -1401,7 +1423,7 @@ func test_drive() -> void:
 	g.controls.throttle = 0.7
 	_fly(g, 0.1, func() -> bool: return false)
 	g.controls.throttle = -1.0
-	check(g.ship.phase == Ship.Phase.FLY, "the lever takes the ship back")
+	check(g.ship.phase == Ship.Phase.FLY, "thrust cancels a hands-off landing")
 	g.land()
 	_fly(g, 0.3, func() -> bool: return false)
 	g.land_or_launch()
@@ -3718,7 +3740,6 @@ func test_change() -> void:
 	for set_: String in up:
 		h.touch._set = set_
 		h.touch._room = 1.0
-		h.touch._lever_a = float(set_ == "air")
 		for p: TouchLayer.Pad in h.touch.pads.values():
 			p.alpha = float(p.id in ["menu", "map"] or p.id in up[set_])
 			if p.id in ["go", "drive", "shop"]:

@@ -680,6 +680,7 @@ func _atmospherics(dt: float) -> void:
 			k = clampf(ship.speed / 900.0, 0.0, 0.32)
 		elif ship.speed > 260.0:
 			k = clampf((ship.speed - 260.0) / 3000.0, 0.0, 0.3)
+		k = maxf(k, ship.free_warp())
 		warm = ship.heat
 	warp.set_level(k, warm, dt)
 	if warp.visible:

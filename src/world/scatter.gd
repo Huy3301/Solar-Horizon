@@ -164,7 +164,8 @@ func set_body(id: String, site: Site) -> void:
 			if not lib.has(name_):
 				continue
 			var mesh: Mesh = lib[name_]
-			y.meshes.append([mesh, lib.get(name_ + "_lo", mesh)])
+			var distant: Mesh = lib.get(name_ + "_lo", mesh)
+			y.meshes.append([mesh, distant])
 			y.shapes.append(known.get(name_))
 			if known.has(name_):
 				y.lean = maxf(y.lean, Vector2(known[name_]["size"][0], known[name_]["size"][2]).length() * 0.5 * float(l["s"][1]))
@@ -175,7 +176,10 @@ func set_body(id: String, site: Site) -> void:
 			elif m is String:
 				for s in mesh.get_surface_count():
 					var bark: bool = l.get("tree", false) and s == 0
-					mesh.surface_set_material(s, _plant_material(bark, y.reach, "tree" if l.get("tree", false) else "tuft" if m.begins_with("tuft") else "bush"))
+					var material := _plant_material(bark, y.reach, "tree" if l.get("tree", false) else "tuft" if m.begins_with("tuft") else "bush")
+					mesh.surface_set_material(s, material)
+					if distant != mesh:
+						distant.surface_set_material(s, material)
 				y.mats.append(null)
 			else:
 				y.mats.append(world.rock_mat)
@@ -373,7 +377,10 @@ func _tend(cam: Vector3) -> void:
 		if near != c.near:
 			c.near = near
 			c.node.multimesh.mesh = c.mesh[0 if near else 1]
-		if y.small:
+		if y.d.get("tree", false):
+			var tree_shadows := dist < (270.0 if _fine_shadows else 140.0)
+			c.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if tree_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif y.small:
 			_shade(c, dist < SHADE and _fine_shadows)
 		if c.solids and dist < y.cell * 1.2 + 12.0 and over < 40.0:
 			solids.append([c.node.transform, c.solids, c])

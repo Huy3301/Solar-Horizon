@@ -122,7 +122,7 @@ The left thumb moves, the right thumb looks, and the buttons change with what yo
 | Board, touch | The button with that word | `E` | `X` |
 | Scan | **Scan** | `C` | `Y` |
 | Mine | **Mine**, hold | `F` | `RT` |
-| Speed in flight | Lever on the right | `R`, `V` | `RT`, `LT` |
+| Accelerate, release to hover | Hold **Forward** | Hold `R` | Hold `RT` |
 | Take off, land, stop landing | **Take off**, **Land**, **Stop** | `G` | `B` |
 | Move the landing spot | Stick, while landing | `W A S D` or arrows | Left stick |
 | Fly to the chosen world, stop | **Drive to …**, **Stop here** | `T` | D-pad up |
@@ -141,7 +141,10 @@ Three things worth knowing:
 * **Plot a course** on the map. The cue below the compass shows how to steer and how long Drive would take.
   Tap Drive to fly the route automatically. The ETA counts down to the approach. Stop here returns control and
   keeps the course plotted. Near the pad, the cue shows local distance and an ETA when closing on the target.
-* **Hold Boost** with the throttle up for as long as you like. Release it to cruise and press it again at any time.
+* **Hold Forward** while steering the nose where you want to go. Hold **Boost** for extra thrust. Release both
+  to slow to a hover. On keyboard or gamepad, `V` or `LT` can brake while thrust is held.
+* **Fly into space manually** by pointing above the horizon and holding Forward. Warp starts automatically as
+  you build speed beyond the atmosphere. Let go to drop out of warp. Plot a course for automatic Drive.
 
 ## Graphics settings
 

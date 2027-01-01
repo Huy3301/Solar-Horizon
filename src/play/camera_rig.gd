@@ -193,7 +193,9 @@ func update(dt: float, look: Vector2) -> void:
 	if drive:
 		var t := ship.drive_elapsed
 		entry = smoothstep(0.0, 0.35, t) * (1.0 - smoothstep(0.4, 1.45, t))
-	_warp_fov.follow((4.0 + 23.0 * drive_speed + 9.0 * entry) if drive else 0.0, 5.0, dt)
+	var free := ship.free_warp() if mode == Mode.SHIP else 0.0
+	var spread := 4.0 + 23.0 * drive_speed + 9.0 * entry if drive else 21.0 * free
+	_warp_fov.follow(spread, 5.0, dt)
 	_fov.follow(want_fov, 6.0, dt)
 	# phones are wide: keep the vertical angle modest so the sides do not stretch
 	fov = (_fov.x + _warp_fov.x) * 0.88

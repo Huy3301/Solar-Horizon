@@ -200,7 +200,7 @@ func on_rebased(xf: Transform3D) -> void:
 	if aim != Vector3.INF:
 		aim = xf * aim
 
-func place(p: Vector3, facing: Vector3) -> void:
+func place(p: Vector3, facing: Vector3, on_deck := false) -> void:
 	var up := world.up_at(p)
 	position = p
 	face = (facing - up * facing.dot(up)).normalized()
@@ -216,7 +216,12 @@ func place(p: Vector3, facing: Vector3) -> void:
 	_lean = Vector2.ZERO
 	ground_normal = up
 	_pose_normal = up
-	settle()
+	if on_deck:
+		grounded = true
+		surface = Surface.METAL
+		_orient(up)
+	else:
+		settle()
 
 ## Drops straight onto whatever is below.
 func settle() -> void:

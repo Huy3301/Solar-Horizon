@@ -150,6 +150,10 @@ func step(dt: float, c: Controls) -> bool:
 
 ## The stick moves the spot over the ground.
 func _pilot(dt: float, c: Controls) -> void:
+	if spot.orbital:
+		_still += dt
+		_hands_off = true
+		return
 	_still += dt
 	_look_in -= dt
 	if c.steer.length() < 0.3 and c.throttle <= 0.5:
@@ -192,6 +196,8 @@ func take(s: Footing.Stand) -> void:
 ## How fast the ship must climb, or how slowly sink, to pass over everything that lies on its way. A few places are
 ## measured in every frame, never the same ones, and the worst of them are remembered until they are behind.
 func _climb(up: Vector3, vh: Vector3, n: Vector3) -> float:
+	if spot.orbital:
+		return -1e9
 	if away < ROUND or n == Vector3.ZERO:          # the place itself has been looked at more closely than that
 		_ridges.clear()
 		return -1e9
@@ -264,6 +270,8 @@ func _lean(dt: float, up: Vector3, n: Vector3) -> void:
 
 ## What the pilot should know about the place.
 func word() -> String:
+	if spot.orbital:
+		return "AURORA  ·  Docking"
 	if spot.why != "":
 		return spot.why
 	return "Landing pad" if spot.pad else "Clear ground"

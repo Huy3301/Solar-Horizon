@@ -36,6 +36,7 @@ var scanner: Scanner
 var beam: Beam
 var warp: Warp
 var wisps: Wisps
+var station: Aurora
 var site: Site
 var run: SurveyRun
 var scatter: Scatter
@@ -240,6 +241,19 @@ func load_game(s: GameState) -> void:
 	_ensure_site()
 	var ax := PackedFloat64Array(sh.get("axes", [1, 0, 0, 0, 1, 0, 0, 0, 1]))
 	var ba := World._relative(world.frame, ax)
+	if sh.get("aurora_route", false):
+		course = Aurora.ID
+	if station and sh.get("berth", "") == Aurora.ID:
+		state.learn(Aurora.ID)
+		station.inbound_seconds = clampf(float(sh.get("rescue_left", 0.0)), 0.0, Aurora.RESCUE_TIME)
+		ship.park(station.stand())
+		if s.on_foot:
+			var saved := PackedFloat64Array(s.foot.get("bp", []))
+			var at := station.walk_point(world.from_body(saved)) if saved.size() == 3 else ship.stand.door
+			hero.place(at, -station.basis.z, true)
+			cam.aim = hero.face
+		_set_foot(s.on_foot)
+		return
 	var stands := bool(sh.get("landed", true)) and world.field != null
 	if stands:
 		var at := _safe_stand(world.from_body(p), -ba.z)
@@ -368,6 +382,12 @@ func step(dt: float) -> void:
 	if world.camera_alt < world.ref.radius * 0.10:
 		arrived_at = world.ref.id
 	_ensure_site()
+	if station and station.tick(dt, state, player_position()) and state.learn("kestrel"):
+		state.add("titanium", 3)
+		Sfx.play("objective")
+		story.queue([["k", "Clamps locked. I can see you through the glass. Thank you, Horizon."]])
+		toast.emit("upgrade", "Kestrel secured", "Pilot rescued   ·   +3 Titanium")
+		save_now()
 	if site:
 		site.tick(dt)
 	# ---- camera, sky, ground
@@ -377,6 +397,7 @@ func step(dt: float) -> void:
 	if controls.take("look_ahead"):
 		cam.look_ahead()
 	cam.update(dt, controls.look)
+	world.station_light = 1.0 - smoothstep(400.0, 1150.0, cam.position.distance_to(station.position)) if station else 0.0
 	world.update_view(cam.position, dt, -cam.basis.z)
 	_contact()
 	_sunshine(dt)
@@ -393,7 +414,7 @@ func step(dt: float) -> void:
 			_resume_signal()
 		if course == world.ref.id and near_site(NEAR):
 			course = ""
-		if course == "":
+		if course == "" and not docked():
 			course = way_back()
 		if run:
 			if not run.timed or (not on_foot and ship.phase == Ship.Phase.FLY):
@@ -427,6 +448,10 @@ func _subject() -> Vector3:
 	return destination()
 
 func destination() -> Vector3:
+	if docked():
+		return station.objective(state) if on_foot else Vector3.INF
+	if course == Aurora.ID and not on_foot:
+		return Vector3.INF
 	if signal_target:
 		return site.transform * signal_target.pos
 	return site.transform * tracked.target() if tracked else story.marker()
@@ -454,6 +479,8 @@ func _idle() -> Controls:
 
 func _solids() -> Array:
 	var out: Array = []
+	if docked():
+		out.append([station.transform, station.walls])
 	if site:
 		out.append([site.transform, site.solids])
 	if on_foot and ship.phase == Ship.Phase.LANDED:
@@ -469,6 +496,10 @@ func _foot(dt: float) -> void:
 	hero.breathing = world.ref.id == "earth" or near_ship
 	hero.lamp_on = world.sun_dir.dot(up) < 0.0 or (world.air == null and _hero_sun.light < (0.4 if hero.lamp_on else 0.25))
 	hero.scanning = scanner.busy
+	if docked():
+		# Magnetic boots stay engaged on the pressure deck.
+		controls.jump = false
+		controls.take("jump")
 	_mine(dt)
 	hero.simulate(dt, controls, cam.aim)
 	if world.field and world.field.gas and not dead and world.altitude(hero.position) < world.ground_height(site.point("pad") if site else hero.position) - FALL:
@@ -478,7 +509,7 @@ func _foot(dt: float) -> void:
 	for a: String in ["interact", "land"]:
 		if controls.take(a):
 			interact()
-	if controls.take("scan"):
+	if controls.take("scan") and not docked():
 		scan()
 
 func _hazard(p: Vector3) -> float:
@@ -643,6 +674,8 @@ func _fly(dt: float) -> void:
 	if Settings.invert_fly:
 		c.steer.y = -c.steer.y
 	ship.simulate(dt, c)
+	if station and ship.phase == Ship.Phase.FLY:
+		station.protect_approach(ship, _last_ship)
 	if ship.altitude < 9000.0 and ship.phase == Ship.Phase.FLY:
 		if site:
 			_ship_against(site.transform, site.solids)
@@ -703,6 +736,10 @@ func prompt() -> String:
 	if not playing or locked > 0.0 or dead:
 		return ""
 	if on_foot:
+		if docked():
+			var action := station.prompt(hero.position, state)
+			if action != "":
+				return action
 		if site and site.relay and site.relay.state == Relay.State.ASLEEP and hero.position.distance_to(site.point("relay")) < 5.0:
 			return "TOUCH"
 		if story.kind() == "gate_key" and site and site.gate and hero.position.distance_to(site.point("gate")) < 13.0:
@@ -715,6 +752,19 @@ func prompt() -> String:
 
 func interact() -> void:
 	match prompt():
+		"LISTEN":
+			state.learn("mayday")
+			Sfx.play("return_ping")
+			story.queue([["k", "Kestrel to Flight Control. No guidance. Two short flashes from my lamp. Light my lane."]])
+			save_soon()
+		"LINK ONE":
+			Sfx.play("fail", -6.0)
+			toast.emit("info", "Lane one carries freight", "Look for the console with two illuminated strips")
+		"LINK TWO":
+			station.inbound_seconds = Aurora.RESCUE_TIME
+			Sfx.play("return_ping")
+			story.queue([["k", "I see the lane! Coming in on your right."]])
+			save_now()
 		"TOUCH":
 			site.relay.begin()
 			Sfx.play("relay_start")
@@ -747,7 +797,7 @@ func leave_ship() -> void:
 	hero.health = 1.0
 	_set_foot(true, true)
 	_resume_signal()
-	cam.aim = _first_look(side)
+	cam.aim = level(station.to_global(Aurora.DESK) - hero.position, -0.08) if docked() else _first_look(side)
 	hero.face = level(cam.aim)
 	cam.switch(CameraRig.Mode.FOOT, 2.2 if vista.on() else 1.3)
 	Sfx.play("hatch")
@@ -796,7 +846,7 @@ func _step_out() -> Vector3:
 	if p == Vector3.INF:                       # nothing around here is a good place, so the usual one has to do
 		p = s.ground - s.ahead.cross(s.up) * Footing.DOOR.x + s.ahead * Footing.DOOR.y
 	var side := ship.basis.x * signf((p - ship.position).dot(ship.basis.x))
-	hero.place(p, side - ship.basis.z * 0.4)
+	hero.place(p, side - ship.basis.z * 0.4, docked())
 	return side
 
 func _set_foot(f: bool, softly := false) -> void:
@@ -822,6 +872,11 @@ func land_or_launch() -> void:
 
 ## Comes down on the pad if that is where this flight leads, or else on the nearest good ground ahead.
 func land() -> void:
+	if can_dock():
+		ship.begin_landing(station.stand())
+		Sfx.play("return_ping", -3.0)
+		toast.emit("info", "AURORA cleared for docking", "Guidance engaged   ·   Tap Stop to break away")
+		return
 	if world.field == null:
 		toast.emit("info", "Nothing solid to land on", "")
 		return
@@ -870,14 +925,23 @@ func _pad_calls() -> bool:
 	to -= up * to.dot(up)
 	return to.distance_to(way * Touchdown.reach(ship.speed)) < PAD_NEAR or (to.length() > 1.0 and way.angle_to(to) < 0.6)
 
+func docked() -> bool:
+	return station != null and ship.phase == Ship.Phase.LANDED and ship.stand != null and ship.stand.orbital
+
+func can_dock() -> bool:
+	return station != null and not on_foot and station.can_dock(ship)
+
 func can_land() -> bool:
 	return not on_foot and ship.phase == Ship.Phase.FLY and world.field != null and ship.ground < PAD_REACH and ship.speed < 1500.0
 
 func set_course(id: String) -> bool:
-	if not state.can_reach(id):
+	if id == Aurora.ID and docked():
+		return false
+	if id != Aurora.ID and not state.can_reach(id):
 		toast.emit("info", "Out of range", "Needs Drive %s" % Db.upgrade("drive")["tiers"][Db.drive_tier(id)]["name"])
 		return false
 	course = id
+	save_soon()
 	if ship.phase == Ship.Phase.DRIVE and ship.auto_target != id:
 		_engage()                       # change course on the way
 	objective_changed.emit()
@@ -894,6 +958,8 @@ func can_drive() -> bool:
 		return false
 	if ship.phase == Ship.Phase.DRIVE:
 		return true
+	if course == Aurora.ID:
+		return not can_dock()
 	if course == world.ref.id:
 		return not near_site(NEAR)
 	return true
@@ -906,6 +972,9 @@ func drive() -> void:
 		_engage()
 
 func _engage() -> void:
+	if course == Aurora.ID:
+		ship.engage_drive(course, Aurora.direction(world.sol.get_body("earth")))
+		return
 	var d := Db.site(course)
 	var dir := PackedFloat64Array()
 	if not d.is_empty():
@@ -926,6 +995,8 @@ func scan() -> void:
 
 ## The ship comes to someone who is far away from it, or at the foot of the hill it stands on.
 func can_call() -> bool:
+	if docked():
+		return false
 	if not on_foot or ship.phase != Ship.Phase.LANDED or world.field == null:
 		return false
 	var to := ship.position - hero.position
@@ -972,6 +1043,8 @@ func _on_rebased(xf: Transform3D) -> void:
 	wisps.on_rebased(xf)
 	drifting.reset()
 	_last_ship = xf * _last_ship
+	if station:
+		station.refresh()
 	if site:
 		site.refresh()
 	scatter.refresh()
@@ -993,6 +1066,10 @@ func _on_reference(_id: String) -> void:
 	objective_changed.emit()
 
 func _drop_site() -> void:
+	if station:
+		station.queue_free()
+		station = null
+		ship.station = null
 	stop_tracking()
 	_drop_run()
 	scanner.clear()
@@ -1008,6 +1085,11 @@ func _drop_run() -> void:
 		run = null
 
 func _ensure_site() -> void:
+	if station == null and world.ref.id == "earth":
+		station = Aurora.new()
+		add_child(station)
+		station.build(world)
+		ship.station = station
 	if site or world.field == null or Db.site(world.ref.id).is_empty() or world.camera_alt > world.ref.radius * 1.2:
 		return
 	site = Site.new()
@@ -1111,6 +1193,14 @@ func _on_echo() -> void:
 	save_soon()
 
 func _on_landed() -> void:
+	if docked():
+		if course == Aurora.ID:
+			course = ""
+		state.learn(Aurora.ID)
+		Sfx.play("hatch", -3.0)
+		toast.emit("info", "AURORA Station", "Berth secured   ·   Exit ship to visit Flight Control")
+		save_soon()
+		return
 	if world.ref.id not in state.landed:
 		state.landed.append(world.ref.id)
 		_new_ground = world.ref.id
@@ -1125,6 +1215,12 @@ func near_site(d: float) -> bool:
 	return site != null and player_position().distance_to(site.point("pad")) < d
 
 func _on_arrived(id: String) -> void:
+	if id == Aurora.ID:
+		Settings.buzz(80, 0.7)
+		Sfx.play("return_ping", -3.0)
+		objective_changed.emit()
+		save_soon()
+		return
 	arrived_at = id
 	Settings.buzz(80, 0.7)
 	if course == id:
@@ -1179,7 +1275,8 @@ func _on_step(s: Dictionary) -> void:
 			_drop_run()
 			_make_run()
 		"travel":
-			course = s["body"]
+			if course != Aurora.ID:
+				course = s["body"]
 		"free":
 			_make_run()
 
@@ -1297,6 +1394,12 @@ func save_now() -> void:
 	for c: Vector3 in [axes.x, axes.y, axes.z]:
 		ax.append_array(D3.xform(world.frame, D3.from3(c)))
 	state.ship = {"bp": Array(world.to_body(at.ground if at else ship.position)), "axes": Array(ax), "landed": at != null}
+	if at and at.orbital:
+		state.ship["berth"] = Aurora.ID
+		if station.inbound_seconds > 0.0:
+			state.ship["rescue_left"] = station.inbound_seconds
+	if course == Aurora.ID and not (at and at.orbital):
+		state.ship["aurora_route"] = true
 	state.foot = {"bp": Array(world.to_body(hero.position))}
 	state.on_foot = on_foot
 	state.sol_time = world.sol.time
@@ -1355,8 +1458,11 @@ func markers() -> Array[Mark]:
 				out.append(_mark(p, "item", Db.item(t.item)["symbol"], Db.item_color(t.item), me))
 			else:
 				out.append(_mark(p, "thing", "" if state.codex.has(t.codex) else "?", Color(0.55, 0.9, 1.0), me))
+	if not on_foot and station and course != Aurora.ID and ship.phase == Ship.Phase.FLY and me.distance_to(station.position) < 5500.0:
+		out.append(_mark(station.position, "offer", "AURORA", Look.CYAN, me))
 	if not on_foot and course != "" and not (course == world.ref.id and goal != Vector3.INF):
-		out.append(course_mark(course))
+		if course != Aurora.ID or not can_dock() or cam.forward().dot(me.direction_to(station.position)) < 0.94:
+			out.append(course_mark(course))
 	return out
 
 ## Something on the other side of a world: its mark stands on the horizon, where the way there begins.
@@ -1381,9 +1487,22 @@ func to_pad(id: String) -> bool:
 	return id == world.ref.id and site != null
 
 func course_name(id: String) -> String:
+	if id == Aurora.ID:
+		return "AURORA"
 	return site.data["name"] if to_pad(id) else Db.codex(id)["name"]
 
 func course_mark(id: String) -> Mark:
+	if id == Aurora.ID:
+		if station:
+			var at := station.position if can_dock() else station.to_global(Aurora.APPROACH)
+			var mark := _mark(at, "body", "AURORA", Look.CYAN, player_position())
+			mark.key = Aurora.ID
+			_lift_over_horizon(mark, player_position())
+			return mark
+		var earth := body_mark("earth")
+		earth.text = "AURORA"
+		earth.key = Aurora.ID
+		return earth
 	var m := body_mark(id)
 	if to_pad(id):
 		m.pos = site.point("pad")

@@ -60,6 +60,9 @@ func _read(dt: float) -> void:
 			var h := height()
 			words = [Db.group_digits(roundi(s.speed * 3.6)), "km/h", Db.distance_text(absf(h)), "deep" if h < 0.0 else "high"]
 		"high":
+			if game.station and s.position.distance_to(game.station.position) < 1200.0:
+				words = [str(roundi(s.speed)), "m/s", Db.distance_text(s.position.distance_to(game.station.position)), "to berth"]
+				return
 			words = [Db.group_digits(roundi(s.speed / SolarSystem.KM)), "km/s", Db.distance_text(maxf(s.altitude, 0.0), true), "high"]
 		"drive":
 			_follow(s.auto_target, dt)

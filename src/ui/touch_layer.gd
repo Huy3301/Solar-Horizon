@@ -148,13 +148,13 @@ func _choose() -> void:
 	var go := pad("go")
 	var drive := pad("drive")
 	var scan := pad("scan")
-	scan.shown = true
+	scan.shown = not game.docked()
 	scan.ring = 1.0 - clampf(game.scanner._cool / 1.6, 0.0, 1.0) if game.scanner._cool > 0.0 else -1.0
 	scan.ring_color = Look.CYAN
 	if game.on_foot:
 		var h := game.hero
 		var jump := pad("jump")
-		jump.shown = true
+		jump.shown = not game.docked()
 		jump.ring = h.fuel
 		jump.ring_color = Look.CYAN if h.fuel > 0.25 else Look.RED
 		jump.hot = kind == "jet"
@@ -185,10 +185,15 @@ func _choose() -> void:
 		scan.shown = flying and _new_world
 		scan.hot = false
 		var land := pad("land")
-		land.shown = landed or sh.can_call_off() or game.can_land()
+		var docking := game.can_dock()
+		land.shown = landed or docking or sh.can_call_off() or game.can_land()
 		land.text = "Take off" if landed else "Land" if flying else "Stop"
+		if docking:
+			land.text = "Dock"
+		elif game.docked():
+			land.text = "Undock"
 		land.icon = "arrow-bar-up" if landed else "arrow-bar-to-down" if flying else "x"
-		land.hot = (landed and kind in ["takeoff", "travel", "gate_fly", "rings", "land"]) or (flying and kind == "land" and game.world.ref.id == st.get("body", "") and game.near_site(2600.0))
+		land.hot = docking or (landed and kind in ["takeoff", "travel", "gate_fly", "rings", "land"]) or (flying and kind == "land" and game.world.ref.id == st.get("body", "") and game.near_site(2600.0))
 		go.shown = landed
 		go.text = "Exit ship"
 		go.icon = "door-exit"

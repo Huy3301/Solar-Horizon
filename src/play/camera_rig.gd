@@ -475,6 +475,10 @@ func _chase(dt: float, l: Vector2) -> Transform3D:
 	var ease := 1.0 if _fresh else 1.0 - exp(-dt * 3.0)
 	var back := lerpf(17.5, 21.0, k) + (3.5 if ship.boost else 0.0)
 	var high := 4.4
+	if ship.station and ship.phase in [Ship.Phase.FLY, Ship.Phase.DRIVE]:
+		var approach := 1.0 - smoothstep(550.0, 1400.0, ship.position.distance_to(ship.station.position))
+		back = lerpf(back, 28.0, approach)
+		high = lerpf(high, 10.0, approach)
 	var down := 0.0
 	match ship.phase:
 		Ship.Phase.LANDED:                     # beside the wing, so that the place is in the picture as well

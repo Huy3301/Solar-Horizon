@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "orbital", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -116,7 +116,7 @@ func test_data() -> void:
 				check(not Db.codex(p["codex"]).is_empty(), "prop %s at %s has a codex entry" % [p["m"], body])
 
 	# the codex can be completed
-	var got := {"shard": 1, "relay": 1, "horizon": 1, "gumtree": 1}       # the last two: test_sites
+	var got := {"aurora": 1, "mayday": 1, "kestrel": 1, "shard": 1, "relay": 1, "horizon": 1, "gumtree": 1}       # the last two: test_sites
 	if not Db.waystones().is_empty():
 		got["waystone"] = 1
 	for id: String in Db.table("bodies"):
@@ -1426,6 +1426,115 @@ func test_survey() -> void:
 	g.step(1.0 / 60.0)
 	check(g.ship.phase == Ship.Phase.DRIVE and not r.running and results.size() == 3, "leaving on Drive immediately releases the course")
 	h.queue_free()
+	g.queue_free()
+	await process_frame
+
+## Walk the real deck, including its pressure frames and door, with ordinary movement input.
+func _deck_walk(g: Game, destination: Vector3) -> void:
+	for i in 240:
+		var to := (g.station.to_global(destination) - g.hero.position).slide(g.station.basis.y)
+		if to.length() < 0.55:
+			break
+		g.cam.aim = to.normalized()
+		g.controls.steer = Vector2.DOWN
+		g.step(1.0 / 30.0)
+	g.controls.clear()
+	_fly(g, 0.35, func() -> bool: return false)
+	var local := g.station.to_local(g.hero.position)
+	check(local.distance_to(destination) < 1.7 and g.hero.on_metal(), "walk to %s, standing at %s" % [destination, local])
+
+func test_orbital() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	_new_flight(g)
+	g.story.jump_to("free")
+	g.controls.clear()
+	g.state.tiers["drive"] = 0
+	check(g.set_course(Aurora.ID) and g.can_drive(), "the starter ship can visit AURORA")
+	g.drive()
+	var seconds := _fly(g, 75.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	check(g.can_dock(), "Drive reaches the lane in %.1f s at %s" % [seconds, g.station.to_local(g.ship.position)])
+	check(g.course_mark(Aurora.ID).pos.distance_to(g.station.position) < 0.5, "the marker hands off to the berth")
+	g.controls.tap("land")
+	g.step(0.03)
+	if not check(g.ship.phase == Ship.Phase.LANDING and g.ship.landing.spot.orbital, "Dock engages the station guide"):
+		g.queue_free()
+		await process_frame
+		return
+	g.controls.tap("land")
+	g.step(0.03)
+	check(g.ship.phase == Ship.Phase.FLY and g.can_dock(), "the pilot can break away and retry")
+	g.land_or_launch()
+	g.controls.steer = Vector2.RIGHT
+	_fly(g, 40.0, func() -> bool: return g.ship.phase != Ship.Phase.LANDING)
+	g.controls.clear()
+	if not check(g.docked(), "guided capture survives steering and never retargets the ground"):
+		g.queue_free()
+		await process_frame
+		return
+	check(g.state.codex.has(Aurora.ID) and g.course == "", "berth secured and logged")
+	g.interact()
+	_fly(g, 1.5, func() -> bool: return false)
+	check(g.on_foot and g.hero.on_metal(), "exit onto a solid deck")
+	_deck_walk(g, Vector3(0, 0, -20))
+	_deck_walk(g, Vector3(0, 0, -34))
+	check(g.prompt() == "LISTEN", "distress call at Flight Control")
+	g.interact()
+	g.save_now()
+	var saved := GameState.read()
+	check(saved != null and saved.codex.has("mayday"), "the distress message survives")
+	g.load_game(saved)
+	g.begin(true)
+	_fly(g, 2.0, func() -> bool: return false)
+	check(g.docked() and g.on_foot and g.station.to_local(g.hero.position).distance_to(Vector3(0, 0, -34)) < 2.0, "resume inside Flight Control")
+	var before := g.state.count("titanium")
+	_deck_walk(g, Vector3(-7, 0, -30))
+	check(g.prompt() == "LINK ONE", "one-bar freight circuit")
+	g.interact()
+	check(not g.state.codex.has("kestrel") and g.state.count("titanium") == before, "wrong lane is recoverable")
+	_deck_walk(g, Vector3(7, 0, -30))
+	check(g.prompt() == "LINK TWO", "two-bar rescue circuit")
+	g.interact()
+	g.interact()
+	_fly(g, 3.0, func() -> bool: return false)
+	g.save_now()
+	check(g.station.inbound_seconds > 0.0 and g.state.count("titanium") == before, "cargo waits for capture")
+	g.load_game(GameState.read())
+	g.begin(true)
+	_fly(g, 6.0, func() -> bool: return false)
+	g.interact()
+	check(g.state.count("titanium") == before + 3 and GameState.read().codex.has("kestrel"), "rescue and cargo saved exactly once")
+	_deck_walk(g, Vector3(0, 0, -26))
+	_deck_walk(g, Vector3(0, 0, -19))
+	_deck_walk(g, Vector3(6, 0, -6))
+	check(g.prompt() == "BOARD", "back to the airlock")
+	g.interact()
+	g.land_or_launch()
+	_fly(g, 10.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	check(not g.on_foot and g.ship.phase == Ship.Phase.FLY and g.ship.forward().dot(g.station.basis.z) > 0.8, "launch points out of the dock")
+	g.set_course("earth")
+	g.drive()
+	_fly(g, 75.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	check(g.can_land() and g.near_site(Game.PAD_REACH), "the Earth route still returns to Adelaide")
+	g.set_course("moon")
+	g.drive()
+	_fly(g, 90.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	check(g.world.ref.id == "moon" and not g.station, "leaving Earth unloads AURORA")
+	g.set_course(Aurora.ID)
+	g.drive()
+	_fly(g, 100.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	check(g.can_dock(), "approach AURORA directly from the Moon")
+	_fly(g, 4.0, func() -> bool: return false)
+	check(g.ship.forward().dot(g.ship.position.direction_to(g.station.position)) > 0.96, "hover keeps the berth in view")
+	var start := g.station.to_global(Vector3(0, 45, 0))
+	g.ship.position = g.station.to_global(Vector3(0, -20, 0))
+	g.station.protect_approach(g.ship, start)
+	check(g.station.to_local(g.ship.position).y > 3.0, "a fast manual approach cannot tunnel through the deck")
+	var stopped := g.ship.position
+	g.ship.position = start
+	g.station.protect_approach(g.ship, stopped)
+	check(g.ship.position == start, "the pilot can always fly back out")
 	g.queue_free()
 	await process_frame
 

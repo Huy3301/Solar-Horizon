@@ -2,7 +2,7 @@ extends Node
 ## Plays the opening through real touch events only, exactly as a phone delivers them, and checks
 ## what happened. Runs on the desktop (touchtest.tscn), there also without a screen, or as an autoload inside a test APK.
 ## Args after "--": out=<folder for screenshots>, noshots, part=1 (on foot, menus), part=2 (ship, saving)
-## part=3 (to the Moon and out onto it) or part=5 (a look at every landing site). Without a part it plays all of these.
+## part=3 (to the Moon and out onto it), part=5 (every landing site) or part=7 (orbital docking). Omit part to play all of these.
 ## With part=5, world=titan looks at that one only, world=jupiter,saturn at those two.
 ## part=4 only listens: it reports real fingers and Back swipes, for example from "adb shell input swipe".
 ## part=6 steps through the graphics levels in the settings and takes a picture of each.
@@ -200,11 +200,47 @@ func _run() -> void:
 		await _moon(s)
 	if part in [0, 5]:
 		await _tour()
+	if part in [0, 7]:
+		await _orbital()
 	if part == 4:
 		await _listen()
 	if part == 6:
 		await _levels()
 	finish()
+
+func _orbital() -> void:
+	game.new_game()
+	game.begin(false)
+	game.story.jump_to("free")
+	game.hero.place(game.ship.position + game.ship.basis.x * 6.5, -game.ship.basis.x)
+	await seconds(2.5)
+	await tap_pad("map")
+	await seconds(0.6)
+	if not await tap_button(hud.tablet, "AURORA STATION"):
+		return
+	await seconds(0.6)
+	check("Earth map sets a station course", not hud.tablet.visible and game.course == Aurora.ID)
+	if game.course != Aurora.ID:
+		return
+	await tap_pad("go")
+	await seconds(0.7)
+	await tap_pad("land")
+	check("launch for AURORA", await until(game.can_drive, 12.0))
+	await tap_pad("drive")
+	check("arrive in the approach lane", await until(game.can_dock, 50.0))
+	await seconds(0.5)
+	check("Dock replaces Land", hud.touch.pad("land").text == "Dock")
+	await tap_pad("land")
+	check("guided capture", await until(game.docked, 45.0))
+	await seconds(0.5)
+	check("Undock replaces Take off", hud.touch.pad("land").text == "Undock")
+	await tap_pad("go")
+	await seconds(2.5)
+	check("magnetic boots on deck", game.on_foot and game.hero.on_metal() and not hud.touch.pad("jump").shown)
+	game.hero.place(game.station.to_global(Vector3(0, 0, -34)), -game.station.basis.z, true)
+	await seconds(0.7)
+	await tap_pad("go")
+	check("receive Kestrel on touch", game.state.codex.has("mayday"))
 
 func _levels() -> void:
 	const ORDER := ["auto", "low", "medium", "high", "ultra"]

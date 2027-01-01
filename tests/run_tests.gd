@@ -3721,7 +3721,7 @@ func test_change() -> void:
 	g.controls.steer = Vector2(0.0, 1.0)
 	play.call("walking away", 8.0)
 	check(g.on_foot and g.world.ref.id == "moon" and down.call(), "from Earth to the Moon and out of the ship")
-	check(tidy.sets == ["foot", "parked", "auto", "air", "auto", "air", "drive", "air", "drive", "air", "auto", "parked", "foot"], "all sets of buttons have been up (%s)" % [tidy.sets])
+	check(tidy.sets == ["foot", "parked", "air", "auto", "air", "drive", "air", "drive", "air", "auto", "parked", "foot"], "takeoff keeps the in-flight controls, then each later phase has its own set (%s)" % [tidy.sets])
 	check(tidy.said == ["low", "down", "low", "drive", "high", "drive", "low", "down", "lungs"], "and all kinds of numbers (%s)" % [tidy.said])
 	# what the radio says waits while a menu is open, and what it says next does not cut it short
 	g.said.emit("c", "A message of a good length, so that nobody has read it to the end after a second.")

@@ -80,6 +80,14 @@ orange marker always shows where to go next, and if you wander off to other worl
 You cannot lose what you have collected. Running out of oxygen or hitting a mountain takes you back to the ship or the
 pad, and that is all. The game saves by itself, and when a call or another app comes in between, it waits in its menu.
 
+## Living Worlds · 1.5.0
+
+Fly low over Jezero Crater and watch the south-east rim. A band of dust rolls over the ridge about
+every three minutes. The flight display gives its distance upwind. Stop to see when it will reach
+you. Land by the pad for shelter, or walk out towards the rover and watch the wind fill your tracks.
+
+[See Jezero before and during the storm](docs/LIVING_WORLDS.md)
+
 ## Salvage · 1.4.0
 
 **The Silent Freighter** starts after **Last light**. Return to the centre desk in Flight Control and

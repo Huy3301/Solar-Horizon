@@ -41,8 +41,7 @@ func _ready() -> void:
 	if picked == "":
 		var st := game.story.current()
 		picked = game.course if game.course != "" else (st["body"] if st["kind"] == "travel" else game.world.ref.id)
-	if picked == Aurora.ID:
-		picked = "earth"
+	picked = OrbitalDock.body(picked)
 	_fill()
 
 func _where(id: String) -> Vector2:
@@ -193,13 +192,16 @@ func _fill() -> void:
 		v.add_child(Look.fact(r[0], r[1]))
 	v.add_child(Look.gap(8))
 	v.add_child(_action(id, here))
-	if id == "earth":
-		var route := Look.button("Docked at AURORA" if game.docked() else "AURORA Station", "rocket")
-		route.disabled = game.docked()
+	if id == "earth" or (id == "mars" and game.state.meridian.stage != Meridian.Stage.UNASSIGNED):
+		var dock := Aurora.ID if id == "earth" else Freighter.ID
+		var here_now := game.docked() and game.station.route == dock
+		var title := "AURORA Station" if id == "earth" else "Meridian wreck"
+		var route := Look.button("Docked at " + game.course_name(dock) if here_now else title, "rocket")
+		route.disabled = here_now
 		route.pressed.connect(func() -> void:
-			if game.set_course(Aurora.ID):
+			if game.set_course(dock):
 				tablet.close()
-				tablet.hud.toast("info", "AURORA Station", "Fly to the approach lights, then tap Dock"))
+				tablet.hud.toast("info", title, "Fly to the approach lights, then tap Dock"))
 		v.add_child(route)
 
 func _action(id: String, here: String) -> Button:

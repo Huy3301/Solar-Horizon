@@ -30,6 +30,7 @@ class Stand:
 	var why := ""                          ## what speaks against it, or nothing
 	var pad := false
 	var orbital := false
+	var berth := ""
 
 	func good() -> bool:
 		return why == ""

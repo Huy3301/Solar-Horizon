@@ -242,6 +242,51 @@ func _orbital() -> void:
 	await tap_pad("go")
 	check("receive Kestrel on touch", game.state.codex.has("mayday"))
 
+	await _deck_action(Vector3(7, 0, -30), "Link two")
+	check("Kestrel docks before the contract", await until(func() -> bool: return game.state.codex.has("kestrel"), 12.0))
+	game.state.tiers["drive"] = 1
+	await _deck_action(Vector3(0, 0, -34), "Briefing")
+	check("follow Vale's lead", game.course == Freighter.ID)
+	await tap_pad("map")
+	await seconds(0.7)
+	if not await tap_button(hud.tablet, "MERIDIAN WRECK"):
+		return
+	await seconds(0.6)
+	await _deck_action(Vector3(6, 0, -6), "Board")
+	await seconds(0.7)
+	await tap_pad("land")
+	check("undock for Mars", await until(game.can_drive, 12.0))
+	await tap_pad("drive")
+	if not await until(game.can_dock, 100.0):
+		check("approach the freighter", false)
+		return
+	await tap_pad("land")
+	check("dock at Meridian", await until(game.docked, 40.0) and game.station is Freighter)
+	await tap_pad("go")
+	await seconds(2.5)
+	await _deck_action(Vector3(0, 0, -16), "Read log")
+	game.hero.place(game.station.to_global(Vector3(6, 0, -29)), -game.station.basis.z, true)
+	await seconds(0.7)
+	var cutter := hud.touch.pad("use")
+	check("Cut replaces Mine", cutter.shown and cutter.text == "Cut")
+	touch(0, cutter.c, true)
+	await seconds(1.0)
+	touch(0, cutter.c, false)
+	await seconds(0.4)
+	check("partial cut gauge", cutter.ring > 0.20 and cutter.ring < 0.45)
+	touch(0, cutter.c, true)
+	await seconds(3.0)
+	touch(0, cutter.c, false)
+	await seconds(0.4)
+	await tap_pad("go")
+	check("recover and plot the return", game.state.meridian.stage == Meridian.Stage.ABOARD and game.course == Aurora.ID)
+
+func _deck_action(local: Vector3, label: String) -> void:
+	game.hero.place(game.station.to_global(local), -game.station.basis.z, true)
+	await seconds(0.8)
+	check("action on deck " + label, hud.touch.pad("go").shown and hud.touch.pad("go").text == label)
+	await tap_pad("go")
+
 func _levels() -> void:
 	const ORDER := ["auto", "low", "medium", "high", "ultra"]
 	for i in ORDER.size():

@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "orbital", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "orbital", "salvage", "freighter", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -116,7 +116,7 @@ func test_data() -> void:
 				check(not Db.codex(p["codex"]).is_empty(), "prop %s at %s has a codex entry" % [p["m"], body])
 
 	# the codex can be completed
-	var got := {"aurora": 1, "mayday": 1, "kestrel": 1, "shard": 1, "relay": 1, "horizon": 1, "gumtree": 1}       # the last two: test_sites
+	var got := {"manifest": 1, "meridian": 1, "mh17": 1, "traffic": 1, "aurora": 1, "mayday": 1, "kestrel": 1, "shard": 1, "relay": 1, "horizon": 1, "gumtree": 1}       # the last two: test_sites
 	if not Db.waystones().is_empty():
 		got["waystone"] = 1
 	for id: String in Db.table("bodies"):
@@ -303,6 +303,10 @@ func test_frontiers() -> void:
 	await _settle(g, h)
 	check(h.tablet.current == "expeditions", "the Journey button opens the field log")
 	_inspect(h, Vector2(1280, 576), "local expedition")
+	h.tablet.show_page("expeditions", Freighter.ID)
+	await _settle(g, h)
+	_inspect(h, Vector2(1280, 576), "orbital log")
+	check(h.tablet._page.picked == Freighter.ID and g.state.expedition.is_empty(), "orbital log keeps the field route separate")
 	h.tablet.show_page("expeditions", "pluto")
 	await _settle(g, h)
 	_inspect(h, Vector2(1280, 576), "locked expedition")
@@ -541,6 +545,42 @@ func test_frontview() -> void:
 	Settings.cockpit = was
 	g.queue_free()
 	await process_frame
+
+func test_salvage() -> void:
+	GameState.erase()
+	var st := GameState.new()
+	var old := st.to_dict()
+	old.erase("meridian")
+	st.meridian.accept()
+	st.from_dict(old)
+	check(st.meridian.stage == Meridian.Stage.UNASSIGNED, "pre-salvage saves have a full wreck")
+	st.expedition = "earth"
+	st.add("titanium", 9)
+	var m := st.meridian
+	check(not m.identify() and not m.recover() and not m.install(), "no steps before the briefing")
+	check(m.accept() and not m.accept(), "a single assignment")
+	check(not m.cut(true, 9.0) and m.cut_seconds == 0.0, "read the registry before cutting")
+	check(m.identify() and not m.identify(), "identify Meridian once")
+	check(not m.cut(false, 10.0) and m.cut_seconds == 0.0, "cutting a sealed compartment is unsafe")
+	check(not m.cut(true, 1.25) and not m.recover(), "a partial cut leaves the relay in place")
+	check(st.write(), "write the unfinished cut")
+	st = GameState.read()
+	m = st.meridian
+	check(is_equal_approx(m.cut_seconds, 1.25) and m.stage == Meridian.Stage.IDENTIFIED, "the groove survives a restart")
+	check(m.cut(true, Meridian.CUT_SECONDS - 1.25) and not m.cut(true, 1.0), "open the vented hatch once")
+	check(st.write() and GameState.read().meridian.stage == Meridian.Stage.OPEN, "leave before lifting the relay")
+	check(m.recover() and not m.recover() and st.write(), "taking the relay empties its mount")
+	st = GameState.read()
+	check(st.meridian.stage == Meridian.Stage.ABOARD and not st.meridian.recover(), "a recovered part cannot respawn")
+	check(st.expedition == "earth" and st.count("titanium") == 9, "expedition and spendable cargo are independent")
+	check(st.meridian.install() and st.write(), "restore Flight Control")
+	m = GameState.read().meridian
+	check(m.stage == Meridian.Stage.INSTALLED and not m.install() and not m.accept(), "no second installation or payment")
+	m.restore({"stage": "IDENTIFIED", "cut": -3.0})
+	check(m.cut_seconds == 0.0, "invalid elapsed time cannot add work")
+	m.restore({"stage": "unknown", "cut": 100})
+	check(m.stage == Meridian.Stage.UNASSIGNED and m.cut_seconds == 0.0, "unknown records give no free reward")
+	GameState.erase()
 
 func test_saves() -> void:
 	GameState.erase()
@@ -1443,6 +1483,104 @@ func _deck_walk(g: Game, destination: Vector3) -> void:
 	var local := g.station.to_local(g.hero.position)
 	check(local.distance_to(destination) < 1.7 and g.hero.on_metal(), "walk to %s, standing at %s" % [destination, local])
 
+func _undock_and_visit(g: Game, id: String) -> bool:
+	g.interact()
+	g.land_or_launch()
+	_fly(g, 12.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	if not check(g.course == id and g.can_drive(), "departure for " + id):
+		return false
+	g.drive()
+	_fly(g, 100.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	if not check(g.can_dock() and g.station.route == id, "arrive at " + id):
+		return false
+	g.land_or_launch()
+	_fly(g, 40.0, func() -> bool: return g.ship.phase == Ship.Phase.LANDED)
+	if not check(g.docked() and g.ship.stand.berth == id, "capture at " + id):
+		return false
+	g.interact()
+	_fly(g, 2.0, func() -> bool: return false)
+	return check(g.on_foot and g.hero.on_metal(), "walk on " + id)
+
+func test_freighter() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	_new_flight(g)
+	g.controls.clear()
+	g.story.jump_to("free")
+	g.ship.park(g.station.stand())
+	g.state.learn("mayday")
+	g.state.learn("kestrel")
+	g.state.tiers["drive"] = 0
+	g.leave_ship()
+	_fly(g, 2.0, func() -> bool: return false)
+	g.hero.place(g.station.to_global(Vector3(0, 0, -34)), -g.station.basis.z, true)
+	check(not g.can_visit(Freighter.ID) and g.prompt() == "BRIEFING", "briefing after Last light")
+	g.interact()
+	check(not g.can_visit(Freighter.ID) and g.state.codex.has("manifest"), "assignment respects the Mars drive tier")
+	g.state.tiers["drive"] = 1
+	check(g.set_course(Freighter.ID) and g.course_mark(Freighter.ID).space, "plot the Mars wreck from AURORA")
+	g.save_now()
+	g.load_game(GameState.read())
+	g.begin(true)
+	_fly(g, 2.0, func() -> bool: return false)
+	check(g.docked() and g.station is Aurora and g.course == Freighter.ID, "preserve a different departure course while docked")
+	_deck_walk(g, Vector3(0, 0, -26))
+	_deck_walk(g, Vector3(0, 0, -19))
+	_deck_walk(g, Vector3(6, 0, -6))
+	if not _undock_and_visit(g, Freighter.ID):
+		g.queue_free()
+		await process_frame
+		return
+	check(g.state.codex.has("meridian") and "mars" not in g.state.landed, "the salvage deck does not count as a Mars landing")
+	_deck_walk(g, Vector3(0, 0, -15.8))
+	check(g.prompt() == "READ LOG", "the registry faces the landing circle")
+	g.interact()
+	_deck_walk(g, Vector3(-6, 0, -28.6))
+	check(g.hatch_in_reach() < 0 and g.state.codex.has("mh17"), "read the record and find a pressurised door")
+	g.controls.use = true
+	_fly(g, 3.5, func() -> bool: return false)
+	g.controls.clear()
+	check(g.state.meridian.cut_seconds == 0.0 and g.hero.aim == Vector3.INF, "interlock prevents an unsafe cut")
+	_deck_walk(g, Vector3(6, 0, -28.6))
+	check(g.hatch_in_reach() > 0, "the vented side accepts the cutter")
+	g.controls.use = true
+	_fly(g, 1.2, func() -> bool: return false)
+	g.controls.clear()
+	g.step(0.03)
+	g.save_now()
+	g.load_game(GameState.read())
+	g.begin(true)
+	_fly(g, 2.0, func() -> bool: return false)
+	check(g.station is Freighter and g.docked() and g.hatch_in_reach() > 0 and g.state.meridian.cut_seconds > 1.1, "resume at the same hatch")
+	g.controls.use = true
+	_fly(g, 2.6, func() -> bool: return false)
+	g.controls.clear()
+	check(g.prompt() == "RECOVER" and g.hero.aim == Vector3.INF, "stop the beam after opening the hatch")
+	g.interact()
+	g.interact()
+	g.load_game(GameState.read())
+	g.begin(true)
+	_fly(g, 2.0, func() -> bool: return false)
+	check(g.state.meridian.stage == Meridian.Stage.ABOARD and g.prompt() == "" and g.course == Aurora.ID, "resume with protected cargo and a route home")
+	check(not g.station.find_child("Relay", true, false).visible and not g.station.find_child("Hatch", true, false).visible, "empty mount after reload")
+	_deck_walk(g, Vector3(6, 0, -6))
+	if not _undock_and_visit(g, Aurora.ID):
+		g.queue_free()
+		await process_frame
+		return
+	_deck_walk(g, Vector3(0, 0, -20))
+	_deck_walk(g, Vector3(0, 0, -34))
+	check(g.prompt() == "INSTALL", "delivery at Flight Control")
+	g.interact()
+	g.interact()
+	g.load_game(GameState.read())
+	g.begin(true)
+	_fly(g, 2.0, func() -> bool: return false)
+	check(g.state.codex.has("traffic") and g.prompt() == "" and g.station.find_child("Traffic", true, false).visible, "restored display persists")
+	g.queue_free()
+	await process_frame
+
 func test_orbital() -> void:
 	var g := Game.new()
 	root.add_child(g)
@@ -1499,7 +1637,7 @@ func test_orbital() -> void:
 	g.interact()
 	_fly(g, 3.0, func() -> bool: return false)
 	g.save_now()
-	check(g.station.inbound_seconds > 0.0 and g.state.count("titanium") == before, "cargo waits for capture")
+	check((g.station as Aurora).inbound_seconds > 0.0 and g.state.count("titanium") == before, "cargo waits for capture")
 	g.load_game(GameState.read())
 	g.begin(true)
 	_fly(g, 6.0, func() -> bool: return false)

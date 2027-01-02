@@ -2,7 +2,7 @@
 
 Solar Horizon begins in Adelaide. A stranger has repaired a human probe, returned it to Pluto and left the gate open. The next chapters ask what kind of neighbour we will be. Keep the familiar geography, the physical journey from ground to space, and the pleasure of finding the answer yourself.
 
-This is a design proposal. [Orbital field notes](ORBITAL.md) record what is playable, where work stopped and what to verify next.
+The first two playable increments are documented in [Orbital](ORBITAL.md) and [Salvage](SALVAGE.md). The first trip to Meridian starts the freighter investigation. Its escape pod, crew and branching decisions are planned for later chapters.
 
 ## Release sequence
 

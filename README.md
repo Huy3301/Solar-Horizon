@@ -18,6 +18,7 @@ at one fiftieth of their real size, and stand where they will really be on 16 Au
 | ![Saturn](docs/saturn.jpg) | ![Huygens on the shore of Titan](docs/titan.jpg) |
 | ![The ice jets of Enceladus](docs/enceladus.jpg) | ![Tokyo at night](docs/night.jpg) |
 | ![AURORA above South Australia](docs/aurora-cockpit.jpg) | ![Inside Flight Control](docs/aurora-gallery.jpg) |
+| ![Meridian above Mars](docs/meridian.jpg) | ![The Orbital log](docs/orbital-log.jpg) |
 | ![The solar map](docs/map.jpg) | ![The workshop](docs/workshop.jpg) |
 
 All pictures are from the running game, with the screen a player sees.
@@ -70,7 +71,7 @@ orange marker always shows where to go next, and if you wander off to other worl
 * On foot, open **Workshop**, choose an upgrade and tap **Find** for a missing material available nearby.
   The orange marker guides you to the deposit. It moves to the next one when the first runs out.
   Your mission marker returns when you have enough, board the ship or tap **Stop tracking**.
-* **A codex** with 73 entries, including the field logs from six optional expeditions.
+* **A codex** with 77 entries, including the field logs from six optional expeditions.
 * **Survey runs:** timed flights through rings on all 18 worlds. Fly through the blue ring to start.
   Guidance follows the orange rings, then returns to your plotted course. Each split shows how far ahead
   or behind you are for the next medal. After gold, chase your personal best.
@@ -78,6 +79,22 @@ orange marker always shows where to go next, and if you wander off to other worl
 
 You cannot lose what you have collected. Running out of oxygen or hitting a mountain takes you back to the ship or the
 pad, and that is all. The game saves by itself, and when a call or another app comes in between, it waits in its menu.
+
+## Salvage · 1.4.0
+
+**The Silent Freighter** starts after **Last light**. Return to the centre desk in Flight Control and
+tap **Briefing**. Vale has a lead on a missing cargo ship. You can accept it with the starter ship.
+You'll need the first Drive upgrade to reach Mars.
+
+**Journey → Expeditions → Orbital log** shows your next step, the relay's location and your recovered
+records. Plot the route there or choose **Map → Mars → Meridian wreck**. For the surface, choose
+Jezero's usual route on the Mars card. Orbital trips leave your field expedition selected.
+
+On Meridian, find the registry panel, read the log and compare the two pressure gauges. Hold **Cut**
+at the safe hatch. The cut stays where you left it. Recover the relay and bring it back to AURORA.
+The relay travels as protected cargo. It cannot be spent in the Workshop.
+
+[Salvage field notes and checks](docs/SALVAGE.md)
 
 ## Orbital · 1.3.0
 
@@ -137,9 +154,9 @@ The left thumb moves, the right thumb looks, and the buttons change with what yo
 | Look ahead in flight | Crosshair next to the map | `H` | Right stick click |
 | Run, boost | Stick past its edge, **Boost** | `Shift` | `LB` or press the left stick |
 | Jump, then hold for the jetpack | **Jump** | `Space` | `A` |
-| Board, touch, listen, link | The button with that word | `E` | `X` |
+| Board, listen, link, read log, recover, install | The button with that word | `E` | `X` |
 | Scan | **Scan** | `C` | `Y` |
-| Mine | **Mine**, hold | `F` | `RT` |
+| Mine or cut | Hold **Mine** or **Cut** | `F` | `RT` |
 | Accelerate, release to hover | Hold **Forward** | Hold `R` | Hold `RT` |
 | Take off, land, dock, undock, stop landing | **Take off**, **Land**, **Dock**, **Undock**, **Stop** | `G` | `B` |
 | Move the landing spot | Stick, while landing | `W A S D` or arrows | Left stick |

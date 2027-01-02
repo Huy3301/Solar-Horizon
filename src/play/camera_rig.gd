@@ -10,6 +10,10 @@ const WIDE := 1.0                      ## and so far if what the player is after
 const TURN := 2.6                      ## radians a second: from one view to the next it never turns faster than this
 const ASIDE := 0.62                    ## radians: a parked ship is looked at from beside its tail, not from straight behind
 const CLEAR := 11.0                    ## no way from one view to the other leads closer past the middle of the ship, in metres
+const COCKPIT_YAW := 112.0 * PI / 180.0
+const COCKPIT_DOWN := -48.0 * PI / 180.0
+const COCKPIT_UP := 50.0 * PI / 180.0
+const LOOK_AHEAD_RATE := 2.0
 const FINE_ON_FOOT := 18.7             ## so far from the camera reaches the finer half of the shadow map, in metres
 
 ## A value that follows its goal without a jerk. Even when the goal leaps, it gets going as gently as it arrives.
@@ -50,6 +54,7 @@ var orbit_target := Vector3.ZERO
 var _free := Vector2.ZERO              # looking around the ship
 var _free_speed := Vector2.ZERO        # and how fast the view swings back from there
 var _free_idle := 0.0
+var _centering := false
 var _look_idle := 0.0
 var _q := Quaternion.IDENTITY
 var _sway := Vector3.ZERO
@@ -62,6 +67,7 @@ var _blend := 1.0
 var _blend_len := 1.0
 var _turning := false
 var _fov := Soft.new(62.0)
+var _warp_fov := Soft.new(0.0)
 var _t := 0.0
 var _orbit := 0.0
 var _pivot := Vector3.ZERO
@@ -112,8 +118,7 @@ func switch(m: Mode, seconds := 1.1) -> void:
 	_anchor = _followed()
 	_turning = true
 	_fresh = true
-	_free = Vector2.ZERO
-	_free_speed = Vector2.ZERO
+	_reset_free_look()
 	if m == Mode.SHIP:
 		_q = ship.basis.get_rotation_quaternion()
 	elif m == Mode.FOOT:
@@ -137,19 +142,35 @@ func shake(a: float) -> void:
 func forward() -> Vector3:
 	return -basis.z
 
+## The offset belongs to the ship, so it holds through a turn and into or out of Drive.
+func _in_flight() -> bool:
+	return mode == Mode.SHIP and ship.phase in [Ship.Phase.FLY, Ship.Phase.DRIVE]
+
+func can_look_ahead() -> bool:
+	return _in_flight() and _free.length_squared() > 0.0025
+
+func look_ahead() -> void:
+	if can_look_ahead():
+		_centering = true
+
+func _reset_free_look() -> void:
+	_free = Vector2.ZERO
+	_free_speed = Vector2.ZERO
+	_free_idle = 0.0
+	_centering = false
+
 func update(dt: float, look: Vector2) -> void:
 	_t += dt
 	var l := look * Settings.look
 	if Settings.invert_look:
 		l.y = -l.y
 	# Keep the overhead landing view for the landing footprint and the boarding animation.
-	var inside := Settings.cockpit and mode == Mode.SHIP and _blend >= 1.0 and ship.phase in [Ship.Phase.FLY, Ship.Phase.DRIVE]
+	var inside := Settings.cockpit and _in_flight() and _blend >= 1.0
 	if inside != in_cockpit:
 		in_cockpit = inside
 		ship.console.visible = inside
 		set_cull_mask_value(Ship.EXTERIOR_LAYER, not inside)
-		_free = Vector2.ZERO
-		_free_speed = Vector2.ZERO
+		_reset_free_look()
 		_fresh = true
 	var goal: Transform3D
 	var want_fov := 62.0
@@ -161,9 +182,7 @@ func update(dt: float, look: Vector2) -> void:
 			goal = _chase(dt, l)
 			var k := clampf(ship.speed / 450.0, 0.0, 1.0)
 			want_fov = 58.0 + 10.0 * k + (9.0 if ship.boost else 0.0)
-			if ship.phase == Ship.Phase.DRIVE:
-				want_fov = 82.0
-			elif ship.phase == Ship.Phase.TAKEOFF:
+			if ship.phase == Ship.Phase.TAKEOFF:
 				want_fov = 58.0 + 8.0 * smoothstep(0.0, 1.2, ship.leaving.burn)
 			elif ship.phase == Ship.Phase.LANDED:
 				want_fov = 58.0
@@ -187,19 +206,33 @@ func update(dt: float, look: Vector2) -> void:
 			_blend_len = maxf(_blend_len, absf(_arc) * 0.85)         # and around a ship it moves no faster than 35 metres a second
 		goal = Transform3D(Basis(q * _turn.slerp(Quaternion.IDENTITY, k2)), _between(_from.origin, goal.origin, k2))
 		goal.origin = _above_ground(goal.origin, 0.4)
+	var drive := mode == Mode.SHIP and ship.phase == Ship.Phase.DRIVE
+	var drive_speed := Warp.drive_intensity(ship.speed) if drive else 0.0
+	# A short surge as the Drive catches, then widening that follows actual speed.
+	var entry := 0.0
+	if drive:
+		var t := ship.drive_elapsed
+		entry = smoothstep(0.0, 0.35, t) * (1.0 - smoothstep(0.4, 1.45, t))
+	var free := ship.free_warp() if mode == Mode.SHIP else 0.0
+	var spread := 4.0 + 23.0 * drive_speed + 9.0 * entry if drive else 21.0 * free
+	_warp_fov.follow(spread, 5.0, dt)
 	_fov.follow(want_fov, 6.0, dt)
 	# phones are wide: keep the vertical angle modest so the sides do not stretch
-	fov = _fov.x * 0.88
+	fov = (_fov.x + _warp_fov.x) * 0.88
+	if Settings.shake and mode == Mode.SHIP:
+		var tremor := smoothstep(0.0, 25.0, _warp_fov.x) * 0.004 + entry * 0.004
+		var shiver := Vector3(sin(_t * 42.0), sin(_t * 35.0 + 0.7) * 0.65, sin(_t * 28.0) * 0.42)
+		goal.basis *= Basis.from_euler(shiver * tremor)
 	trauma = maxf(trauma - dt * 1.5, 0.0)
 	if trauma > 0.001:
 		var a := trauma * trauma
 		goal.basis = goal.basis * Basis.from_euler(Vector3(sin(_t * 61.0) + sin(_t * 37.0 + 1.0), sin(_t * 53.0 + 2.0) + sin(_t * 29.0), sin(_t * 47.0 + 4.0)) * a * 0.022)
 	transform = goal
 	hero.step_aside(position.distance_to(hero.position + world.up_at(hero.position) * 1.5) < 1.0)
-	near = clampf(world.camera_alt * 0.0002, 0.12, 4.0) if mode == Mode.SHIP else 0.12
-	far = clampf(near * 8.0e6, 9.0e5, 4.0e6)       # any further apart and 32-bit projection breaks
-	if in_cockpit:
-		near = 0.12
+	# Keep the panel in view and derive the far plane from the actual near plane.
+	# A flight-length far plane paired with the short cockpit near plane breaks the frustum.
+	near = clampf(world.camera_alt * 0.0002, 0.12, 4.0) if mode == Mode.SHIP and not in_cockpit else 0.12
+	far = minf(near * 8.0e6, 4.0e6)
 	_focus_shadows(dt)
 
 ## From one view to the other the camera goes around a parked ship, never over it. The answer is how far, in radians, and
@@ -380,23 +413,41 @@ func _room(from: Vector3, way: Vector3, far_enough: float, core := false) -> flo
 		free = minf(free, (s[1] as Colliders).ray(inv * from, inv.basis * way, free, core))
 	return free
 
-func _chase(dt: float, l: Vector2) -> Transform3D:
-	_free_idle = 0.0 if l.length() > 0.0005 else _free_idle + dt
-	_free.x -= l.x
-	_free.y = clampf(_free.y + l.y, -1.1, 1.2)
-	var landed := ship.phase == Ship.Phase.LANDED
-	if _free_idle > (6.0 if landed else 1.4):              # the same as in Soft, for both ways at once
-		var c := (_free_speed + _free * 4.4) * dt
-		var e := exp(-dt * 4.4)
-		_free_speed = (_free_speed - c * 4.4) * e
-		_free = (_free + c) * e
-	else:
+func _ship_look(dt: float, input: Vector2) -> void:
+	if input.length_squared() > 1.0e-10:
+		_free_idle = 0.0
+		_centering = false
 		_free_speed = Vector2.ZERO
+		_free.x -= input.x
+		_free.y += input.y
+		if in_cockpit:
+			_free.x = clampf(_free.x, -COCKPIT_YAW, COCKPIT_YAW)
+			_free.y = clampf(_free.y, COCKPIT_DOWN, COCKPIT_UP)
+		else:
+			_free.x = wrapf(_free.x, -PI, PI)
+			_free.y = clampf(_free.y, -1.1, 1.2)
+		return
+	_free_idle += dt
+	# Pausing a look in flight never starts a return. Outside flight, the landing or pad
+	# camera can ease back to its usual view after an idle glance.
+	if not _centering and (_in_flight() or _free_idle < (6.0 if ship.phase == Ship.Phase.LANDED else 1.4)):
+		_free_speed = Vector2.ZERO
+		return
+	var c := (_free_speed + _free * LOOK_AHEAD_RATE) * dt
+	var e := exp(-dt * LOOK_AHEAD_RATE)
+	_free_speed = (_free_speed - c * LOOK_AHEAD_RATE) * e
+	_free = (_free + c) * e
+	if _free.length_squared() < 1.0e-6:
+		_free = Vector2.ZERO
+		_free_speed = Vector2.ZERO
+		_centering = false
+
+func _chase(dt: float, l: Vector2) -> Transform3D:
+	_ship_look(dt, l)
 	if in_cockpit:
-		_free.x = clampf(_free.x, -1.22, 1.22)
-		_free.y = clampf(_free.y, -0.44, 0.78)
 		var turn := Basis.from_euler(Vector3(_free.y, _free.x, 0), EULER_ORDER_YXZ)
 		return ship.transform * Transform3D(turn, Ship.PILOT)
+	var landed := ship.phase == Ship.Phase.LANDED
 	var up := world.up_at(ship.position)
 	# near the ground the view stays level while the ship leans and brakes: that is how one sees that it does
 	var steady := landed or ship.phase == Ship.Phase.LANDING or ship.phase == Ship.Phase.TAKEOFF
@@ -424,6 +475,10 @@ func _chase(dt: float, l: Vector2) -> Transform3D:
 	var ease := 1.0 if _fresh else 1.0 - exp(-dt * 3.0)
 	var back := lerpf(17.5, 21.0, k) + (3.5 if ship.boost else 0.0)
 	var high := 4.4
+	if ship.station and ship.phase in [Ship.Phase.FLY, Ship.Phase.DRIVE]:
+		var approach := 1.0 - smoothstep(550.0, 1400.0, ship.position.distance_to(ship.station.position))
+		back = lerpf(back, 28.0, approach)
+		high = lerpf(high, 10.0, approach)
 	var down := 0.0
 	match ship.phase:
 		Ship.Phase.LANDED:                     # beside the wing, so that the place is in the picture as well

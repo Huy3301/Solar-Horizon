@@ -4,7 +4,7 @@ extends RefCounted
 
 var steer := Vector2.ZERO          ## x right, y up (flight: turn / climb; on foot: strafe / walk)
 var look := Vector2.ZERO           ## radians dragged this frame
-var throttle := -1.0               ## 0..1 when the lever is held, -1 = leave as it is
+var throttle := -1.0               ## 0..1 held thrust, -1 lets scripted flight retain its setting
 var boost := false                 ## boost in flight, sprint on foot
 var jump := false                  ## held: jump, then jetpack
 var use := false                   ## held: mining beam
@@ -46,14 +46,11 @@ func poll_devices(flying: bool, dt: float) -> void:
 	jump = jump or Input.is_action_pressed("sh_jump")
 	use = use or Input.is_action_pressed("sh_use")
 	if flying:
-		var t := Input.get_axis("sh_throttle_down", "sh_throttle_up")
-		if absf(t) > 0.05:
-			throttle_delta = t * dt * 0.8
-	for a: String in ["interact", "scan", "map", "menu", "land", "drive", "jump"]:
+		var forward := maxf(Input.get_action_strength("sh_throttle_up"), float(boost))
+		throttle = forward * (1.0 - Input.get_action_strength("sh_throttle_down"))
+	for a: String in ["interact", "scan", "map", "menu", "land", "drive", "jump", "look_ahead"]:
 		if Input.is_action_just_pressed("sh_" + a):
 			tap(a)
-
-var throttle_delta := 0.0
 
 static func register_actions() -> void:
 	var keys := {
@@ -64,6 +61,7 @@ static func register_actions() -> void:
 		"sh_boost": [KEY_SHIFT, JOY_BUTTON_LEFT_STICK, JOY_BUTTON_LEFT_SHOULDER], "sh_jump": [KEY_SPACE, JOY_BUTTON_A],
 		"sh_use": [KEY_F, [JOY_AXIS_TRIGGER_RIGHT, 1.0]], "sh_interact": [KEY_E, JOY_BUTTON_X], "sh_scan": [KEY_C, JOY_BUTTON_Y],
 		"sh_map": [KEY_M, JOY_BUTTON_BACK], "sh_menu": [KEY_ESCAPE, JOY_BUTTON_START], "sh_land": [KEY_G, JOY_BUTTON_B], "sh_drive": [KEY_T, JOY_BUTTON_DPAD_UP],
+		"sh_look_ahead": [KEY_H, JOY_BUTTON_RIGHT_STICK],
 		"sh_throttle_up": [KEY_R, [JOY_AXIS_TRIGGER_RIGHT, 1.0]], "sh_throttle_down": [KEY_V, [JOY_AXIS_TRIGGER_LEFT, 1.0]]}
 	for a: String in keys:
 		if InputMap.has_action(a):

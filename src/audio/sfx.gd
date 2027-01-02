@@ -223,9 +223,15 @@ static func ambience(g: Game, _dt: float) -> void:
 	loop("engine_low", clampf(e * 0.8, 0.0, 1.0) * near * 0.9 if e > 0.02 else 0.0, 0.7 + e * 0.35)
 	loop("engine_high", clampf(e - 0.4, 0.0, 1.0) * near * (0.27 if seated else 0.55), 0.75 + e * 0.35)
 	var driving := g.ship.phase == Ship.Phase.DRIVE
-	loop("drive", 0.8 if driving and inside else 0.0, clampf(0.7 + log(maxf(g.ship.speed, 10.0)) * 0.035, 0.7, 1.5))
+	var free := g.ship.free_warp()
+	var surge := Warp.drive_intensity(g.ship.speed) if driving else free
+	var drive_gain := lerpf(0.46, 0.9, surge) if driving else free * 0.75
+	loop("drive", drive_gain if inside else 0.0, lerpf(0.86, 1.34, surge))
 	loop("cabin", (0.68 if seated else 0.30) if inside and g.playing else 0.0, 1.0 + e * 0.055)
 	var rush := clampf(g.ship.speed / 420.0, 0.0, 1.3) * air if inside else clampf(g.hero.vel.length() / 26.0, 0.0, 0.6) * air
+	# At Drive speeds the canopy and hull carry some of the vibration into the cabin.
+	if inside and (driving or free > 0.0):
+		rush = maxf(rush, surge * (0.48 if seated else 0.8))
 	loop("rush", rush * 0.6, 0.8 + rush * 0.4)
 	var lift := g.on_foot and g.hero.jetting
 	var climb := clampf(g.hero.vel.dot(g.hero.basis.y) / 7.0, -1.0, 1.0) if lift else 0.0

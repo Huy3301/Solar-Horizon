@@ -98,6 +98,7 @@ var origin_alt := 0.0                      ## altitude of the render origin
 var moves := 0                             ## how often render space has moved
 var field: HeightField
 var air: Air
+var station_light := 0.0
 var terrain_visible := false
 var camera_alt := 0.0
 var camera_ground := 0.0                   ## height of the ground under the camera, or of the cloud tops
@@ -752,9 +753,11 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	var gc := ground_color()
 	var gnd := (sun_color * maxf(mu, 0.0) * sun_visible + sky_light + _planet_shine(up, e0 * ex)) * gc * e0 * ex
 	var murk := _fill_mist(mu, e0 * ex) * PI               # in a cloud the light comes from everywhere
-	RenderingServer.global_shader_parameter_set("sh_amb_sky", amb.lerp(murk, mist) + Vector3.ONE * 0.012 * ex)
+	# Deck floodlights share the existing irradiance calculation, including in eclipse.
+	var fill := Vector3(0.60, 0.76, 1.0) * station_light
+	RenderingServer.global_shader_parameter_set("sh_amb_sky", amb.lerp(murk, mist) + Vector3.ONE * 0.012 * ex + fill)
 	bounced = gnd.lerp(murk * 0.7, mist)
-	RenderingServer.global_shader_parameter_set("sh_amb_ground", bounced)
+	RenderingServer.global_shader_parameter_set("sh_amb_ground", bounced + fill * 0.5)
 	dust = float(near.get("dust", 0.0)) * (1.0 - smoothstep(120.0, 900.0, over))
 	gust = 0.0
 	if over < 900.0 and field and ref.id in ["mars", "titan"]:

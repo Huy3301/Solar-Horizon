@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "orbital", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -116,7 +116,7 @@ func test_data() -> void:
 				check(not Db.codex(p["codex"]).is_empty(), "prop %s at %s has a codex entry" % [p["m"], body])
 
 	# the codex can be completed
-	var got := {"shard": 1, "relay": 1, "horizon": 1, "gumtree": 1}       # the last two: test_sites
+	var got := {"aurora": 1, "mayday": 1, "kestrel": 1, "shard": 1, "relay": 1, "horizon": 1, "gumtree": 1}       # the last two: test_sites
 	if not Db.waystones().is_empty():
 		got["waystone"] = 1
 	for id: String in Db.table("bodies"):
@@ -294,6 +294,33 @@ func test_frontiers() -> void:
 	root.add_child(h)
 	await process_frame
 	h.title.visible = false
+	h.open("mission")
+	await _settle(g, h)
+	for b: Button in h.tablet._page.find_children("*", "Button", true, false):
+		if b.text.begins_with("Expeditions"):
+			b.pressed.emit()
+			break
+	await _settle(g, h)
+	check(h.tablet.current == "expeditions", "the Journey button opens the field log")
+	_inspect(h, Vector2(1280, 576), "local expedition")
+	h.tablet.show_page("expeditions", "pluto")
+	await _settle(g, h)
+	_inspect(h, Vector2(1280, 576), "locked expedition")
+	check(not g.follow_expedition("pluto") and g.course.is_empty() and g.state.expedition.is_empty(),
+			"a locked expedition cannot replace the plotted course")
+	var course_button := false
+	h.tablet.show_page("expeditions", "moon")
+	await _settle(g, h)
+	for b: Button in h.tablet._page.find_children("*", "Button", true, false):
+		if b.text == "Set course":
+			course_button = true
+			b.pressed.emit()
+			break
+	check(course_button and g.course == "moon" and g.state.expedition == "moon" and g.signal_target == null,
+			"the log plots travel and saves the field route without pointing to a remote signal")
+	g.clear_expedition()
+	g.course = ""
+	h.tablet.dismiss()
 	h.open("map")
 	for body: String in Db.landings():
 		g.state.learn(body)
@@ -326,9 +353,9 @@ func test_frontiers() -> void:
 		g.scanner.tick(2.0)
 		check(g.scanner.revealed.has(first), "a stock scan reaches the first signal from the pad on " + body)
 		g._set_foot(false)
-		check(g.signal_target == null, "boarding ends the local route on " + body)
-		g._set_foot(true)
-		g.trace_signal()
+		check(g.signal_target == null and g.state.expedition == body, "boarding hides the marker and keeps the field route on " + body)
+		g.leave_ship()
+		check(g.signal_target == first, "exiting the ship resumes the pinned route on " + body)
 		var start := g.site.pad
 		for signal_id: String in site["expedition"]["sites"]:
 			var end: Vector3 = g.site.tags[signal_id]
@@ -347,11 +374,23 @@ func test_frontiers() -> void:
 			check(g.scanner.start() and g.scanner.target == g.signal_target, "the scanner follows " + signal_id)
 			g.scanner.tick(2.0)
 			check(g.state.codex.has(signal_id), "new entry for " + signal_id)
+			if body == "earth" and signal_id == site["expedition"]["sites"][0]:
+				g.save_now()
+				var halfway := GameState.read()
+				check(halfway != null and halfway.expedition == body and halfway.codex.has(signal_id), "the chosen expedition and partial readings persist")
+				var legacy: Dictionary = halfway.to_dict()
+				legacy.erase("expedition")
+				var older := GameState.new()
+				older.from_dict(legacy)
+				check(older.expedition.is_empty() and older.codex.has(signal_id), "older saves keep discoveries without selecting an expedition")
+				g.load_game(halfway)
+				g.begin(true)
+				check(g.signal_target != null and g.signal_target.codex == site["expedition"]["sites"][1], "reloading resumes at the unread signal")
 			check(g.state.explored(body) > explored, "each scan advances exploration on " + body)
 			explored = g.state.explored(body)
 		completed += 1
 		check(g.state.expeditions_done() == completed, "field log entry for " + body)
-		check(g.signal_target == null and g.state.step == step, "the original objective returns on " + body)
+		check(g.state.expedition.is_empty() and g.signal_target == null and g.state.step == step, "the original objective returns on " + body)
 		g.scanner.start()
 		g.scanner.tick(2.0)
 		check(g.state.count(reward) == before + 4, "a repeat scan cannot farm the reward on " + body)
@@ -436,13 +475,68 @@ func test_frontview() -> void:
 		g.cam.update(0.1, Vector2.ZERO)
 		check(g.cam.in_cockpit and g.ship.console.visible and not g.cam.get_cull_mask_value(Ship.EXTERIOR_LAYER), "the pilot sees the interior on " + body)
 		check(g.cam.position.distance_to(g.ship.transform * Ship.PILOT) < 0.001 and g.cam.forward().dot(g.ship.forward()) > 0.99, "eyes follow the nose of the ship on " + body)
-		g.cam.update(0.1, Vector2(3.1, 1.2))
-		check(g.cam.forward().dot(g.ship.forward()) > 0.0 and g.cam.forward().dot(g.ship.forward()) < 0.7, "the pilot can look through the side without looking backwards")
+		var wings := g.ship.body_node.find_child("Wings", true, false) as MeshInstance3D
+		check(wings != null and wings.mesh.get_aabb().size.x > 10.0 and wings.layers & g.cam.cull_mask != 0,
+				"the wings are still drawn through the cockpit windows on " + body)
+		for side: float in [-1.0, 1.0]:
+			g.cam.update(0.1, Vector2(5.0 * side, 0.0))
+			var local := g.ship.basis.transposed() * g.cam.forward()
+			check(side * local.x > 0.9 and local.z > 0.2, "%s: the pilot can see past ninety degrees through either window" % body)
 		Settings.cockpit = false
 		g.cam.update(0.1, Vector2.ZERO)
 		check(not g.cam.in_cockpit and not g.ship.console.visible and g.cam.get_cull_mask_value(Ship.EXTERIOR_LAYER), "return to the exterior in flight on " + body)
 		Settings.cockpit = true
 		await process_frame
+	# Drive widens the view in both cameras and gives it back on return to manual flight.
+	var shake := Settings.shake
+	Settings.shake = false
+	for cockpit: bool in [false, true]:
+		Settings.cockpit = cockpit
+		g.ship.phase = Ship.Phase.FLY
+		g.ship.speed = 300.0
+		for i in 120:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		var cruise := g.cam.fov
+		g.cam.update(1.0 / 60.0, Vector2(1.25, -0.21))
+		var side := g.cam._free
+		for i in 300:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(g.cam._free.is_equal_approx(side) and g.cam.can_look_ahead(), "the view holds in flight with no input")
+		g.ship.phase = Ship.Phase.DRIVE
+		g.ship.drive_elapsed = 5.0
+		g.ship.speed = 5.0e5
+		for i in 120:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(g.cam.fov > cruise + 15.0 and g.cam._free.is_equal_approx(side),
+				"Drive widens the %s view without taking away the side view" % ("cockpit" if cockpit else "chase"))
+		g.cam.look_ahead()
+		g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(g.cam._free.length() > side.length() * 0.98, "look ahead starts gently")
+		for i in 60:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(g.cam._free.length() > side.length() * 0.2 and g.cam._free.length() < side.length() * 0.7,
+				"look ahead is partway through after a second")
+		g.cam.update(1.0 / 60.0, Vector2(-0.62, 0.2))
+		var held := g.cam._free
+		for i in 120:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(g.cam._free.is_equal_approx(held), "a new look input interrupts the return")
+		g.cam.look_ahead()
+		for i in 240:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		check(not g.cam.can_look_ahead() and (not cockpit or g.cam.forward().dot(g.ship.forward()) > 0.9999),
+				"look ahead eases all the way forward in either view")
+		g.ship.phase = Ship.Phase.FLY
+		g.ship.speed = 300.0
+		for i in 120:
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+		near(g.cam.fov, cruise, 0.05, "zoom settles back to the cruising view")
+		if cockpit:
+			g.world.camera_alt = 2.0e5
+			g.cam.update(1.0 / 60.0, Vector2.ZERO)
+			check(g.cam.near <= 0.12 and g.cam.far / g.cam.near <= 8.0e6 + 1.0,
+					"the cockpit keeps a valid frustum above the atmosphere")
+	Settings.shake = shake
 	Quality.level = quality
 	Settings.cockpit = was
 	g.queue_free()
@@ -768,44 +862,81 @@ func test_controls() -> void:
 		trails.append(warp._travel)
 		warp.free()
 	near(trails[0], trails[1], 0.0001, "warp travel at 30 and 120 Hz")
-	# ---- the throttle: how far it goes must not depend on the frame rate, nor on who asks
+	var pulse := Warp.new()
+	pulse.pulse(0.5)
+	pulse.set_level(0.0, 0.0, 0.15)
+	var far_pulse: float = pulse._mat.get_shader_parameter("pulse_pos")
+	check(pulse.visible, "the disengage pulse stays visible while the trails fade")
+	pulse.set_level(0.0, 0.0, 0.25)
+	check(pulse._mat.get_shader_parameter("pulse_pos") < far_pulse, "the pulse travels toward the cockpit")
+	pulse.set_level(0.0, 0.0, 0.5)
+	check(not pulse.visible, "the pulse clears when the ship returns to manual flight")
+	var path := Vector3.FORWARD.rotated(Vector3.UP, 0.7)
+	pulse.aim_along(path, 0.05)
+	check((-pulse.basis.z).angle_to(path) < 0.7 and (-pulse.basis.z).angle_to(path) > 0.2, "the warp vanishing point eases toward the flight path")
+	pulse.aim_along(path, 2.0)
+	check((-pulse.basis.z).is_equal_approx(path), "looking aside leaves the warp tunnel aligned to flight")
+	pulse.free()
+	# ---- hold to accelerate across input devices, then release to hover
+	var speeds: Array[float] = []
 	for hz: float in [30.0, 60.0, 120.0]:
-		up_there.call(0.25)
+		up_there.call(0.0)
 		Input.action_press("sh_throttle_up")
 		fly.call(0.5, hz)
 		Input.action_release("sh_throttle_up")
-		near(g.ship.throttle, 0.65, 0.02, "keys: half a second on R at %d Hz" % int(hz))
-		var had := g.ship.throttle
-		fly.call(0.3, hz)
-		near(g.ship.throttle, had, 0.001, "and there it stays")
-	up_there.call(0.25)
+		speeds.append(g.ship.speed)
+		check(g.ship.throttle == 1.0 and g.ship.speed > 65.0, "holding R accelerates at %d Hz" % int(hz))
+		fly.call(2.0, hz)
+		check(g.ship.throttle == 0.0 and g.ship.vel.length() < 1.0, "releasing R slows to a hover at %d Hz" % int(hz))
+	near(speeds[0], speeds[2], 3.0, "acceleration is consistent at 30 and 120 Hz")
+	up_there.call(0.0)
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	fly.call(0.5)
+	check(g.ship.throttle > 0.95 and g.ship.speed > 65.0, "holding the right trigger accelerates")
+	_axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	fly.call(1.5)
+	check(g.ship.throttle == 0.0 and g.ship.speed < 1.0, "left trigger brakes with the right held")
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
-	near(g.ship.throttle, 0.65, 0.02, "gamepad: half a second on the right trigger")
-	_axis(JOY_AXIS_TRIGGER_LEFT, 0.6)          # with a dead zone of 0.2 that is half
-	fly.call(0.5)
 	_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
-	near(g.ship.throttle, 0.45, 0.02, "gamepad: the left one half pulled, half as fast")
-	var r := t.lever_rect()
-	up_there.call(0.25)
-	t.press(3, Vector2(r.get_center().x, r.get_center().y))
-	fly.call(0.1)
-	near(g.ship.throttle, 0.5, 0.02, "finger: the lever is where the finger is")
-	t.drag(3, Vector2(r.get_center().x, r.position.y + 4.0))
-	fly.call(0.1)
-	near(g.ship.throttle, 1.0, 0.001, "finger: all the way up")
+	up_there.call(0.0)
+	fly.call(0.5)
+	t.press(3, t.pad("forward").c)
+	fly.call(0.25)
+	var during := g.ship.speed
+	fly.call(0.25)
+	check(g.ship.speed > during and g.ship.throttle == 1.0, "holding Forward accelerates")
 	t.release(3)
-	# ---- a hand that stays on the lever: far from every world the ship gets no faster, or it would be among the stars in no time
+	fly.call(2.0)
+	check(g.ship.throttle == 0.0 and g.ship.vel.length() < 1.0, "lifting a finger brakes to a hover")
+	# Leaving with a field still loading must work. Approaching it must brake.
 	var away := g.world.up_at(g.ship.position)
-	up_there.call(1.0, Basis.looking_at((away + g.world.north_at(g.ship.position) * 0.3).normalized(), g.world.north_at(g.ship.position)))
+	var north := g.world.north_at(g.ship.position)
+	up_there.call(1.0, Basis.looking_at((away + north * 0.3).normalized(), north))
+	var field := g.world.field
+	g.world.field = null
+	var hand := Controls.new()
+	hand.throttle = 1.0
+	var initial := g.world.altitude(g.ship.position)
+	for i in 30:
+		g.ship.simulate(1.0 / 30.0, hand)
+	check(g.world.altitude(g.ship.position) > initial + 50.0, "an outbound pilot can climb before terrain has loaded")
+	g.ship.basis = Basis.looking_at(-away, north)
+	for i in 30:
+		g.ship.simulate(1.0 / 30.0, hand)
+	check(g.ship.speed < 25.0, "the same missing terrain still limits an inbound pilot")
+	g.world.field = field
+	# Keep holding through the atmosphere. The warp effects come up in free flight.
+	up_there.call(0.0, Basis.looking_at((away + north * 0.3).normalized(), north))
+	Input.action_press("sh_throttle_up")
 	fly.call(90.0)
+	Input.action_release("sh_throttle_up")
 	var from_earth := D3.length(g.world.body_offset(g.world.sol.get_body("earth"), g.ship.position)) / SolarSystem.KM / SolarSystem.AU_KM
-	check(g.ship.speed < 0.27 * Ship.BY_HAND * g.ship.engine_mult and from_earth > 0.02 and from_earth < 1.0, "after a minute and a half with the lever up the ship is %.2f AU from Earth" % from_earth)
+	check(g.ship.phase == Ship.Phase.FLY and g.ship.free_warp() > 0.5 and g.warp.level > 0.5, "free flight develops warp trails without a plotted course")
+	check(g.ship.speed < 0.27 * Ship.BY_HAND * g.ship.engine_mult and from_earth > 0.02 and from_earth < 1.0, "manual flight leaves Earth and keeps a top speed (%.2f AU out)" % from_earth)
+	fly.call(5.0)
+	check(g.ship.free_warp() == 0.0 and g.ship.speed < 1.0, "releasing thrust drops out of free warp and slows to a hover")
 	g._on_reference("earth")
 	g._enter("earth", Db.site("earth")["lon"], Db.site("earth")["lat"])
-	fly.call(0.3)
-	near(g.ship.throttle, 1.0, 0.001, "finger: it stays there")
 	# ---- the stick
 	var turned := {}
 	for how: String in ["keys", "gamepad", "finger"]:
@@ -1298,6 +1429,115 @@ func test_survey() -> void:
 	g.queue_free()
 	await process_frame
 
+## Walk the real deck, including its pressure frames and door, with ordinary movement input.
+func _deck_walk(g: Game, destination: Vector3) -> void:
+	for i in 240:
+		var to := (g.station.to_global(destination) - g.hero.position).slide(g.station.basis.y)
+		if to.length() < 0.55:
+			break
+		g.cam.aim = to.normalized()
+		g.controls.steer = Vector2.DOWN
+		g.step(1.0 / 30.0)
+	g.controls.clear()
+	_fly(g, 0.35, func() -> bool: return false)
+	var local := g.station.to_local(g.hero.position)
+	check(local.distance_to(destination) < 1.7 and g.hero.on_metal(), "walk to %s, standing at %s" % [destination, local])
+
+func test_orbital() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	_new_flight(g)
+	g.story.jump_to("free")
+	g.controls.clear()
+	g.state.tiers["drive"] = 0
+	check(g.set_course(Aurora.ID) and g.can_drive(), "the starter ship can visit AURORA")
+	g.drive()
+	var seconds := _fly(g, 75.0, func() -> bool: return g.ship.phase != Ship.Phase.DRIVE)
+	check(g.can_dock(), "Drive reaches the lane in %.1f s at %s" % [seconds, g.station.to_local(g.ship.position)])
+	check(g.course_mark(Aurora.ID).pos.distance_to(g.station.position) < 0.5, "the marker hands off to the berth")
+	g.controls.tap("land")
+	g.step(0.03)
+	if not check(g.ship.phase == Ship.Phase.LANDING and g.ship.landing.spot.orbital, "Dock engages the station guide"):
+		g.queue_free()
+		await process_frame
+		return
+	g.controls.tap("land")
+	g.step(0.03)
+	check(g.ship.phase == Ship.Phase.FLY and g.can_dock(), "the pilot can break away and retry")
+	g.land_or_launch()
+	g.controls.steer = Vector2.RIGHT
+	_fly(g, 40.0, func() -> bool: return g.ship.phase != Ship.Phase.LANDING)
+	g.controls.clear()
+	if not check(g.docked(), "guided capture survives steering and never retargets the ground"):
+		g.queue_free()
+		await process_frame
+		return
+	check(g.state.codex.has(Aurora.ID) and g.course == "", "berth secured and logged")
+	g.interact()
+	_fly(g, 1.5, func() -> bool: return false)
+	check(g.on_foot and g.hero.on_metal(), "exit onto a solid deck")
+	_deck_walk(g, Vector3(0, 0, -20))
+	_deck_walk(g, Vector3(0, 0, -34))
+	check(g.prompt() == "LISTEN", "distress call at Flight Control")
+	g.interact()
+	g.save_now()
+	var saved := GameState.read()
+	check(saved != null and saved.codex.has("mayday"), "the distress message survives")
+	g.load_game(saved)
+	g.begin(true)
+	_fly(g, 2.0, func() -> bool: return false)
+	check(g.docked() and g.on_foot and g.station.to_local(g.hero.position).distance_to(Vector3(0, 0, -34)) < 2.0, "resume inside Flight Control")
+	var before := g.state.count("titanium")
+	_deck_walk(g, Vector3(-7, 0, -30))
+	check(g.prompt() == "LINK ONE", "one-bar freight circuit")
+	g.interact()
+	check(not g.state.codex.has("kestrel") and g.state.count("titanium") == before, "wrong lane is recoverable")
+	_deck_walk(g, Vector3(7, 0, -30))
+	check(g.prompt() == "LINK TWO", "two-bar rescue circuit")
+	g.interact()
+	g.interact()
+	_fly(g, 3.0, func() -> bool: return false)
+	g.save_now()
+	check(g.station.inbound_seconds > 0.0 and g.state.count("titanium") == before, "cargo waits for capture")
+	g.load_game(GameState.read())
+	g.begin(true)
+	_fly(g, 6.0, func() -> bool: return false)
+	g.interact()
+	check(g.state.count("titanium") == before + 3 and GameState.read().codex.has("kestrel"), "rescue and cargo saved exactly once")
+	_deck_walk(g, Vector3(0, 0, -26))
+	_deck_walk(g, Vector3(0, 0, -19))
+	_deck_walk(g, Vector3(6, 0, -6))
+	check(g.prompt() == "BOARD", "back to the airlock")
+	g.interact()
+	g.land_or_launch()
+	_fly(g, 10.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	check(not g.on_foot and g.ship.phase == Ship.Phase.FLY and g.ship.forward().dot(g.station.basis.z) > 0.8, "launch points out of the dock")
+	g.set_course("earth")
+	g.drive()
+	_fly(g, 75.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	check(g.can_land() and g.near_site(Game.PAD_REACH), "the Earth route still returns to Adelaide")
+	g.set_course("moon")
+	g.drive()
+	_fly(g, 90.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	check(g.world.ref.id == "moon" and not g.station, "leaving Earth unloads AURORA")
+	g.set_course(Aurora.ID)
+	g.drive()
+	_fly(g, 100.0, func() -> bool: return g.ship.phase == Ship.Phase.FLY)
+	check(g.can_dock(), "approach AURORA directly from the Moon")
+	_fly(g, 4.0, func() -> bool: return false)
+	check(g.ship.forward().dot(g.ship.position.direction_to(g.station.position)) > 0.96, "hover keeps the berth in view")
+	var start := g.station.to_global(Vector3(0, 45, 0))
+	g.ship.position = g.station.to_global(Vector3(0, -20, 0))
+	g.station.protect_approach(g.ship, start)
+	check(g.station.to_local(g.ship.position).y > 3.0, "a fast manual approach cannot tunnel through the deck")
+	var stopped := g.ship.position
+	g.ship.position = start
+	g.station.protect_approach(g.ship, stopped)
+	check(g.ship.position == start, "the pilot can always fly back out")
+	g.queue_free()
+	await process_frame
+
 ## The autopilot must bring the ship to every world on the map, at rest and with the world in view.
 func test_drive() -> void:
 	var g := Game.new()
@@ -1319,7 +1559,7 @@ func test_drive() -> void:
 	g.controls.throttle = 0.7
 	_fly(g, 0.1, func() -> bool: return false)
 	g.controls.throttle = -1.0
-	check(g.ship.phase == Ship.Phase.FLY, "the lever takes the ship back")
+	check(g.ship.phase == Ship.Phase.FLY, "thrust cancels a hands-off landing")
 	g.land()
 	_fly(g, 0.3, func() -> bool: return false)
 	g.land_or_launch()
@@ -2405,6 +2645,7 @@ func test_camera() -> void:
 		eye.look = Vector2(0.03, 0.01)
 		eye.watch("looking round", 0.5)
 		eye.look = Vector2.ZERO
+		g.controls.tap("look_ahead")
 		eye.watch("looking ahead again", 5.0)
 		g.controls.boost = true
 		eye.watch("boost", 1.5)
@@ -2629,6 +2870,16 @@ func test_gait() -> void:
 		check(contacts >= 3 and slip < 0.003, "stick %.2f: boots stay planted (%d frames, %.4f m slip)" % [stick, contacts, slip])
 		check(high > (0.35 if stick > 0.9 else 0.20), "the trailing boot clears the ground (%.3f m)" % high)
 		check(steps.size() >= 4 and steps.count(-1.0) >= 2 and steps.count(1.0) >= 2, "both boots make prints")
+	# A deck seam can change the support normal in one physics frame.
+	var up := a.basis.y
+	a.ground_normal = up.rotated(a.basis.x, 0.38)
+	a._animate(1.0 / 60.0, up, a.face * a.speed / 60.0)
+	var first_tilt := a._pose_normal.angle_to(up)
+	for i in 30:
+		a._animate(1.0 / 60.0, up, a.face * a.speed / 60.0)
+	check(first_tilt > 0.0 and first_tilt < 0.10 and a._pose_normal.angle_to(a.ground_normal) < 0.01,
+			"boots ease onto a change in ground slope without delaying the physical contact")
+	a.ground_normal = up
 	# Boarding finishes the last stride as the suit fades. Its motion is now visual only.
 	var phase := a._phase
 	steps.clear()
@@ -3050,7 +3301,7 @@ func test_layout() -> void:
 			await _settle(g, h)
 			check(("goal" if turn == 0.0 else "goal>") in h.marks.drawn, "%s: the goal is marked, looking %s (%s)" % [shape, "at it" if turn == 0.0 else "away", h.marks.drawn])
 		h.open("mission")
-		for tab: String in ["mission", "map", "workshop", "codex", "settings"]:
+		for tab: String in ["mission", "expeditions", "map", "workshop", "codex", "settings"]:
 			h.page(tab)
 			await _settle(g, h)
 			_inspect(h, view, "%s %s" % [shape, tab])
@@ -3607,7 +3858,7 @@ func test_change() -> void:
 	g.controls.steer = Vector2(0.0, 1.0)
 	play.call("walking away", 8.0)
 	check(g.on_foot and g.world.ref.id == "moon" and down.call(), "from Earth to the Moon and out of the ship")
-	check(tidy.sets == ["foot", "parked", "auto", "air", "auto", "air", "drive", "air", "drive", "air", "auto", "parked", "foot"], "all sets of buttons have been up (%s)" % [tidy.sets])
+	check(tidy.sets == ["foot", "parked", "air", "auto", "air", "drive", "air", "drive", "air", "auto", "parked", "foot"], "takeoff keeps the in-flight controls, then each later phase has its own set (%s)" % [tidy.sets])
 	check(tidy.said == ["low", "down", "low", "drive", "high", "drive", "low", "down", "lungs"], "and all kinds of numbers (%s)" % [tidy.said])
 	# what the radio says waits while a menu is open, and what it says next does not cut it short
 	g.said.emit("c", "A message of a good length, so that nobody has read it to the end after a second.")
@@ -3626,7 +3877,6 @@ func test_change() -> void:
 	for set_: String in up:
 		h.touch._set = set_
 		h.touch._room = 1.0
-		h.touch._lever_a = float(set_ == "air")
 		for p: TouchLayer.Pad in h.touch.pads.values():
 			p.alpha = float(p.id in ["menu", "map"] or p.id in up[set_])
 			if p.id in ["go", "drive", "shop"]:

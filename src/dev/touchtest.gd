@@ -2,7 +2,7 @@ extends Node
 ## Plays the opening through real touch events only, exactly as a phone delivers them, and checks
 ## what happened. Runs on the desktop (touchtest.tscn), there also without a screen, or as an autoload inside a test APK.
 ## Args after "--": out=<folder for screenshots>, noshots, part=1 (on foot, menus), part=2 (ship, saving)
-## part=3 (to the Moon and out onto it) or part=5 (a look at every landing site). Without a part it plays all of these.
+## part=3 (to the Moon and out onto it), part=5 (every landing site) or part=7 (orbital docking). Omit part to play all of these.
 ## With part=5, world=titan looks at that one only, world=jupiter,saturn at those two.
 ## part=4 only listens: it reports real fingers and Back swipes, for example from "adb shell input swipe".
 ## part=6 steps through the graphics levels in the settings and takes a picture of each.
@@ -200,11 +200,47 @@ func _run() -> void:
 		await _moon(s)
 	if part in [0, 5]:
 		await _tour()
+	if part in [0, 7]:
+		await _orbital()
 	if part == 4:
 		await _listen()
 	if part == 6:
 		await _levels()
 	finish()
+
+func _orbital() -> void:
+	game.new_game()
+	game.begin(false)
+	game.story.jump_to("free")
+	game.hero.place(game.ship.position + game.ship.basis.x * 6.5, -game.ship.basis.x)
+	await seconds(2.5)
+	await tap_pad("map")
+	await seconds(0.6)
+	if not await tap_button(hud.tablet, "AURORA STATION"):
+		return
+	await seconds(0.6)
+	check("Earth map sets a station course", not hud.tablet.visible and game.course == Aurora.ID)
+	if game.course != Aurora.ID:
+		return
+	await tap_pad("go")
+	await seconds(0.7)
+	await tap_pad("land")
+	check("launch for AURORA", await until(game.can_drive, 12.0))
+	await tap_pad("drive")
+	check("arrive in the approach lane", await until(game.can_dock, 50.0))
+	await seconds(0.5)
+	check("Dock replaces Land", hud.touch.pad("land").text == "Dock")
+	await tap_pad("land")
+	check("guided capture", await until(game.docked, 45.0))
+	await seconds(0.5)
+	check("Undock replaces Take off", hud.touch.pad("land").text == "Undock")
+	await tap_pad("go")
+	await seconds(2.5)
+	check("magnetic boots on deck", game.on_foot and game.hero.on_metal() and not hud.touch.pad("jump").shown)
+	game.hero.place(game.station.to_global(Vector3(0, 0, -34)), -game.station.basis.z, true)
+	await seconds(0.7)
+	await tap_pad("go")
+	check("receive Kestrel on touch", game.state.codex.has("mayday"))
 
 func _levels() -> void:
 	const ORDER := ["auto", "low", "medium", "high", "ultra"]
@@ -336,6 +372,28 @@ func _look_for_mark() -> void:
 				n += 1
 	check("the goal is marked in the picture", n > 60.0 * k * k, "%d orange pixels, %s" % [n, game.story.current()["id"]])
 
+func _look_from_cockpit(view: Vector2) -> void:
+	var was := Settings.cockpit
+	Settings.cockpit = true
+	await seconds(0.2)
+	var from := view * Vector2(0.61, 0.40)
+	var to := from + Vector2(320.0, 32.0)
+	touch(2, from, true)
+	await slide(2, from, to, 8)
+	touch(2, to, false)
+	await seconds(0.3)
+	var away := game.cam._free
+	check("dragging reaches the side window", game.cam.in_cockpit and absf(away.x) > PI * 0.5)
+	await seconds(3.0)
+	check("the side view stays after lifting a finger", game.cam._free.is_equal_approx(away))
+	if await tap_pad("look_ahead"):
+		await seconds(1.0)
+		var part := game.cam._free.length() / maxf(away.length(), 0.001)
+		check("Look ahead eases back through the window", part > 0.2 and part < 0.7)
+		await seconds(3.2)
+		check("the camera points ahead again", not game.cam.can_look_ahead() and game.cam.forward().dot(game.ship.forward()) > 0.9999)
+	Settings.cockpit = was
+
 func _ship(s: Vector2) -> void:
 	var stick := Vector2(150, s.y - 130)
 	game.hero.place(game.ship.position + game.ship.basis.x * 6.5, -game.ship.basis.x)
@@ -346,14 +404,15 @@ func _ship(s: Vector2) -> void:
 	await seconds(0.5)
 	await shot("cockpit")
 	await tap_pad("land")
+	check("Forward is available during takeoff", await until(func() -> bool: return hud.touch.pad("forward").shown, 3.0) and game.ship.phase == Ship.Phase.TAKEOFF)
+	var forward := hud.touch.pad("forward").c
+	touch(0, forward, true)
 	check("takes off", await until(func() -> bool: return game.ship.phase == Ship.Phase.FLY, 15.0))
-	var lever := hud.touch.lever_rect()
-	var a := lever.get_center()
-	touch(0, a, true)
-	await slide(0, a, Vector2(a.x, lever.position.y + 10.0), 6)
-	touch(0, Vector2(a.x, lever.position.y + 10.0), false)
 	await seconds(3.0)
-	check("speed lever works", game.ship.throttle > 0.7 and game.ship.speed > 60.0, "throttle %.2f, %.0f m/s" % [game.ship.throttle, game.ship.speed])
+	check("holding Forward through takeoff accelerates", game.ship.throttle > 0.95 and game.ship.speed > 60.0, "%.0f m/s" % game.ship.speed)
+	touch(0, forward, false)
+	await seconds(2.0)
+	check("releasing Forward slows to a hover", game.ship.throttle == 0.0 and game.ship.speed < 1.0, "%.2f m/s" % game.ship.speed)
 	var up0 := game.ship.altitude
 	touch(0, stick, true)
 	await slide(0, stick, stick + Vector2(0, -55), 6)
@@ -363,6 +422,7 @@ func _ship(s: Vector2) -> void:
 	touch(1, hud.touch.pads["boost"].c, false)
 	touch(0, stick + Vector2(0, -55), false)
 	check("stick and BOOST climb", game.ship.altitude > up0 + 150.0, "%.0f m" % (game.ship.altitude - up0))
+	await _look_from_cockpit(s)
 	await seconds(1.0)
 	if hud.touch.pads["land"].shown:
 		await tap_pad("land")

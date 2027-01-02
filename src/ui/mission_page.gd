@@ -102,15 +102,7 @@ func _found(st: GameState) -> Control:
 			["flag-3", "Survey runs", st.runs.size(), Db.runs().size()], ["compass", "Waystones", st.echoes.size(), Db.waystones().size()]]:
 		v.add_child(Look.fact(r[1], "%d of %d" % [r[2], r[3]], r[0]))
 	var expedition := Look.button("Expeditions    %d / %d" % [st.expeditions_done(), Db.expeditions().size()], "radar-2")
-	expedition.pressed.connect(func() -> void:
-		var here := game.world.ref.id
-		var body := here
-		if st.missing_signals(here).is_empty():
-			for id: String in Db.expeditions():
-				if not st.missing_signals(id).is_empty():
-					body = id
-					break
-		tablet.show_page("map", body))
+	expedition.pressed.connect(func() -> void: tablet.show_page("expeditions"))
 	v.add_child(expedition)
 	v.add_child(Look.fact("Time in the suit", _time(st.play_time), "clock-hour-3"))
 	return p

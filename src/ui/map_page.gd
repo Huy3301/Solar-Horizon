@@ -41,6 +41,8 @@ func _ready() -> void:
 	if picked == "":
 		var st := game.story.current()
 		picked = game.course if game.course != "" else (st["body"] if st["kind"] == "travel" else game.world.ref.id)
+	if picked == Aurora.ID:
+		picked = "earth"
 	_fill()
 
 func _where(id: String) -> Vector2:
@@ -191,6 +193,14 @@ func _fill() -> void:
 		v.add_child(Look.fact(r[0], r[1]))
 	v.add_child(Look.gap(8))
 	v.add_child(_action(id, here))
+	if id == "earth":
+		var route := Look.button("Docked at AURORA" if game.docked() else "AURORA Station", "rocket")
+		route.disabled = game.docked()
+		route.pressed.connect(func() -> void:
+			if game.set_course(Aurora.ID):
+				tablet.close()
+				tablet.hud.toast("info", "AURORA Station", "Fly to the approach lights, then tap Dock"))
+		v.add_child(route)
 
 func _action(id: String, here: String) -> Button:
 	var b: Button
@@ -202,7 +212,7 @@ func _action(id: String, here: String) -> Button:
 			b = Look.button("Stop tracking" if game.signal_target else "Track signal", "radar-2", true)
 			b.pressed.connect(func() -> void:
 				if game.signal_target:
-					game.stop_tracking()
+					game.clear_expedition()
 				else:
 					game.trace_signal()
 				tablet.close())

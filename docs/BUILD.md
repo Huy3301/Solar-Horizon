@@ -136,9 +136,15 @@ Gradle build and is not set up here.
 
 ## Continuous integration
 
+With Android SDK build tools available, the APK build compresses large textures that benefit from
+ZIP compression, then realigns and signs the package. Texture data stays byte-for-byte identical.
+
 `.github/workflows/ci.yml` runs on pushes to `main` and to branches that start with `claude/`, on pull requests to
 `main`, and by hand (*Actions → CI → Run workflow*). It runs everything under *Check*, builds the APK with the test key and
-keeps it as the artifact `SolarHorizon-test-apk`. It uses no secrets: it builds whatever anybody proposes.
+keeps it as the artifact `SolarHorizon-test-apk`. Runs started by a push or by hand also attach
+`SolarHorizon.apk` to a GitHub release tagged `v<version>-build.<run number>`. Builds from branches
+other than `main` are prereleases. CI releases leave the Latest release badge for production builds.
+Pull request runs keep the APK under Actions artifacts. The release job uses GitHub's workflow token.
 
 `.github/workflows/publish.yml` builds the APK for players: only by hand (*Actions → Publish → Run workflow*), only from
 `main`, and only after somebody has approved the run. Until then GitHub does not give it the key. To set that up, once:
@@ -212,6 +218,7 @@ pip install numpy scipy numba opencv-python-headless pillow tifffile imagecodecs
 | Larger shapes: fins, basalt steps, slabs of ice | `python tools/models/outcrops.py assets/scatter work` |
 | Plants | `python tools/models/plants.py assets/scatter work` |
 | Ship, astronaut | `python tools/models/ship.py assets/models work bake`, the same with `astronaut.py` |
+| AURORA, Flight Control and Kestrel | `blender -b --python-exit-code 1 --python tools/models/aurora.py -- assets/models` |
 | Cockpit and ship upgrades | `python tools/models/cockpit.py assets/models` and `python tools/models/fittings.py assets/models` |
 | Base, relics, relays, crystals | `python tools/models/props.py assets/models work all` |
 | Sounds and music | `python tools/audio/sfx.py`, `python tools/audio/music.py` |

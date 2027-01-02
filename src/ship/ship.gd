@@ -27,6 +27,7 @@ const TOO_DEEP := 1700.0               ## ... and where it is crushed
 const SLACK := 0.16                    ## so far the legs hang out when no weight is on them
 
 var world: World
+var station: Aurora
 var phase := Phase.LANDED
 var throttle := 0.0
 var speed := 0.0                       ## forward, m/s; can be astronomically large
@@ -117,7 +118,8 @@ func _ready() -> void:
 	_glow = ShaderMaterial.new()
 	_glow.shader = load("res://shaders/glowdisc.gdshader")
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		mi.layers = EXTERIOR_LAYER
+		if mi.name != &"Wings":
+			mi.layers = EXTERIOR_LAYER
 		if mi.name.begins_with("Glow"):
 			mi.material_override = _glow
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -383,8 +385,11 @@ func _viewpoint(b: SolarSystem.Body) -> PackedFloat64Array:
 ## of them says. Big worlds have a longer way round.
 func trip_time(id: String) -> float:
 	const DT := 0.1
-	var b := world.sol.get_body(id)
+	var b := world.sol.get_body("earth" if id == Aurora.ID else id)
 	var all := maxf(D3.length(world.body_offset(b, position)) - b.radius, 1.0)
+	if id == Aurora.ID and b == world.ref:
+		var distance := position.distance_to(world.from_body(Aurora.approach_point(b)))
+		return 6.0 + log(maxf(distance / 18.0, 1.0)) / 0.68 + log(1.0 + distance / maxf(altitude, 500.0)) / 0.7
 	var near := maxf(altitude, world.ref.radius * 0.035)
 	var x := 0.0
 	var v := LOCAL_SPEED
@@ -510,9 +515,21 @@ func _sim_fly(dt: float, c: Controls) -> void:
 	var h := minf(minf(_near, others), BY_HAND)
 	var limit := _local_limit()
 	vmax = maxf(limit, 0.26 * engine_mult * h)
-	var want := minf(throttle * vmax * (1.75 if boost else 1.0), _wait_for_ground(0.05))
+	if station:
+		# Make the last few hundred metres controllable even at full thrust.
+		var range_to_dock := position.distance_to(station.position)
+		vmax = minf(vmax, 36.0 + 0.47 * maxf(range_to_dock - 165.0, 0.0))
+	var want := throttle * vmax * (1.75 if boost else 1.0)
+	# A world that is still loading only limits a descent. Keep the outbound path open.
+	var up := world.up_at(position)
+	var cap := _wait_for_ground(0.05) if forward().dot(up) < 0.08 else INF
+	want = minf(want, cap)
 	var rate := 1.1 if want > speed else 1.5
-	if boost:
+	if throttle <= 0.001:
+		rate = 4.6
+	elif speed > cap:
+		rate = 5.0
+	elif boost:
 		rate = 1.9
 	# straight at a world the limit falls faster than the ship slows down: then it brakes with all it has
 	rate = lerpf(rate, 5.0, clampf(speed / (vmax * (1.75 if boost else 1.0)) - 1.1, 0.0, 1.0))
@@ -550,8 +567,10 @@ func _steer(dt: float, c: Controls, agility: float) -> void:
 	if Settings.auto_level and low > 0.01 and absf(pitch_now) < 1.35:
 		var err := atan2(basis.x.dot(up), basis.y.dot(up))
 		rotate_basis(basis.z, clampf(-err, -1.0, 1.0) * low * 2.4 * dt)
-		if absf(steer.y) < 0.05 and speed < 60.0:      # ease back to level when hovering
-			rotate_basis(basis.x, -pitch_now * dt * 0.8 * slow)
+		if throttle <= 0.001 and absf(steer.y) < 0.05 and speed < 60.0:
+			# Hold the pilot's line of sight when hovering above a docking lane.
+			if not station or position.distance_to(station.position) > 1200.0:
+				rotate_basis(basis.x, -pitch_now * dt * 0.8 * slow)
 	_bank = lerpf(_bank, -steer.x * lerpf(0.30, 0.95, clampf(speed / 160.0, 0.0, 1.0)), 1.0 - exp(-3.6 * dt))
 
 func rotate_basis(axis: Vector3, angle: float) -> void:
@@ -581,6 +600,16 @@ func _in_clouds(dt: float) -> void:
 		message.emit("The clouds press on the hull", "Climb")
 	if deep > TOO_DEEP * 0.85:
 		damage(dt * 0.12 * clampf(deep / TOO_DEEP, 0.5, 2.0))
+
+## Manual flight starts to show the warp effect once the air thins and the ship is fast enough.
+func free_warp() -> float:
+	if phase != Phase.FLY:
+		return 0.0
+	var edge := maxf(world.ref.radius * 0.025, 3500.0)
+	if world.air:
+		edge = maxf(edge, world.air.top)
+	var vacuum := smoothstep(edge * 0.7, edge * 1.12, altitude)
+	return vacuum * smoothstep(2200.0, 13000.0, speed) * lerpf(0.58, 1.0, Warp.drive_intensity(speed))
 
 ## Local velocity trails the nose through a turn. At high speed it is capped for rendering.
 func flight_velocity() -> Vector3:
@@ -638,7 +667,7 @@ func _avoid_ground(dt: float) -> void:
 			speed *= 1.0 - hit
 			damage(hit)
 			scraped.emit(hit)
-		else:
+		elif into > 0.0 and forward().dot(up) < 0.1:
 			rotate_basis(basis.x, 1.2 * dt)
 
 func _sim_drive(dt: float, c: Controls) -> void:
@@ -653,12 +682,19 @@ func _sim_drive(dt: float, c: Controls) -> void:
 			return
 	else:
 		_hover = 0.0
-	var b := world.sol.get_body(auto_target)
+	var orbital := auto_target == Aurora.ID
+	var b := world.sol.get_body("earth" if orbital else auto_target)
 	var rel := world.body_offset(b, position)
 	var goal := rel
 	var on_site := auto_site.size() == 3
 	var up_here := world.up_at(position)
-	if on_site:
+	if orbital:
+		var approach := Aurora.approach_point(b)
+		if b == world.ref:
+			goal = D3.from3(world.from_body(approach) - position)
+		else:
+			goal = D3.add(rel, D3.from3(world.body_dir_to_render(b, approach)))
+	elif on_site:
 		# come down on the site from above, never along the ground, and stop short of it
 		var up_site := world.body_dir_to_render(b, auto_site)
 		var from_center := D3.mul(rel, -1.0)
@@ -673,7 +709,7 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	else:
 		goal = D3.add(rel, D3.from3(world.inertial_to_render(_view)))
 	var dist := D3.length(goal)
-	var dir := Vector3(goal[0] / dist, goal[1] / dist, goal[2] / dist)
+	var dir := D3.to3(goal).normalized() if dist > 0.001 else forward()
 	if b != world.ref:
 		# leave the old world behind before turning to the new one
 		var clear := altitude / (world.ref.radius * 0.55)
@@ -686,7 +722,9 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	var want := vmax
 	# the nearer the goal, the slower: this limit is kept exactly, or the ship would slam into place
 	var cap := dist * lerpf(0.8, 1.3, smoothstep(0.5, 6.0, dist / b.radius))
-	if on_site:
+	if orbital:
+		cap = dist * 0.72
+	elif on_site:
 		cap = maxf(dist * lerpf(0.6, 1.3, smoothstep(0.1, 3.0, dist / b.radius)), 60.0)
 	cap = minf(cap, _wait_for_ground(0.12))
 	# on the last stretch the nose turns to what there is to see while the ship glides on: the world
@@ -706,6 +744,8 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	var nose := dir
 	if glide > 0.0:
 		var face := up_here.cross(basis.x).normalized() - up_here * 0.17 if on_site else D3.to3(D3.normalized(rel)) - basis.y * 0.13
+		if orbital and station:
+			face = station.position - position
 		nose = dir.lerp(face.normalized(), glide).normalized()
 	var axis := forward().cross(nose)
 	var ang := forward().angle_to(nose)
@@ -735,7 +775,7 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	heat = lerpf(heat, clampf(in_atmosphere() * pow(speed / 2600.0, 2.0), 0.0, 1.0), 1.0 - exp(-dt * 1.5))
 	# Speed falls roughly in proportion to distance on approach. Use the actual
 	# steering goal here, including the path over the horizon and the final offset.
-	var stop := 260.0 if on_site else b.radius * 0.02
+	var stop := 18.0 if orbital else 260.0 if on_site else b.radius * 0.02
 	var approach := log(maxf(dist / stop, 1.0)) / (0.64 if on_site else 0.82)
 	if drive_elapsed == 0.0 and b == world.ref:
 		drive_eta = approach + log(1.0 + dist / maxf(near, 500.0)) / 0.7 + ang
@@ -747,8 +787,10 @@ func _sim_drive(dt: float, c: Controls) -> void:
 	var done := dist < stop and (on_site or ang < 0.02)
 	if done:
 		var t := auto_target
-		throttle = 0.12 if on_site else 0.0
-		speed = minf(speed, vmax) if on_site else 0.0
+		throttle = 0.12 if on_site and not orbital else 0.0
+		speed = minf(speed, vmax) if on_site and not orbital else 0.0
+		if orbital:
+			vel = Vector3.ZERO
 		phase = Phase.FLY
 		auto_target = ""
 		drive_eta = 0.0

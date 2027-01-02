@@ -179,7 +179,9 @@ func _guidance(a: float) -> void:
 		turn = "%d° %s" % [roundi(absf(pitch)), "up" if pitch > 0.0 else "down"]
 		arrow = Vector2.UP if pitch > 0.0 else Vector2.DOWN
 	var title := _route.text if _route.space else "Landing pad"
-	if _route.kind != "body":
+	if _route.key == Aurora.ID:
+		title = "AURORA"
+	elif _route.kind != "body":
 		title = "Survey ring" if _route.kind == "ring" else "Objective"
 	var readout := _estimate if _route.space else _approach(_route.dist, direction)
 	var w := Look.width(title, 16) + 154.0 + Look.width(readout, 15, "num_s")

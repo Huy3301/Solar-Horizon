@@ -156,17 +156,26 @@ BARK, LEAF = mat('bark'), mat('leaf')
 def tree(name, seed, h, spread):
     global rnd
     rnd = random.Random(seed)
-    b = Build(); bark = (0.50, 0.46, 0.39)
+    b = Build()
+    low = Build()
+    bark = (0.50, 0.46, 0.39)
+
+    def branch(points, radii, sides):
+        b.tube(points, radii, bark, sides)
+        state = rnd.getstate()
+        low.tube(points, radii, bark, max(3, sides // 2))
+        rnd.setstate(state)
+
     lean = rnd.uniform(-.12, .12)
     trunk = [(0, 0, -.5), (0.02, 0, .6), (lean * h * .2, .05, h * .22), (lean * h * .42, -.08, h * .40)]
-    b.tube(trunk, [.36, .29, .235, .20], bark, 9)
+    branch(trunk, [.36, .29, .235, .20], 9)
     top = Vector(trunk[-1]); tips = []
     n = 5
     for k in range(n):
         a = 2 * math.pi * (k + rnd.uniform(-.25, .25)) / n; out = spread * rnd.uniform(.55, 1.0); up = h * rnd.uniform(.28, .50)
         mid = top + Vector((math.cos(a) * out * .45, math.sin(a) * out * .45, up * .62))
         end = top + Vector((math.cos(a) * out, math.sin(a) * out, up))
-        b.tube([tuple(top - Vector((0, 0, .2))), tuple(mid), tuple(end)], [.15, .095, .04], bark, 6)
+        branch([tuple(top - Vector((0, 0, .2))), tuple(mid), tuple(end)], [.15, .095, .04], 6)
         tips.append((end, spread * .42)); tips.append((mid + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), .9)), spread * .30))
         for q in range(2):
             a2 = a + rnd.uniform(-1.1, 1.1); e2 = mid + Vector((math.cos(a2), math.sin(a2), rnd.uniform(.35, .9))) * spread * rnd.uniform(.35, .55)
@@ -183,8 +192,15 @@ def tree(name, seed, h, spread):
             y = (Vector((0, 0, 1)) + Vector((rnd.uniform(-.45, .45), rnd.uniform(-.45, .45), 0))).normalized()
             deep = max(0., min(1., ((q - cen).length / (spread * 1.1))))
             tone = .55 + .50 * deep * (.75 + .25 * d.z) + rnd.uniform(-.06, .06)
-            b.card(q - y * s * .5, x * s, y * s, 'gum', lambda v, p=p: (v - p).normalized() * .75 + (v - cen).normalized() * .5 + Vector((0, 0, .45)), tone)
-    return b.mesh(name, [BARK, LEAF])
+            def normal(v):
+                return (v - p).normalized() * .75 + (v - cen).normalized() * .5 + Vector((0, 0, .45))
+
+            b.card(q - y * s * .5, x * s, y * s, 'gum', normal, tone)
+            if i % 4 == 0:
+                # Keep every crown cluster represented from afar with fewer overlapping cards.
+                size = s * 1.25
+                low.card(q - y * size * .5, x * size, y * size, 'gum', normal, tone)
+    return [b.mesh(name, [BARK, LEAF]), low.mesh(name + '_lo', [BARK, LEAF])]
 
 
 def bush():
@@ -207,7 +223,8 @@ def tuft(name, cell, n, w, h):
     return b.mesh(name, [LEAF])
 
 
-obs = [tree('gum0', 3, 9.5, 3.6), tree('gum1', 11, 7.6, 3.2), bush(), tuft('tuft0', 'dry', 3, .75, .52), tuft('tuft1', 'seed', 3, .7, .66)]
+obs = tree('gum0', 3, 9.5, 3.6) + tree('gum1', 11, 7.6, 3.2) + tree('gum2', 19, 10.6, 4.1)
+obs += [bush(), tuft('tuft0', 'dry', 3, .75, .52), tuft('tuft1', 'seed', 3, .7, .66)]
 for o in obs:
     o.select_set(True)
 bpy.ops.export_scene.gltf(filepath=OUT + '/plants.glb', use_selection=True, export_yup=True, export_materials='EXPORT', export_vertex_color='ACTIVE', export_all_vertex_colors=True)

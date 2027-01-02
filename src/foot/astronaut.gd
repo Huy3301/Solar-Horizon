@@ -59,6 +59,7 @@ var _phase := 0.25                     # one cycle per pair of steps, left conta
 var _step_w := 0.0
 var _pace := 0.0
 var _stride_dir := Vector3.FORWARD
+var _pose_normal := Vector3.UP
 var _aim_dir := Vector3.FORWARD
 var _lead := 0
 var _ankles: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
@@ -195,10 +196,11 @@ func on_rebased(xf: Transform3D) -> void:
 	vel = xf.basis * vel
 	face = xf.basis * face
 	ground_normal = xf.basis * ground_normal
+	_pose_normal = xf.basis * _pose_normal
 	if aim != Vector3.INF:
 		aim = xf * aim
 
-func place(p: Vector3, facing: Vector3) -> void:
+func place(p: Vector3, facing: Vector3, on_deck := false) -> void:
 	var up := world.up_at(p)
 	position = p
 	face = (facing - up * facing.dot(up)).normalized()
@@ -213,7 +215,13 @@ func place(p: Vector3, facing: Vector3) -> void:
 	_land_time = 1.0
 	_lean = Vector2.ZERO
 	ground_normal = up
-	settle()
+	_pose_normal = up
+	if on_deck:
+		grounded = true
+		surface = Surface.METAL
+		_orient(up)
+	else:
+		settle()
 
 ## Drops straight onto whatever is below.
 func settle() -> void:
@@ -452,7 +460,7 @@ func _stride(i: int, stride: float, run: float, floor_n: Vector3, air: float, ri
 	var plant := 2.0 * reach / stride
 	var along := reach - stride * t
 	var lift := 0.0
-	var roll := lerpf(0.30, 0.58, run)
+	var roll := lerpf(0.23, 0.47, run)
 	var pitch := 0.14 * (1.0 - smoothstep(0.0, 0.25, t / plant)) - roll * smoothstep(0.64, 1.0, t / plant)
 	if t > plant:
 		var u := (t - plant) / (1.0 - plant)
@@ -471,7 +479,7 @@ func _stride(i: int, stride: float, run: float, floor_n: Vector3, air: float, ri
 	# round the pivot while the point that bears the weight stays planted.
 	var flat := Basis(Quaternion(Vector3.UP, floor_n)) * Basis(Vector3.UP, -side * 0.08)
 	var foot := flat * Basis(Vector3.RIGHT, pitch)
-	var pivot := Vector3(0.0, 0.0, -0.21 if pitch < 0.0 else 0.11)
+	var pivot := Vector3(0.0, 0.0, lerpf(-0.21, 0.11, smoothstep(-0.05, 0.05, pitch)))
 	p += flat * pivot - foot * (pivot + Vector3.DOWN * SOLE)
 	if air > 0.0:
 		var lead := i == _lead
@@ -535,13 +543,15 @@ func _animate(dt: float, up: Vector3, travel: Vector3) -> void:
 	var pitch := -(0.05 + 0.20 * run) * move - air * (0.10 + 0.22 * _jet * clampf(v / 5.0, 0.0, 1.0)) - squash * 0.35
 	_lean.x = lerpf(_lean.x, 0.0, 1.0 - exp(-dt * 3.0))
 	var hips := _part("Hips")
-	hips.rotation = Vector3(0.0, -beat * 0.11, -sway * 0.035)
+	hips.rotation = Vector3(0.0, -beat * 0.065, -sway * 0.024)
 	hips.position = Vector3(-sway * 0.023 + sin(_idle * 0.85) * rest * 0.017, 0.0, 0.0)
-	var floor_n := basis.transposed() * ground_normal
+	# Keep collision normals responsive. Let the boot pose ease over terrain and deck seams.
+	_pose_normal = _pose_normal.slerp(ground_normal, 1.0 - exp(-dt * 14.0)).normalized()
+	var floor_n := basis.transposed() * _pose_normal
 	floor_n.y = maxf(floor_n.y, 0.8)
 	floor_n = floor_n.normalized()
 	var bounce := cos(TAU * 2.0 * _phase)
-	var height := lerpf(0.922 - 0.027 * bounce, 0.90 - 0.035 * sin(TAU * 2.0 * _phase) + 0.04 * light, run)
+	var height := lerpf(0.912 - 0.014 * bounce, 0.895 - 0.024 * bounce + 0.022 * light, run)
 	hips.position.y = lerpf(0.953 + 0.003 * breathe, height, move) - 0.16 * squash
 	for i in 2:
 		_stride(i, stride, run, floor_n, air, clampf(vs / 5.0, -1.0, 1.0))
@@ -551,7 +561,9 @@ func _animate(dt: float, up: Vector3, travel: Vector3) -> void:
 		var d := _ankles[i] - socket
 		var reach := THIGH + SHIN - 0.002
 		var limit := d.y + sqrt(maxf(0.01, reach * reach - d.x * d.x - d.z * d.z))
-		hips.position.y = minf(hips.position.y, limit)
+		# Soften the handoff when the two legs trade which one limits hip height.
+		var blend := maxf(0.018 - absf(hips.position.y - limit), 0.0) / 0.018
+		hips.position.y = minf(hips.position.y, limit) - blend * blend * 0.0045
 	for i in 2:
 		_leg(i, hips)
 	if _out and grounded and v > 0.5 and (old < 0.5) != (_phase < 0.5):
@@ -559,14 +571,14 @@ func _animate(dt: float, up: Vector3, travel: Vector3) -> void:
 		footstep.emit(run * 0.7 + 0.2)
 		_print(-1.0 if left else 1.0, transform * _ankles[0 if left else 1])
 	var chest_n := _part("Chest")
-	chest_n.rotation = Vector3(pitch + breathe * 0.022, beat * 0.25, bank + sway * 0.06)
+	chest_n.rotation = Vector3(pitch + breathe * 0.022, beat * 0.16, bank + sway * 0.045)
 	var head := _part("Head")
 	head.rotation = Vector3(-pitch * 0.80 + sin(_idle * 0.74) * 0.045 * rest,
 			-beat * 0.115 + sin(_idle * 0.37) * 0.18 * rest + bank, -bank * 0.63)
 	for i in 2:
 		var s2: String = SIDES[i]
 		var sg := -1.0 if i == 0 else 1.0
-		var sw := sg * (beat + 0.14 * sway) * lerpf(0.39, 0.70, run) - 0.18 * run * move + 0.20 * squash + breathe * 0.03
+		var sw := sg * (beat + 0.14 * sway) * lerpf(0.27, 0.57, run) - 0.18 * run * move + 0.20 * squash + breathe * 0.03
 		var eb := 0.23 + lerpf(0.26, 0.97, run) * move + 0.23 * sg * beat + 0.25 * squash
 		var out := 0.12 + 0.08 * run + 0.15 * squash
 		sw = lerpf(sw, 0.25 - _jet * 0.35, air)

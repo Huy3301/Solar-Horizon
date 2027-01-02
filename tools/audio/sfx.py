@@ -63,12 +63,11 @@ def room(x, t60=0.9, amount=0.25, seed=3, damp=0.6):
 @sfx()
 def fracture():
     """A short granular split heard through the cutter handle."""
-    n = secs(.36)
-    parts = [(0, thump(.22, 222, 74, .055, 122, .2, 150, 1100), .75)]
-    for i, at in enumerate([0, .009, .032, .081, .136]):
-        parts.append((at, hiss(.08, 920+i*230, 4900, 310+i, .0007, .079), .32 / (1+i)))
-        parts.append((at, metal(.19, 491+i*119, 250+i, .05), .46 / (1+i)))
-    return peak(mixdown(n, *parts), .70)
+    n = secs(.31)
+    parts = [(0, thump(.18, 170, 68, .047, 122, .16, 140, 840), .57)]
+    for i, at in enumerate([0, .018, .047, .092]):
+        parts.append((at, hiss(.085, 520 + i * 210, 2450, 310 + i, .002, .067), .36 / (1 + i)))
+    return level(fade(mixdown(n, *parts), .003, .027), -25, .42)
 
 
 @sfx()
@@ -146,13 +145,18 @@ def pickup():
 
 @sfx()
 def shatter():
-    rng = np.random.default_rng(8); y = np.zeros(secs(1.1))
-    for i in range(46):
-        a = rng.random() ** 2.2 * .55; f = 900 * 2 ** (rng.random() * 3.0); n = secs(.22); t = tt(n)
-        x = np.sin(2 * np.pi * f * t) * np.exp(-t / rng.uniform(.015, .09)) * rng.uniform(.2, 1) / (1 + a * 3)
-        k = secs(a); y[k:k + n] += x
-    y += mixdown(len(y), (0, thump(.5, 210, 80, .09, 2, 1.2, 200, 3500), 2.2), (0, hiss(.5, 1800, 8000, 6, .002, .45), .9))
-    return peak(room(y, .9, .25), 0.75)
+    """Damped crumbling stone with a few brittle chips above it."""
+    n = secs(.76)
+    rubble = noise(n, band(220, 1500, 1.6), 318)
+    chips = noise(n, band(1150, 3500, 1.8), 319)
+    y = thump(.76, 137, 48, .084, 8, .22, 130, 1200) * .42
+    t = tt(n)
+    rng = np.random.default_rng(8)
+    for at in sorted(rng.uniform(.009, .27, 12)):
+        y += rubble * contact(t - at, .003, rng.uniform(.012, .027)) * rng.uniform(.10, .27)
+        y += chips * contact(t - at, .0015, .012) * rng.uniform(.04, .09)
+    return level(filt(fade(y, .002, .054), lp(4200)), -23, .46)
+
 
 def contact(t, attack, release):
     """A strike with a short attack and a longer decay. Silent before t=0."""
@@ -162,16 +166,13 @@ def contact(t, attack, release):
 
 @sfx(4)
 def land_foot():
-    # Both heels arrive together. The ankle stops and suit follow as the knees bend.
-    n = secs(.54)
+    n = secs(.48)
     t = tt(n) - .012
-    body = np.sin(2 * np.pi * (48 * t + 1.37 * (1 - np.exp(-t / .018))))
-    y = (body + .45 * noise(n, band(55, 380), 301)) * contact(t, .003, .067)
-    y += .14 * noise(n, band(1700, 6200), 302) * contact(t, .001, .010)
-    y += .24 * noise(n, band(440, 1660), 303) * contact(t - .057, .002, .027)
-    y += .21 * noise(n, band(190, 1070), 304) * (contact(t - .09, .05, .094) + .44 * contact(t - .16, .006, .043))
-    return level(fade(y, .001, .045), -19, .74)
-
+    heels = thump(.48, 86, 47, .063, 301, .20, 120, 600)
+    scuff = noise(n, band(240, 1450, 1.8), 302)
+    y = heels * contact(t, .006, .11)
+    y += .22 * scuff * (contact(t - .02, .013, .043) + .40 * contact(t - .085, .018, .064))
+    return level(filt(fade(y, .003, .036), lp(3400)), -26, .44)
 
 @sfx()
 def hurt():
@@ -194,76 +195,70 @@ def hatch():
 
 # Heel frequency, boot weight, scuff, edge, texture frequency and grains per step.
 SURFACES = {
-    'step_metal': (93, .82, .12, .22, 1250, 11),
-    'step_dust':  (76, .69, .67, .22, 1940, 120),
-    'step_grass': (70, .55, .74, .13, 1120, 81),
-    'step_ice':   (105, .55, .32, .36, 3390, 71),
-    'step_wet':   (71, .60, .42, .18, 1460, 82),
+    'step_metal': (88, .72, .20, 810, 12, 2600),
+    'step_dust':  (72, .60, .70, 1510, 62, 3300),
+    'step_grass': (66, .49, .86, 1150, 44, 2850),
+    'step_ice':   (96, .51, .48, 2460, 45, 4200),
+    'step_wet':   (68, .54, .63, 1350, 28, 3400),
 }
 for surface in SURFACES:
     ALL[surface] = (None, 4, False)
 
 
 def step(kind, v):
-    base, force, roughness, edge, colour, count = SURFACES[kind]
+    base, force, roughness, colour, count, cutoff = SURFACES[kind]
     seed = 98447 * (v + 11) + count * 234239
     rng = np.random.default_rng(seed)
-    n = secs(.48)
-    t = tt(n) - .014
-    base *= rng.uniform(.92, 1.08)
-    toe = [.087, .070, .099][v] + rng.uniform(-.006, .006)
-    fall = rng.uniform(.9, 1.08)
-    # The ankle bears the load first, then the sole comes down.
-    heel = np.sin(2 * np.pi * base * (.76 * t + .010 * (1 - np.exp(-t / .013))))
-    body = noise(n, band(55, 190), seed)
-    shell = noise(n, band(270, 580), seed + 1)
-    y = (.55 * heel + .31 * body + .22 * shell) * contact(t, .0024, .048 * fall)
-    y += (.19 * body + .15 * shell) * contact(t - toe, .005, .041 * fall)
-    y *= force
-    y += edge * noise(n, band(2200, 5200), seed + 2) * (contact(t, .0004, .006) + .85 * contact(t - toe, .0006, .010))
-    tread = noise(n, band(colour * .32, colour * 1.4, 2.5), seed + 3)
-    y += .29 * roughness * tread * (contact(t - .017, .036, .08 * fall) + .38 * contact(t - toe + .006, .008, .044))
-    y += .064 * noise(n, band(320, 900), seed + 4) * contact(t - toe - .04, .012, .058)
+    n = secs(.40)
+    t = tt(n) - .01
+    base *= rng.uniform(.93, 1.07)
+    toe = [.090, .077, .101][v] + rng.uniform(-.005, .005)
+    # The padded heel hits first. The sole rolls down with a softer second contact.
+    heel = np.sin(2 * np.pi * base * (.80 * t + .008 * (1 - np.exp(-t / .018))))
+    body = noise(n, band(50, 175, 1.8), seed)
+    shell = noise(n, band(200, 490, 1.8), seed + 1)
+    y = force * (.50 * heel + .35 * body + .17 * shell) * contact(t, .004, .049)
+    y += force * (.21 * body + .15 * shell) * contact(t - toe, .008, .045)
+    tread = noise(n, band(colour * .40, colour * 1.45, 1.8), seed + 2)
+    attack = .034 if kind in ('step_grass', 'step_wet') else .015
+    y += roughness * .30 * tread * (contact(t - .012, attack, .077) + .36 * contact(t - toe, .012, .051))
 
     if kind == 'step_metal':
-        # The same hollow plate rings twice, more softly under the toe.
-        for f, d, a in [(126, .074, .18), (217, .079, .135), (354, .049, .096),
-                        (653, .040, .10), (1154, .029, .065), (2050, .021, .053)]:
+        for f, d, a in [(106, .064, .17), (177, .057, .11), (286, .040, .07), (457, .028, .04)]:
             w = 2 * np.pi * f * rng.uniform(.98, 1.02)
-            y += a * np.sin(w * t) * contact(t, .001, d)
-            y += a * .53 * np.sin(w * (t - toe)) * contact(t - toe, .001, d * .76)
+            y += a * np.sin(w * t) * contact(t, .003, d)
+            y += a * .46 * np.sin(w * (t - toe)) * contact(t - toe, .004, d * .73)
+    elif kind == 'step_wet':
+        splash = noise(n, band(350, 2200, 1.8), seed + 3)
+        y += .22 * splash * (contact(t - .018, .023, .078) + .37 * contact(t - toe, .017, .056))
 
-    # Gravel gives way in short bursts. Ice splinters ring longer and water bubbles rise.
+    # Filtered noise grains give gravel and ice texture without bright tonal clicks.
     for _ in range(count):
-        at = .011 + .173 * rng.random() ** 1.7 + (toe if rng.random() > .53 else 0)
-        f = colour * rng.uniform(.35, 1.83)
-        d = rng.uniform(.0009, .0036)
-        a = rng.uniform(.03, .116) * np.exp(-at * 5.5)
-        if kind == 'step_ice' and rng.random() > .72:
-            d *= 3.4
-            a *= 1.64
-        elif kind == 'step_grass':
-            d *= 1.7
-            a *= .54
-            at += rng.uniform(0, .04)
-        elif kind == 'step_wet':
-            f *= .55
-            d *= 3.5
-            at += rng.uniform(0, .07)
+        at = .013 + .14 * rng.random() ** 1.6 + (toe if rng.random() > .54 else 0)
+        d = rng.uniform(.0025, .008)
+        a = rng.uniform(.04, .14) * np.exp(-at * 4.5) * roughness
+        if kind in ('step_ice', 'step_grass'):
+            d *= 1.65
         start = secs(at)
-        u = tt(min(secs(7 * d), n - start))
-        bend = .96 if kind == 'step_wet' else -.14
-        y[start:start + len(u)] += a * sweep(f * (1 + bend * (1 - np.exp(-u / d)))) * contact(u, .00023, d)
-    return level(fade(y, .003, .03), -22, .68)
+        m = min(secs(6 * d), n - start)
+        src = int(rng.integers(0, n - m))
+        y[start:start+m] += a * tread[src:src+m] * contact(tt(m), .001, d)
+    return level(filt(fade(y, .004, .031), lp(cutoff, 1.8)), -29, .40)
 
 
 @sfx(2, True)
 def beam():
-    n = secs(2.0); t = tt(n)
-    x = sum(np.sin(2 * np.pi * 110 * k * t + k * k) / k ** .8 for k in range(1, 22))
-    am = 1 + .5 * np.sin(2 * np.pi * 31 * t) + .35 * np.sin(2 * np.pi * 47 * t)
-    y = filt(np.tanh(x * am * .6), band(180, 3800, 1.5)) + noise(n, band(2500, 8500, 2), 3) * .16 * am + .5 * np.sin(2 * np.pi * 55 * t)
-    return level(y, -21)
+    """A low cutter hum and stereo plasma flow, periodic over two seconds."""
+    n = secs(2.0)
+    t = tt(n)
+    hum = sum(a * np.sin(2 * np.pi * f * t + p) for f, a, p in
+              [(55, .52, 0), (110, .32, .4), (165, .15, 1.1), (220, .07, 2.0)])
+    pulse = 1.0 + .12 * np.sin(2 * np.pi * 1.5 * t)
+    core = np.tanh(hum * pulse)[:, None]
+    flow = noise(n, band(450, 2450, 1.8, -.4), 311, True)
+    flow *= (.23 + .04 * np.sin(2 * np.pi * 5.5 * t))[:, None]
+    return level(filt(core + flow, lp(4600)), -27, .42)
+
 
 @sfx(4, True)
 def jet():

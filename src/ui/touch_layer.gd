@@ -1,6 +1,6 @@
 class_name TouchLayer
 extends Control
-## The touch controls: a stick that appears under the left thumb, a look area under the right one, a speed lever and a
+## The touch controls: a stick that appears under the left thumb, a look area under the right one and a
 ## few big buttons. One of them is the biggest, and what is of no use at the moment is not there. On foot, on the ground,
 ## in the air and in the drive the buttons are not the same ones: first the old set goes, then the new one comes. Handles
 ## any number of fingers and draws itself.
@@ -38,15 +38,12 @@ var stick_o := Vector2.ZERO
 var stick_v := Vector2.ZERO
 var sprint := false
 var look_finger := -1
-var lever_finger := -1
-var lever := 0.0
 var used_touch := false
 
 var _look := Vector2.ZERO
 var _last: Dictionary = {}         # finger -> last position
 var _stick_a := 0.0
 var _home_a := 0.0                 # the ring where the left thumb can go
-var _lever_a := 0.0
 var _set := ""                     # the buttons that are up: foot, parked, air, drive, or auto while the ship flies itself
 var _up := false                   # they are the ones that are needed now
 var _room := 0.0                   # how far the words have moved aside for a second button
@@ -54,15 +51,13 @@ var _scale := 1.0
 var _t := 0.0
 var _news := 0.0                   # until the ship looks again for a world it does not know
 var _new_world := false
-var _groove := Look.box(Look.GLASS, 17)
-var _level := Look.box(Look.INK, 17)
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for d: Array in [["jump", "arrow-big-up-lines", "Jump", 46.0, true], ["use", "pick", "Mine", 38.0, true], ["scan", "radar-2", "Scan", 32.0, false],
-			["call", "rocket", "Call ship", 32.0, false], ["boost", "flame", "Boost", 46.0, true], ["land", "arrow-bar-to-down", "Land", 36.0, false],
-			["go", "", "", 25.0, false], ["drive", "", "", 25.0, false], ["shop", "tools", "Open workshop", 25.0, false], ["map", "map-2", "", 25.0, false], ["menu", "player-pause", "", 25.0, false]]:
+			["call", "rocket", "Call ship", 32.0, false], ["forward", "arrow-big-up-lines", "Forward", 46.0, true], ["boost", "flame", "Boost", 32.0, true], ["land", "arrow-bar-to-down", "Land", 36.0, false],
+			["look_ahead", "crosshair", "", 25.0, false], ["go", "", "", 25.0, false], ["drive", "", "", 25.0, false], ["shop", "tools", "Open workshop", 25.0, false], ["map", "map-2", "", 25.0, false], ["menu", "player-pause", "", 25.0, false]]:
 		var p := Pad.new()
 		p.id = d[0]
 		p.icon = d[1]
@@ -81,19 +76,20 @@ func _layout() -> void:
 	var by := size.y - margins.w
 	var put := func(id: String, x: float, y: float) -> void: pads[id].c = Vector2(rx - x * k, by - y * k)
 	var fly := _set == "air"
-	# the biggest one lies where the thumb rests; on the wing the lever has that place
+	# the hold-to-move button sits under the right thumb
 	put.call("jump", 56.0, 72.0)
 	put.call("use", 164.0, 62.0)
 	put.call("scan", 46.0 if not fly else 224.0, 182.0 if not fly else 174.0)
 	put.call("call", 134.0, 164.0)
-	put.call("boost", 128.0, 72.0)
+	put.call("forward", 56.0, 72.0)
+	put.call("boost", 56.0, 182.0)
 	if fly:
 		put.call("land", 128.0, 190.0)
 	else:
 		put.call("land", 56.0, 72.0)
 	pads["land"].r = 36.0 if fly else 46.0
 	# what it says in words stands in line with the biggest one
-	var aside := 192.0 if fly else lerpf(120.0, 222.0, smoothstep(0.0, 1.0, _room))
+	var aside := 122.0 if fly else lerpf(120.0, 222.0, smoothstep(0.0, 1.0, _room))
 	for id: String in ["go", "drive"]:
 		put.call(id, 0.0, 72.0)
 		pads[id].c.x = rx - aside * k - pads[id].wide * 0.5
@@ -101,10 +97,7 @@ func _layout() -> void:
 	pads["shop"].c.x = rx - (192.0 if fly else 184.0 if _set == "foot" else 120.0) * k - pads["shop"].wide * 0.5
 	pads["menu"].c = Vector2(rx - 25.0 * k, margins.y + 25.0 * k)
 	pads["map"].c = Vector2(rx - 87.0 * k, margins.y + 25.0 * k)
-
-func lever_rect() -> Rect2:
-	var k := _scale
-	return Rect2(size.x - margins.z - 47.0 * k, size.y - margins.w - 262.0 * k, 34.0 * k, 238.0 * k)
+	pads["look_ahead"].c = Vector2(rx - 149.0 * k, margins.y + 25.0 * k)
 
 ## Where the thumbs live, and the words between them. Arrows at the edge of the screen keep out of it.
 func thumb_rects() -> Array[Rect2]:
@@ -126,18 +119,19 @@ func _wanted() -> String:
 		return "foot"
 	match game.ship.phase:
 		Ship.Phase.LANDED: return "parked"
-		Ship.Phase.FLY: return "air"
+		Ship.Phase.FLY, Ship.Phase.TAKEOFF: return "air"
 		Ship.Phase.DRIVE: return "drive"
 	return "auto"
 
 func _all_gone() -> bool:
-	return _lever_a <= 0.0 and _room <= 0.0 and pads.values().all(func(p: Pad) -> bool: return p.alpha <= 0.0 or p.id in ["menu", "map"])
+	return _room <= 0.0 and pads.values().all(func(p: Pad) -> bool: return p.alpha <= 0.0 or p.id in ["menu", "map", "look_ahead"])
 
 func _choose() -> void:
 	for p: Pad in pads.values():
 		p.shown = false
 	pads["menu"].shown = active and game.playing
 	pads["map"].shown = active and game.playing
+	pads["look_ahead"].shown = active and game.playing and not game.on_foot and not game.dead and game.cam.can_look_ahead()
 	_up = active and game.playing and game.locked < 1.0 and not game.dead
 	if _up and _set != _wanted():
 		_up = _all_gone()                  # until then those that go keep their places and their words
@@ -154,13 +148,13 @@ func _choose() -> void:
 	var go := pad("go")
 	var drive := pad("drive")
 	var scan := pad("scan")
-	scan.shown = true
+	scan.shown = not game.docked()
 	scan.ring = 1.0 - clampf(game.scanner._cool / 1.6, 0.0, 1.0) if game.scanner._cool > 0.0 else -1.0
 	scan.ring_color = Look.CYAN
 	if game.on_foot:
 		var h := game.hero
 		var jump := pad("jump")
-		jump.shown = true
+		jump.shown = not game.docked()
 		jump.ring = h.fuel
 		jump.ring_color = Look.CYAN if h.fuel > 0.25 else Look.RED
 		jump.hot = kind == "jet"
@@ -183,16 +177,23 @@ func _choose() -> void:
 		var sh := game.ship
 		var landed := sh.phase == Ship.Phase.LANDED
 		var flying := sh.phase == Ship.Phase.FLY
+		var forward := pad("forward")
+		forward.shown = flying or sh.phase == Ship.Phase.TAKEOFF
 		var boost := pad("boost")
 		boost.shown = flying
 		boost.hot = sh.boost
 		scan.shown = flying and _new_world
 		scan.hot = false
 		var land := pad("land")
-		land.shown = landed or sh.can_call_off() or game.can_land()
+		var docking := game.can_dock()
+		land.shown = landed or docking or sh.can_call_off() or game.can_land()
 		land.text = "Take off" if landed else "Land" if flying else "Stop"
+		if docking:
+			land.text = "Dock"
+		elif game.docked():
+			land.text = "Undock"
 		land.icon = "arrow-bar-up" if landed else "arrow-bar-to-down" if flying else "x"
-		land.hot = (landed and kind in ["takeoff", "travel", "gate_fly", "rings", "land"]) or (flying and kind == "land" and game.world.ref.id == st.get("body", "") and game.near_site(2600.0))
+		land.hot = docking or (landed and kind in ["takeoff", "travel", "gate_fly", "rings", "land"]) or (flying and kind == "land" and game.world.ref.id == st.get("body", "") and game.near_site(2600.0))
 		go.shown = landed
 		go.text = "Exit ship"
 		go.icon = "door-exit"
@@ -257,10 +258,6 @@ func press(i: int, p: Vector2) -> bool:
 		return true
 	if not game.playing:
 		return false
-	if _flying() and lever_rect().grow_individual(22, 18, 40, 30).has_point(p) and lever_finger < 0:
-		lever_finger = i
-		_move_lever(p)
-		return true
 	if p.x < size.x * 0.45 and stick_finger < 0:
 		stick_finger = i
 		var m := STICK_R * _scale
@@ -293,8 +290,6 @@ func drag(i: int, p: Vector2) -> void:
 		stick_v = d / m
 		if game.on_foot:
 			sprint = l > m * 1.28 or (sprint and l > m * 0.95)
-	elif i == lever_finger:
-		_move_lever(p)
 	elif i == look_finger and _last.has(i):
 		var d := p - (_last[i] as Vector2)
 		var gain := clampf(0.8 + d.length() * 0.02, 0.8, 1.5)
@@ -309,8 +304,6 @@ func release(i: int) -> void:
 		sprint = false
 	if i == look_finger:
 		look_finger = -1
-	if i == lever_finger:
-		lever_finger = -1
 	for b: Pad in pads.values():
 		if b.finger == i:
 			b.finger = -1
@@ -321,17 +314,9 @@ func release_all() -> void:
 	stick_finger = -1
 	stick_v = Vector2.ZERO
 	look_finger = -1
-	lever_finger = -1
 	_look = Vector2.ZERO
 	for b: Pad in pads.values():
 		b.finger = -1
-
-func _move_lever(p: Vector2) -> void:
-	var r := lever_rect()
-	var was := lever
-	lever = clampf(1.0 - (p.y - r.position.y - 20.0) / (r.size.y - 40.0), 0.0, 1.0)
-	if floori(was * 10.0) != floori(lever * 10.0):
-		Settings.buzz(8, 0.25)
 
 func _flying() -> bool:
 	return not game.on_foot and game.ship.phase == Ship.Phase.FLY
@@ -347,7 +332,6 @@ func feed(dt: float) -> void:
 	c.use = false
 	if not active:
 		return
-	c.throttle_delta = 0.0
 	c.poll_devices(not game.on_foot, dt)       # on a phone, too: a gamepad, a keyboard, a Chromebook
 	if stick_finger >= 0:
 		var l := minf(stick_v.length(), 1.0)
@@ -357,15 +341,14 @@ func feed(dt: float) -> void:
 				k = pow(k, 1.45)
 			c.steer = Vector2(stick_v.x, -stick_v.y).normalized() * k
 		c.boost = c.boost or (sprint and game.on_foot)
-	c.boost = c.boost or (pad("boost").finger >= 0 and pad("boost").shown)
+	var touch_boost := pad("boost").finger >= 0 and pad("boost").shown
+	c.boost = c.boost or touch_boost
+	if touch_boost or (pad("forward").finger >= 0 and pad("forward").shown):
+		c.throttle = 1.0
 	c.jump = c.jump or pad("jump").finger >= 0
 	c.use = c.use or pad("use").finger >= 0
 	c.look += _look
 	_look = Vector2.ZERO
-	if lever_finger >= 0:
-		c.throttle = lever
-	elif absf(c.throttle_delta) > 0.0:
-		c.throttle = clampf(game.ship.throttle + c.throttle_delta, 0.0, 1.0)
 	if c.take("menu") and menu_pressed.is_valid():
 		menu_pressed.call("menu")
 	if c.take("map") and menu_pressed.is_valid():
@@ -394,10 +377,6 @@ func tick(dt: float) -> void:
 	var steers := game.on_foot or _flying() or game.ship.phase == Ship.Phase.LANDING
 	_stick_a = move_toward(_stick_a, 1.0 if stick_finger >= 0 else 0.0, dt * (9.0 if stick_finger >= 0 else 4.0))
 	_home_a = move_toward(_home_a, 1.0 if steers and active and not game.dead else 0.0, dt * 6.0)
-	var held := _up and _set == "air"
-	_lever_a = move_toward(_lever_a, 1.0 if held else 0.0, dt * (6.0 if held else 8.0))
-	if held and lever_finger < 0:
-		lever = game.ship.throttle
 	queue_redraw()
 
 func _draw() -> void:
@@ -406,8 +385,6 @@ func _draw() -> void:
 	if game == null or not game.playing:
 		return
 	_draw_stick()
-	if _lever_a > 0.0:
-		_draw_lever(_lever_a * opacity)
 	for b: Pad in pads.values():
 		if b.alpha > 0.01:
 			_draw_pad(b, b.alpha * opacity)
@@ -436,26 +413,6 @@ func _draw_stick() -> void:
 		var t := stick_o + n * m * 1.34
 		var s := n.orthogonal()
 		draw_polyline(PackedVector2Array([t - s * 8.0 - n * 6.0, t + n * 2.0, t + s * 8.0 - n * 6.0]), Color(Look.INK, a * 0.7), 2.4, true)
-
-## A capsule that fills up, like the sound level of a phone.
-func _draw_lever(a: float) -> void:
-	var r := lever_rect()
-	var held := lever_finger >= 0
-	if held:
-		r = r.grow(3.0)
-	var w := r.size.x
-	var bottom := r.end.y - w * 0.5
-	for b: StyleBoxFlat in [_groove, _level]:
-		b.set_corner_radius_all(int(w * 0.5))
-	_groove.bg_color = Color(Look.GLASS, Look.GLASS.a * a)
-	_groove.border_color = Color(Look.INK, 0.20 * a)
-	_groove.set_border_width_all(1)
-	draw_style_box(_groove, r)
-	var h := lerpf(w, r.size.y, lever)
-	_level.bg_color = Color(Look.INK, a * lerpf(0.30, 0.94 if held else 0.86, smoothstep(0.0, 0.05, lever)))
-	draw_style_box(_level, Rect2(r.position.x, r.end.y - h, w, h))
-	Look.draw_icon(self, "gauge", Vector2(r.get_center().x, bottom - 1.0), w * 0.62, Color(Look.INK.lerp(Look.DARK, smoothstep(0.0, 0.05, lever)), a))
-	Look.write(self, Vector2(r.get_center().x, r.position.y - 9.0), "Speed", 14, Color(Look.INK, a * 0.85))
 
 func _draw_pad(b: Pad, a: float) -> void:
 	var k := lerpf(1.0, 0.93, b.press)

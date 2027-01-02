@@ -1,6 +1,6 @@
 {
   "chapters": ["Adelaide", "Tranquility", "Jezero", "Fire", "Ice", "Shangri-La", "Horizon"],
-  "voices": {"c": ["Ines Calder", "Adelaide Control"], "h": ["Horizon", "Ship's computer"]},
+  "voices": {"c": ["Ines Calder", "Adelaide Control"], "h": ["Horizon", "Ship's computer"], "k": ["Pilot Vale", "Kestrel"]},
   "steps": [
     {"id": "wake", "ch": 0, "body": "earth", "kind": "move", "amount": 9,
       "goal": "Take a walk", "hint": "Left thumb walks. Right thumb looks around.",

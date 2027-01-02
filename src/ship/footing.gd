@@ -29,6 +29,7 @@ class Stand:
 	var lean := 0.0                        ## radians the ship will stand askew
 	var why := ""                          ## what speaks against it, or nothing
 	var pad := false
+	var orbital := false
 
 	func good() -> bool:
 		return why == ""

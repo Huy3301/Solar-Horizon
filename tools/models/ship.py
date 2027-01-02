@@ -20,6 +20,8 @@ def mats(ob, default='white', fn=None):
 
 parts = []
 P = parts.append
+flight_surfaces = []                    # also visible through the cockpit side windows
+W = flight_surfaces.append
 
 # ------------------------------------------------------------------ fuselage
 hull_keys = [
@@ -133,14 +135,14 @@ def wing_rule(c, n):
     if 0.59 < span < 0.8 or span > 0.92: return 'orange'
     return None
 mats(w, 'white', wing_rule)
-P(w); P(mirror_x(w))
+W(w); W(mirror_x(w))
 # elevons: cut lines read as moving surfaces
 for sx in (-1, 1):
     for x0, x1 in ((2.9 + 0.45, 4.5), (4.6, 6.1)):
         t0, t1 = (x0 - 1.35) / 5, (x1 - 1.35) / 5
         zc = -0.30 - 0.25 * (t0 + t1) / 2
         flap = box('flap', (x1 - x0, 0.95, 0.10), (sx * (x0 + x1) / 2, -6.35 - 0.75 * (t0 + t1) / 2, zc), 0.03, 2, rot=(0, sx * 0.05, 0))
-        P(mats(flap, 'white', lambda c, n: 'dark' if n.z < -0.3 else ('orange' if n.y < -0.5 else None)))
+        W(mats(flap, 'white', lambda c, n: 'dark' if n.z < -0.3 else ('orange' if n.y < -0.5 else None)))
 # Swept tips. The dark spars are continuous with the wing leading edges.
 tip = wing('tip', [
     (6.18, -0.54, -3.75, 3.04, 0.060, 0.12),
@@ -149,7 +151,7 @@ tip = wing('tip', [
     (7.72,  0.17, -5.94, 1.16, 0.075, 0.55),
     (7.88,  0.27, -6.17, 0.96, 0.080, 0.55)], 6)
 mats(tip, 'orange', lambda c, n: 'dark' if c.x > 7.72 or n.z < 0.1 or n.y > 0.2 else None)
-P(tip); P(mirror_x(tip))
+W(tip); W(mirror_x(tip))
 
 # Small forward planes at the cockpit sill. Leave the side hatch clear.
 chine = wing('chine', [
@@ -159,7 +161,7 @@ chine = wing('chine', [
     (2.55, -0.08, 3.12, 1.36, 0.083, 0.12),
     (2.89, -0.04, 2.43, 0.77, 0.087, 0.12)], 6)
 mats(chine, 'white', lambda c, n: 'dark' if n.z < 0.0 or n.y > 0.18 else ('orange' if c.x > 2.31 else None))
-P(chine); P(mirror_x(chine))
+W(chine); W(mirror_x(chine))
 
 # ------------------------------------------------------------------ engines
 NX, NZ = 2.62, 0.22
@@ -262,7 +264,7 @@ for sx in (-1, 1):
         z = -0.66 if y > 0 else -0.60
         P(mats(lathe('lift', [(r * 1.25, 0.10), (r * 1.28, -0.02), (r * 1.15, -0.10), (r * 0.95, -0.10), (r * 0.72, 0.06), (0, 0.08)], 24, 'Z', (sx * x, y, z)), 'gun', lambda c, n: 'metal' if c.z < z - 0.05 else None))
     P(mats(box('pitot', (0.03, 0.9, 0.03), (sx * 0.34, 8.1, -0.2), 0.008, 1), 'metal'))
-    P(mats(box('navl', (0.09, 0.52, 0.08), (sx * 7.89, -6.77, 0.27), 0.02, 2), 'lamp'))
+    W(mats(box('navl', (0.09, 0.52, 0.08), (sx * 7.89, -6.77, 0.27), 0.02, 2), 'lamp'))
 # sensor turret under the chin
 P(mats(sphere('sensor', 0.27, (0, 5.9, -0.68), 24, 12), 'gun', lambda c, n: 'glass' if n.y > 0.35 and abs(n.x) < 0.45 and n.z < 0.5 else None))
 P(mats(cyl('collar', 0.32, 0.14, (0, 5.9, -0.54), 'Z', 24), 'metal'))
@@ -272,6 +274,7 @@ P(mats(box('array', (0.86, 1.32, 0.34), (0, -5.33, 1.47), 0.10, 2,
 P(mats(box('tail lamp', (0.48, 0.075, 0.09), (0, -5.94, 1.41), 0.025, 1), 'lamp'))
 
 body = join(parts, 'Ship')
+wings = join(flight_surfaces, 'Wings')
 
 # ------------------------------------------------------------------ landing gear (separate, animated)
 def leg(name, x, y, top, foot, spread):
@@ -300,7 +303,7 @@ glow = join(gl, 'Glow')
 for o in (glow,):
     o.data.materials.clear()
 
-print('ship tris', tris(body), 'legs', [tris(l[0]) for l in legs])
+print('ship tris', tris(body) + tris(wings), 'legs', [tris(l[0]) for l in legs])
 
 # ------------------------------------------------------------------ materials
 FONT = os.environ.get('SH_FONT') or os.path.abspath(os.path.join(
@@ -360,7 +363,7 @@ if MODE == 'preview':
     sys.exit(0)
 
 # ------------------------------------------------------------------ bake
-obs = [body] + [l[0] for l in legs]
+obs = [body, wings] + [l[0] for l in legs]
 KIT.unwrap(obs)
 for o, pos in legs:           # gear casts no occlusion on the hull: it moves
     o.location = (pos[0], pos[1] + 60, pos[2])

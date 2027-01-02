@@ -2,7 +2,7 @@
   "earth": {"tint": [0.30, 0.25, 0.19], "dust": 0.12, "layers": [
     {"m": ["tuft0", "tuft1"], "cell": 11, "range": 46, "n": 80, "s": [0.45, 1.15], "k": 1.0, "up": 0.80, "h": [2.6, 260], "patch": 0.45, "align": 0.6},
     {"m": ["saltbush"], "cell": 36, "range": 170, "n": 13, "s": [0.7, 1.9], "k": 1.0, "up": 0.80, "h": [1.9, 240], "patch": 0.40, "align": 0.4, "shadow": true},
-    {"m": ["gum0", "gum1"], "cell": 120, "range": 1300, "n": 6, "s": [0.65, 1.25], "k": 1.0, "up": 0.86, "h": [4.5, 260], "patch": 0.42, "align": 0.0, "shadow": true, "solid": 0.32, "tree": true},
+    {"m": ["gum0", "gum1", "gum2"], "cell": 120, "range": 1300, "n": 8, "s": [0.65, 1.25], "k": 1.0, "up": 0.86, "h": [4.5, 260], "patch": 0.42, "align": 0.0, "shadow": true, "solid": 0.32, "tree": true},
     {"m": [0, 1, 7], "cell": 20, "range": 60, "n": 7, "s": [0.12, 0.55], "k": 2.0, "up": 0.5, "h": [0.4, 999], "align": 0.7},
     {"m": [4, 5, 6], "cell": 85, "range": 420, "n": 5, "s": [0.6, 2.6], "k": 2.2, "up": 0.4, "h": [0.4, 999], "align": 0.6, "shadow": true, "solid": 0.40}]},
   "moon": {"tint": [0.155, 0.152, 0.148], "dust": 0.55, "local": 0.4, "layers": [

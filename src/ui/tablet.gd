@@ -119,6 +119,7 @@ func show_page(id: String, about := "") -> void:
 	for c in _slot.get_children() + _body.get_children():
 		c.queue_free()
 	match id:
+		"expeditions": _page = ExpeditionPage.new()
 		"map": _page = MapPage.new()
 		"workshop": _page = WorkshopPage.new()
 		"codex": _page = CodexPage.new()
@@ -137,9 +138,11 @@ func show_page(id: String, about := "") -> void:
 		h.modulate.a = 0.0
 		_slot.add_child(h)
 	for i in TABS.size():
-		(_rail.get_child(i) as RailButton).on = TABS[i][0] == id
+		(_rail.get_child(i) as RailButton).on = TABS[i][0] == ("mission" if id == "expeditions" else id)
 		if TABS[i][0] == id:
 			_name.text = TABS[i][2]
+	if id == "expeditions":
+		_name.text = "Expeditions"
 
 ## The world has to be drawn for a moment although nobody sees it: its shaders are being built.
 func wake() -> void:

@@ -218,7 +218,7 @@ func _on_said(who: String, text: String) -> void:
 func _speak(who: String, text: String) -> void:
 	_next = []
 	var v: Array = Db.table("story")["voices"][who]
-	_voice = who
+	_voice = "c" if who == "k" else who
 	_who.text = v[0]
 	var c := Look.ORANGE.lerp(Look.INK, 0.25) if who == "h" else Look.CYAN
 	_who.add_theme_color_override("font_color", c)
@@ -445,7 +445,11 @@ func tick(dt: float) -> void:
 func _tick_card(dt: float) -> void:
 	var s := game.story.current()
 	var racing := game.run and game.run.timed and game.run.running
-	var idle := game.story.waiting > 0.0 and not racing and not game.tracked and not game.signal_target
+	var route := game.state.expedition
+	var at_expedition := route != "" and route == game.world.ref.id and game.near_site(Game.NEAR)
+	var flying_to_expedition := route != "" and not game.on_foot and (game.course == route or at_expedition)
+	var visiting := game.docked() or game.course == Aurora.ID
+	var idle := not visiting and game.story.waiting > 0.0 and not racing and not game.tracked and not game.signal_target and not flying_to_expedition
 	if not idle and _step_shown != s["id"]:
 		_on_objective()
 	var k := 1.0 - exp(-dt * 7.0)
@@ -464,12 +468,16 @@ func _tick_card(dt: float) -> void:
 	var hint := game.story.advice(away)
 	if away:
 		goal = "Return to " + game.course_name(game.way_back())
-	if racing:
+	if visiting and not racing:
+		goal = "Last light" if game.docked() and game.on_foot else "AURORA Station"
+	elif racing:
 		goal = "Survey run"
 	elif game.signal_target:
 		goal = game.site.data["expedition"]["name"]
 	elif game.tracked:
 		goal = "Gather " + str(Db.item(game.tracked.item)["name"])
+	elif flying_to_expedition:
+		goal = Db.site(route)["expedition"]["name"]
 	_reword(_goal, goal, dt)
 	var pr := game.story.progress_text() if not away else ""
 	var t := pr if pr != "" else (hint if away or _hint_t > 0.0 or game.story.kind() in ["takeoff", "travel", "land", "board"] else "")
@@ -477,17 +485,54 @@ func _tick_card(dt: float) -> void:
 		t = "Ready to build. Open the workshop."
 	if racing:
 		t = "Ring %d of %d     %s\n%s" % [game.run.next + 1, game.run.points.size(), Look.time_text(game.run.clock), _survey_pace(game.run)]
+	elif visiting:
+		t = _aurora_text()
 	elif game.signal_target:
-		var to := game.destination() - game.hero.position
-		var left := to.length() - Scanner.CLOSE - game.signal_target.radius
-		var closing := game.hero.vel.dot(to.normalized())
-		var number := 3 - game.state.missing_signals(game.site.body_id).size()
-		var hint_text := "Tap Scan" if left <= 0.0 else (Db.eta_text(left / closing) + " to scan range" if closing > 0.5 else Db.distance_text(ceilf(left)) + " to scan range")
-		t = "Signal %d of 2     %s" % [number, hint_text]
+		t = _signal_text()
 	elif game.tracked:
 		t = _gather_text()
+	elif flying_to_expedition:
+		match game.ship.phase:
+			Ship.Phase.DRIVE:
+				t = "Arriving in " + Db.eta_text(game.ship.drive_eta)
+			Ship.Phase.LANDING:
+				t = "Landing…"
+			Ship.Phase.TAKEOFF:
+				t = "Climbing…"
+			Ship.Phase.LANDED:
+				t = "Step out to follow the signal" if at_expedition else "Take off, then tap Drive"
+			_:
+				t = "Land near " + str(Db.site(route)["name"]) if at_expedition else "Tap Drive for " + str(Db.codex(route)["name"])
 	_reword(_sub, t, dt)
 	_card.reset_size()
+
+func _aurora_text() -> String:
+	if game.docked():
+		return game.station.guide(game.state) if game.on_foot else "Exit ship for Flight Control or undock"
+	if game.on_foot:
+		return "Board Horizon to visit Earth orbit"
+	match game.ship.phase:
+		Ship.Phase.LANDED: return "Take off, then tap Drive"
+		Ship.Phase.TAKEOFF: return "Climbing…"
+		Ship.Phase.DRIVE: return "Approach in " + Db.eta_text(game.ship.drive_eta)
+		Ship.Phase.LANDING: return "Docking…"
+	if game.can_dock():
+		return "Tap Dock to engage the landing guide"
+	return "Tap Drive to line up with the berth"
+
+func _signal_text() -> String:
+	var left := game.scanner.distance_to_range(game.signal_target, game.hero.position)
+	var signals: Array = game.site.data["expedition"]["sites"]
+	var number := signals.find(game.signal_target.codex) + 1
+	var prefix := "Signal %d of %d     " % [number, signals.size()]
+	if game.scanner.busy and game.scanner.target == game.signal_target:
+		return prefix + "Analyzing…"
+	if left <= 0.0:
+		return prefix + "Tap Scan"
+	var closing := game.hero.vel.dot((game.destination() - game.hero.position).normalized())
+	if closing > 0.5:
+		return prefix + Db.eta_text(left / closing) + " to scan range"
+	return prefix + Db.distance_text(ceilf(left)) + " to scan range"
 
 func _gather_text() -> String:
 	var count := "%d of %d     " % [game.state.count(game.tracked.item), game.tracked_cost()]

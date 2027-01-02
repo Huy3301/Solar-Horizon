@@ -238,10 +238,14 @@ static func ambience(g: Game, _dt: float) -> void:
 	loop("jet", 0.75 if lift else 0.0, 1.0 + climb * 0.12)
 	var exertion := smoothstep(4.5, 11.0, g.hero.speed)
 	loop("breath", (0.32 + 0.16 * exertion) if g.on_foot and g.playing and w.ref.id != "earth" else 0.0, 1.0 + 0.1 * exertion + (0.15 if g.hero.oxygen < 0.2 else 0.0))
-	var low := clampf(1.0 - w.camera_alt / 1500.0, 0.0, 1.0)
+	var height := w.camera_alt - w.camera_ground if w.ref.id == "mars" else w.camera_alt
+	var low := clampf(1.0 - height / 1500.0, 0.0, 1.0)
 	var here: Dictionary = WEATHER.get(w.ref.id, {})
 	for n: String in WINDS:
-		loop(n, float(here.get(n, 0.0)) * low * (1.0 + w.gust * 0.45) * (0.46 if seated else 1.0))
+		var gain := float(here.get(n, 0.0)) * (1.0 + w.gust * 0.45)
+		if n == "rumble":
+			gain += w.front.intensity * 0.34
+		loop(n, gain * low * (0.46 if seated else 1.0), 1.0 + w.front.intensity * 0.18)
 	loop("lift", g.ship.jets * 0.8 * near, 0.85 + g.ship.jets * 0.25)
 	var relay := 0.0
 	if g.on_foot and g.site and g.site.relay:

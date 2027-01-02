@@ -17,7 +17,7 @@ void vertex() {
 	v_lit = sun_left(MODEL_MATRIX[3].xyz);
 	vec3 v = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float d = length(v);
-	v_k = contrast * (1.0 - smoothstep(24.0, 45.0, d));
+	v_k = INSTANCE_CUSTOM.r * contrast * (1.0 - smoothstep(24.0, 45.0, d));
 	VERTEX = v * (1.0 - 0.08 / max(d, 0.4));      // a hand's width towards the eye: the ground mesh is coarser than the ground
 }
 

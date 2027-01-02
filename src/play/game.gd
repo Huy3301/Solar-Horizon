@@ -761,6 +761,7 @@ func _atmospherics(dt: float) -> void:
 		warp.basis = Basis.IDENTITY
 	wisps.tick(world, cam.position)
 	drifting.tick(world, cam.position)
+	prints.erode(world, dt)
 	if ship.heat > 0.15 and not on_foot:
 		cam.shake(ship.heat * dt * 2.2)
 	Sfx.ambience(self, dt)
@@ -1129,12 +1130,12 @@ func _on_printed(at: Vector3, side: float) -> void:
 		drifting.boot(world, at, hero.face, side)
 
 func _on_reference(_id: String) -> void:
-	prints.clear()
 	_drop_site()
 	arrived_at = ""
 	objective_changed.emit()
 
 func _drop_site() -> void:
+	prints.clear()
 	if station:
 		station.queue_free()
 		station = null

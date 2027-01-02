@@ -6,7 +6,7 @@ extends SceneTree
 const J2000 := 2451545.0
 const Steady := preload("res://src/dev/steady.gd")
 const Tidy := preload("res://src/dev/tidy.gd")
-const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "orbital", "salvage", "freighter", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
+const GROUPS := ["resources", "data", "story", "upgrades", "suit", "frontiers", "fittings", "frontview", "orbital", "salvage", "freighter", "saves", "astronomy", "terrain", "governor", "gauge", "sites", "stones", "controls", "survey", "drive", "astray", "landing", "safe", "flights", "dive", "low", "relay", "vista", "sky", "weather", "camera", "light", "gait", "smooth", "ahead", "sound", "trial", "layout", "ore", "tracking", "marks", "change", "leave"]
 
 var passed := 0
 var failed := 0
@@ -4129,3 +4129,64 @@ func test_leave() -> void:
 			check(OS.get_process_exit_code(_others[i]) == 0, "and the game comes to a proper end, code %d" % OS.get_process_exit_code(_others[i]))
 		else:
 			OS.kill(_others[i])
+
+func test_weather() -> void:
+	var g := Game.new()
+	root.add_child(g)
+	await process_frame
+	g.new_game()
+	var w := g.world
+	var site := Db.site("mars")
+	g._enter("mars", site.lon, site.lat)
+	var eye := w.surface_point(Vector3.ZERO, 1.7)
+	w.sol.set_local_time(w.ref, site.lon, -30.0)
+	w.update_view(eye, 0.0)
+	var f := w.front
+	var quality := Quality.level
+	Quality.level = "high"
+	w.sol.advance(fposmod(-560.0 - f.distance, DustFront.SPACING) / DustFront.SPEED)
+	w.update_view(eye, 0.0)
+	g.drifting.tick(w, eye)
+	var clear := w.sun_light.light_energy
+	check(f.active and is_zero_approx(f.intensity) and f.report().begins_with("Dust front in"), "a front has a local forecast before it arrives")
+	check(g.drifting.bank.visible and g.drifting.bank.position.distance_to(eye) > 500.0, "see the front approach from a distance")
+	check(f.report(80.0).ends_with("upwind"), "in flight the forecast gives distance rather than a stationary timer")
+	var center := w.surface_point(g.drifting.bank.position)
+	check(absf(f.offset(w, center)) < 2.0, "the visible bank meets the ground on the forecast line")
+	var saved := w.sol.time
+	var ground := w.surface_point(eye)
+	g.prints.add(w, ground, Vector3.FORWARD, 1.0)
+	g.prints.erode(w, 1.0)
+	check(g.prints._depth[0] == 1.0, "clear skies leave tracks alone")
+	var behind := eye - f.wind * 960.0
+	check(DustFront.density(f.offset(w, behind)) > 0.99, "a pilot can fly into the same front while the pad is clear")
+	w.sol.advance(34.0)
+	w.update_view(eye, 0.0)
+	check(f.intensity > 0.75 and w.mist > 0.22 and w.dust > 0.7 and w.sun_light.light_energy < clear, "the front cuts sunlight and visibility together")
+	var lee := w.surface_point(g.site.point("pad"), 1.7)
+	w.update_view(lee, 0.0)
+	check(f.shelter > 0.6 and f.intensity < 0.48 and f.report().begins_with("Sheltered"), "the Jezero pad sits in the lee of the crater wall")
+	w.update_view(eye, 0.0)
+	g.prints.add(w, w.surface_point(lee), Vector3.FORWARD, -1.0)
+	g.prints.erode(w, 16.0)
+	check(g.prints._depth[0] <= 0.01 and g.prints._depth[1] > 0.5, "wind fills exposed prints before sheltered ones")
+	Quality.level = "low"
+	g.drifting.tick(w, eye)
+	check(not g.drifting.bank.visible and not g.drifting.wind.visible and f.intensity > 0.0, "low quality retains weather without extra geometry or particles")
+	Quality.level = quality
+	var before := f.distance
+	var xf := w.rebase(eye + Vector3(1550, 0, 0))
+	eye = xf * eye
+	w.update_view(eye, 0.0)
+	check(absf(f.distance - before) < 0.01, "rebasing keeps the same weather")
+	w.sol.advance(saved - w.sol.time)
+	w.update_view(eye, 0.0)
+	check(absf(f.distance + 560.0) < 0.01, "restoring the solar clock restores the forecast")
+	w.update_view(w.surface_point(eye, 2800.0), 0.0)
+	check(not f.active and f.report() == "" and w.gust == 0.0, "the storm stays below the ship")
+	var moon := Db.site("moon")
+	g._enter("moon", moon.lon, moon.lat)
+	w.update_view(Vector3.ZERO, 0.0)
+	check(not f.active and w.mist == 0.0 and w.dust == 0.0 and g.prints._at.is_empty(), "no storm or tracks follow the ship to the Moon")
+	g.queue_free()
+	await process_frame

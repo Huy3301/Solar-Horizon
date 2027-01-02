@@ -3,12 +3,25 @@ extends Node3D
 ## Drifting banks close to the ground and small ballistic sprays under the boots.
 ## All emitters are reused. Far from the surface they stay off.
 
+var bank := MeshInstance3D.new()
+var _bank_mat := ShaderMaterial.new()
 var wind: GPUParticles3D
 var _sprays: Array[GPUParticles3D] = []
 var _next := 0
 var _body := ""
 
 func _ready() -> void:
+	var sheet := PlaneMesh.new()
+	sheet.subdivide_width = 1
+	sheet.subdivide_depth = 19
+	_bank_mat.shader = load("res://shaders/dust_bank.gdshader")
+	_bank_mat.set_shader_parameter("tex_noise", load("res://assets/noise/cloud.png"))
+	sheet.material = _bank_mat
+	bank.mesh = sheet
+	bank.custom_aabb = AABB(Vector3(-3300, -265, -1900), Vector3(6600, 800, 2100))
+	bank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bank.visible = false
+	add_child(bank)
 	wind = Fx.puffs(38, 3.6, 7.5)
 	wind.emitting = false
 	wind.visible = false
@@ -69,6 +82,7 @@ func tick(world: World, eye: Vector3) -> void:
 		for p in _sprays:
 			p.visible = true
 	var over := world.camera_alt - world.camera_ground
+	_bank(world, eye, over)
 	var active := world.gust > 0.0 and over < 55.0 and Quality.level != "low"
 	if not active:
 		if wind.visible:
@@ -76,7 +90,7 @@ func tick(world: World, eye: Vector3) -> void:
 			wind.emitting = false
 		return
 	var up := world.up_at(eye)
-	var dir := world.north_at(eye).rotated(up, 0.62 if id == "mars" else -0.8)
+	var dir := world.front.wind if world.front.active else world.north_at(eye).rotated(up, -0.8)
 	var ground := eye - up * over
 	wind.transform = Transform3D(Basis(dir, up, dir.cross(up)).orthonormalized(), ground + up * 1.12 - dir * 11.0)
 	var mat := wind.draw_pass_1.surface_get_material(0) as ShaderMaterial
@@ -87,3 +101,23 @@ func tick(world: World, eye: Vector3) -> void:
 		mat.set_shader_parameter("color", world.dust_color() * (1.4 if id == "mars" else 1.8))
 		wind.visible = true
 		wind.restart()
+
+func _bank(w: World, eye: Vector3, over: float) -> void:
+	var f := w.front
+	bank.visible = false
+	if not f.active or Quality.level == "low":
+		return
+	var opacity := f.strength * (1.0 - smoothstep(1950.0, 2750.0, absf(f.distance)))
+	opacity *= (1.0 - smoothstep(1200.0, 2400.0, over)) * (1.0 - smoothstep(0.0, 0.62, f.intensity))
+	if opacity < 0.01:
+		return
+	var up := w.up_at(eye)
+	var across := up.cross(f.wind)
+	var at := eye + f.wind * (f.distance / f.projection)
+	bank.transform = Transform3D(Basis(across, up, f.wind), w.surface_point(at))
+	# The material follows the terrain when the camera strafes and the origin changes.
+	_bank_mat.set_shader_parameter("light", w.bank_light)
+	_bank_mat.set_shader_parameter("across", f.across)
+	_bank_mat.set_shader_parameter("roll", fposmod(w.sol.time / 68.0, 1.0))
+	_bank_mat.set_shader_parameter("opacity", opacity)
+	bank.visible = true

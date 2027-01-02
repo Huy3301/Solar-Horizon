@@ -105,6 +105,8 @@ var camera_ground := 0.0                   ## height of the ground under the cam
 var veil := 0.0                            ## how high closed clouds are here. 0: there are none
 var above := false                         ## the camera is over them
 var mist := 0.0                            ## 0..1: the camera is inside a cloud
+var bank_light := Vector3.ZERO
+var front := DustFront.new()
 var gust := 0.0                         ## weather at the camera, also heard in the wind
 var dust := 0.0                            ## share of dust in what one sees in the distance, near the ground of a dusty world
 var sun_dir := Vector3.UP
@@ -709,6 +711,7 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 		_load_async(ref)
 	terrain_visible = field != null and camera_alt < ref.radius * TERRAIN_RANGE and not above
 	var near: Dictionary = field.style if field and not above else {}      # what is said of the ground counts only where one sees it
+	front.update(self, cam, over)
 	# ---- light at the camera
 	if _cut:
 		_cut = false
@@ -766,6 +769,11 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 		var phase := sol.time * 0.19 + (bp[0] + bp[2] * 0.45) * 0.008
 		gust = (0.54 + 0.31 * sin(phase) + 0.15 * sin(phase * 2.3)) * (1.0 - smoothstep(80.0, 900.0, over))
 		dust = clampf(dust * (0.82 + gust * 0.32) + gust * 0.075, 0.0, 0.65)
+	if front.intensity > 0.0:
+		gust = lerpf(gust, 1.65, front.intensity)
+		dust = lerpf(dust, 0.93, front.intensity)
+	if front.active:
+		bank_light = (sun_color * maxf(mu, 0.0) * sun_visible * 0.6 + sky_light + STARLIGHT) * dust_color() * (1.9 * e0 * ex / PI)
 	var hung := (sun_color * maxf(mu, 0.0) * sun_visible * 0.5 + sky_light) * dust_color() * 1.7 * (e0 * ex / PI) if dust > 0.0 else Vector3.ZERO
 	RenderingServer.global_shader_parameter_set("sh_dust", Vector4(hung.x, hung.y, hung.z, dust))
 	RenderingServer.global_shader_parameter_set("sh_ground_k", 1.0 - smoothstep(0.02, 1.2, camera_alt / ref.radius))
@@ -774,7 +782,7 @@ func update_view(cam: Vector3, dt: float, look := Vector3.ZERO) -> void:
 	sun_light.light_color = Color(_tint.x / m, _tint.y / m, _tint.z / m).linear_to_srgb()
 	# the exposure is set for the ground; on dark worlds a white hull must not burn out with it
 	# hills and clouds are not in it: every thing finds out for itself whether it stands in their shade
-	sun_light.light_energy = minf(m * e0 * ex / PI, 2.05) * _open
+	sun_light.light_energy = minf(m * e0 * ex / PI, 2.05) * _open * (1.0 - 0.55 * front.intensity)
 	# The ground takes its sunlight through this lamp, too. So it burns as long as any ground in view has some, not only
 	# while the camera has, which may be in the shade itself or behind the edge of the night.
 	sun_light.visible = sun_light.light_energy > 0.002 or asin(clampf(mu, -1.0, 1.0)) > -dip - 0.06
@@ -869,7 +877,10 @@ func _fill_mist(mu: float, sun: float) -> Vector3:
 	mist = 0.0
 	var light := Vector3.ZERO
 	var high := maxf(mu, 0.0)
-	if veil > 0.0:
+	if front.intensity > 0.0:
+		mist = 0.34 * front.intensity
+		light = (sun_color * high * sun_visible * 0.55 + sky_light + STARLIGHT) * dust_color() * 1.9
+	elif veil > 0.0:
 		var gap := camera_alt - veil
 		mist = 1.0 - smoothstep(VEIL_DEEP * 0.2, VEIL_DEEP, absf(gap))
 		if mist > 0.0:

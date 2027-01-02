@@ -33,6 +33,7 @@ var _card: HBoxContainer              # what to do
 var _gem: Control
 var _goal: Label
 var _sub: Label
+var _weather: Label
 var _hint_t := 0.0
 var _card_x := 0.0
 var _digits := RegEx.create_from_string("[0-9]+")
@@ -186,6 +187,9 @@ func _build_card() -> void:
 	_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sub.custom_minimum_size = Vector2(COLUMN - 27.0, 0)
 	v.add_child(_sub)
+	_weather = Look.soften(Look.label("", "semi", 16), true)
+	_weather.visible = false
+	v.add_child(_weather)
 	_live.add_child(_card)
 
 func _build_comms() -> void:
@@ -506,6 +510,13 @@ func _tick_card(dt: float) -> void:
 				t = "Step out to follow the signal" if at_expedition else "Take off, then tap Drive"
 			_:
 				t = "Land near " + str(Db.site(route)["name"]) if at_expedition else "Tap Drive for " + str(Db.codex(route)["name"])
+	var front := game.world.front
+	var weather := ""
+	if not racing and not visiting and game.world.camera_alt - game.world.camera_ground < 380.0:
+		weather = front.report(game.hero.speed if game.on_foot else game.ship.speed)
+	_weather.modulate = Look.CYAN if front.shelter > 0.6 else Look.ORANGE.lerp(Color.WHITE, 0.35)
+	_weather.text = weather
+	_weather.visible = weather != ""
 	_reword(_sub, t, dt)
 	_card.reset_size()
 

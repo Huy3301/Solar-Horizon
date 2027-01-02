@@ -6,6 +6,9 @@ const COUNT := 220
 const CONTRAST := {"moon": 1.0, "mars": 0.75, "io": 0.95, "europa": 0.7, "titan": 0.45, "pluto": 0.75}
 
 var _at: Array[Transform3D] = []
+var _depth := PackedFloat32Array()
+var _exposure := PackedFloat32Array()
+var _elapsed := 0.0
 var _next := 0
 var _mat := ShaderMaterial.new()
 
@@ -17,6 +20,9 @@ func _init() -> void:
 	q.material = _mat
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_custom_data = true
+	_depth.resize(COUNT)
+	_exposure.resize(COUNT)
 	multimesh.mesh = q
 	multimesh.instance_count = COUNT
 	multimesh.visible_instance_count = 0
@@ -25,6 +31,7 @@ func _init() -> void:
 
 func clear() -> void:
 	_at.clear()
+	_elapsed = 0.0
 	_next = 0
 	multimesh.visible_instance_count = 0
 
@@ -41,8 +48,27 @@ func add(world: World, at: Vector3, forward: Vector3, side: float) -> void:
 		multimesh.visible_instance_count = _at.size()
 	else:
 		_at[_next] = t
+	_depth[_next] = 1.0
+	_exposure[_next] = 1.0 - world.front.cover(world, at, world.altitude(at)) * 0.90 if world.front.active else 1.0
+	multimesh.set_instance_custom_data(_next, Color.WHITE)
 	multimesh.set_instance_transform(_next, t)
 	_next = (_next + 1) % COUNT
+
+## The front can reach the trail before it reaches the walker.
+func erode(w: World, dt: float) -> void:
+	if _at.is_empty() or not w.front.active:
+		return
+	_elapsed += dt
+	if _elapsed < 0.25:
+		return
+	for i in _at.size():
+		if _depth[i] <= 0.0:
+			continue
+		var k := DustFront.density(w.front.offset(w, _at[i].origin)) * w.front.strength
+		if k > 0.0:
+			_depth[i] = maxf(0.0, _depth[i] - k * _exposure[i] * _elapsed / 14.0)
+			multimesh.set_instance_custom_data(i, Color(_depth[i], 0, 0))
+	_elapsed = 0.0
 
 const REACH := 2500.0                  ## further away than this nobody will come back for them
 

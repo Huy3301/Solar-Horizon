@@ -2,7 +2,7 @@
 
 Solar Horizon begins in Adelaide. A stranger has repaired a human probe, returned it to Pluto and left the gate open. The next chapters ask what kind of neighbour we will be. Keep the familiar geography, the physical journey from ground to space, and the pleasure of finding the answer yourself.
 
-The first two playable increments are documented in [Orbital](ORBITAL.md) and [Salvage](SALVAGE.md). The first trip to Meridian starts the freighter investigation. Its escape pod, crew and branching decisions are planned for later chapters.
+The first three playable increments are documented in [Orbital](ORBITAL.md), [Salvage](SALVAGE.md) and [Living Worlds](LIVING_WORLDS.md). The first trip to Meridian starts the freighter investigation. Its escape pod, crew and branching decisions are planned for later chapters.
 
 ## Release sequence
 
@@ -10,8 +10,8 @@ The first two playable increments are documented in [Orbital](ORBITAL.md) and [S
 | --- | --- | --- |
 | 1.3 Orbital | A second home in Earth orbit | Plot AURORA, approach its rotating habitat, dock, walk into Flight Control, bring a stranded pilot home and depart. |
 | 1.4 Salvage | Recover equipment and discover how it got there | Track debris, cut a safe access path into a wreck and bring a recovered part to the station. Revisit the same stripped hull later. |
-| 1.5 Fleet | Own and outfit ships with different purposes | Restore a second ship, fly it from the same berth and swap back with cargo, upgrades and paint intact. |
-| 1.6 Living Worlds | Recognise a place from its weather and geology | Fly through a Martian dust front and land in its lee. The same moving front drives visibility, light, sound and exposed tracks. |
+| 1.5 Living Worlds | Recognise a place from its weather and geology | Fly through a Martian dust front and land in its lee. The same moving front drives visibility, light, sound and exposed tracks. |
+| 1.6 Fleet | Own and outfit ships with different purposes | Restore a second ship, fly it from the same berth and swap back with cargo, upgrades and paint intact. |
 | 1.7 Lost Signals | Reconstruct the history of the fleet | A branching rescue with a persistent outcome at the station. |
 | 2.0 Beyond the Signal | Answer the invitation through Pluto's gate | Make one complete return journey to another star with a discovery that changes something back in Sol. |
 
